@@ -111,7 +111,9 @@ runs the suite on the version-bump commit, tags it locally, and then on the tagg
 `scripts/verify_local.py`, the build, `twine check` and the image check, with `ci.yml`'s
 `license-check` job last. Its `origin` is a bare repo in a temp
 directory, so nothing it does can reach GitHub or an index. A red rehearsal means this runbook would
-fail today, found weeks before the release that would have hit it.
+fail today, found weeks before the release that would have hit it. A changelog with no
+`## [Unreleased]` section is normal between releases, and the rehearsal handles it by dating a new
+section above the last release in its throwaway copy.
 
 A release needs a green rehearsal on the exact commit it ships. Start step 1 only when the latest
 run on `main` is green (`gh run list --workflow rehearse-release.yml --branch main -L 1`). Steps 5
