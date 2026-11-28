@@ -26,8 +26,10 @@ refused. An unreadable file or a bad line exits 2. A finding from a file entry n
 line and never prints the pattern or the text it matched.
 
 Each of the three files must carry one `<!-- backlog-format: N -->` line in its first five
-lines, with N in SUPPORTED_FORMATS. A Description may hold at most two sentences. `--help` prints
-the kit version.
+lines, with N in SUPPORTED_FORMATS. A leading `---` frontmatter block is skipped: the window
+starts on the line after its closing `---`, a block that does not close within 40 lines is a
+finding, and a marker inside the block does not count. A Description may hold at most two
+sentences. `--help` prints the kit version.
 
 Every structural assumption the checks rely on is itself checked, so a missing, renamed or
 misshapen part is a finding, never a silent skip: section names and counts, table headers and
@@ -62,7 +64,7 @@ SUPPORTED_FORMATS = {3}
 KIT_VERSION = f"backlogs kit, backlog format {max(SUPPORTED_FORMATS)}"
 FORMAT_MARKER = re.compile(rf"<!-- backlog-format: ({ID_NUMBER}) -->")
 FORMAT_LIKE = re.compile(r"<!--.*backlog[\s_-]*format", re.I)
-FORMAT_WINDOW = 5  # the marker must sit within the first lines of the file
+FORMAT_WINDOW = 5  # the marker must sit within this many lines, counted after any frontmatter
 FRONTMATTER_MAX = 40  # a leading `---` block must close on or before this line
 # A Description holds at most this many sentences; the rest belongs in the linked issue or ADR.
 MAX_SENTENCES = 2
