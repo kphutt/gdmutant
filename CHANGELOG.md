@@ -10,23 +10,27 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.9] - 2026-11-28
+
+Two fixes, both from @normanthesquid. A mutant whose file Godot cannot compile is now scored
+`invalid`, and on Windows a test command no longer leaves processes running.
 
 ### Changed
 
-- On Windows, gdmutant now stops every process a test command leaves running, once the command
-  finishes or times out, including one started on purpose to outlive it, such as a build server.
-  Under `--jobs`, turn off build-server reuse (for example MSBuild's node reuse). (#368, thanks
+- On Windows, once a test command finishes or times out, gdmutant stops every process it started.
+  That includes one meant to outlive it, such as a build server. Under `--jobs`, turn off
+  build-server reuse (for example MSBuild's node reuse).
+  [See the guide](docs/gdmutant-guide.md#parallelism). (#368, thanks @normanthesquid)
+- Under GdUnit4 and GUT, a file that fails to compile in the baseline run, and is not being
+  mutated, now gets a warning. It starts
+  `warning: in the unmutated project, these files did not compile:` (#373, thanks
   @normanthesquid)
 
 ### Fixed
 
 - Under GdUnit4 and GUT, a mutant whose own file Godot cannot compile is now scored `invalid`,
-  not `error` or `killed`. For example, a statement deletion can leave a parameter unused, and a
-  project that treats that warning as an error then refuses to load the file. A baseline run in
-  which a file to mutate does not compile is now refused. Any other file that does not compile is
-  named in a warning, since the tests that load it did not run, if the suite still wrote its
-  report. (#359)
+  where before it could score `error` or count as killed. A baseline run in which a file to
+  mutate does not compile is now refused. (#373, thanks @normanthesquid)
 - On Windows, a timed-out test command's child processes are now stopped even if the command
   itself has already exited. (#368, thanks @normanthesquid)
 
