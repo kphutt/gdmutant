@@ -242,6 +242,8 @@ Closes #377
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
 8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none`
    and `Closes: none`. Only one sync PR is open at a time.
+   A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
+   lines, and `check_backlog.py` passing), not for wording or style.
 
 ## Non-goals (v0.1)
 
