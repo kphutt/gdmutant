@@ -97,9 +97,19 @@ def test_a_changelog_already_dated_for_this_version_is_left_alone() -> None:
     assert rehearse_release.date_changelog(text, "0.1.4", "2026-09-25") == text
 
 
-def test_a_changelog_whose_top_is_the_last_release_fails() -> None:
-    with pytest.raises(StepFailed, match="Add an Unreleased section"):
-        rehearse_release.date_changelog("## [0.1.3] - 2026-09-01\n", "0.1.4", "2026-09-25")
+def test_a_changelog_already_dated_for_this_version_keeps_older_releases_below_it() -> None:
+    # The early return must not insert a second section when the top is the rehearsed version.
+    text = "# Changelog\n\n## [0.1.4] - 2026-09-20\n\n- a\n\n## [0.1.3] - 2026-09-01\n"
+    assert rehearse_release.date_changelog(text, "0.1.4", "2026-09-25") == text
+
+
+def test_a_changelog_whose_top_is_the_last_release_gets_a_dated_section_above_it() -> None:
+    # Between releases the real changelog has no `[Unreleased]` section. That is normal, so the
+    # throwaway copy gets the section a release would have, dated for the rehearsed version.
+    text = "# Changelog\n\n## [0.1.3] - 2026-09-01\n"
+    new = rehearse_release.date_changelog(text, "0.1.4", "2026-09-25")
+    assert new.startswith("# Changelog\n\n## [0.1.4] - 2026-09-25\n\n## [0.1.3] - 2026-09-01")
+    assert new.count("## [") == 2
 
 
 def test_a_changelog_with_no_heading_fails() -> None:
@@ -115,9 +125,11 @@ def test_the_dated_changelog_passes_the_real_release_guard() -> None:
     assert spec and spec.loader
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
-    dated = rehearse_release.date_changelog("## [Unreleased]\n", "0.1.4", "2026-09-25")
-    heading = guard.CHANGELOG_HEADING.match(dated.strip())
-    assert heading and heading.group("label") == "0.1.4" and heading.group("date") == "2026-09-25"
+    for text in ("## [Unreleased]\n", "## [0.1.3] - 2026-09-01\n"):
+        dated = rehearse_release.date_changelog(text, "0.1.4", "2026-09-25")
+        heading = guard.CHANGELOG_HEADING.match(dated.strip().splitlines()[0])
+        assert heading, text
+        assert heading.group("label") == "0.1.4" and heading.group("date") == "2026-09-25"
 
 
 # --- The banner URL, fetched at the rehearsed commit -------------------------------------------

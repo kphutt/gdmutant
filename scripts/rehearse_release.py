@@ -248,7 +248,12 @@ def set_pyproject_version(text: str, version: str) -> str:
 
 
 def date_changelog(text: str, version: str, today: str) -> str:
-    """Rename the top `## [Unreleased]` heading to `## [X.Y.Z] - YYYY-MM-DD`. Runbook step 2."""
+    """Date the changelog for the rehearsed release. Runbook step 2.
+
+    The top `## [Unreleased]` heading becomes `## [X.Y.Z] - YYYY-MM-DD`. Between releases the top
+    heading is the release just shipped and there is no Unreleased section, which is normal: the
+    throwaway copy gets the dated heading above it instead. The real CHANGELOG.md is never
+    touched, and `check_release_tag.py` still refuses a bad one."""
     top = CHANGELOG_TOP.search(text)
     if top is None:
         raise StepFailed("CHANGELOG.md has no `## [...]` heading")
@@ -256,10 +261,7 @@ def date_changelog(text: str, version: str, today: str) -> str:
     if label == version:
         return text  # already dated by a release in progress
     if label != "Unreleased":
-        raise StepFailed(
-            f"CHANGELOG.md's top heading is `## [{label}]`, not `## [Unreleased]`, so there is "
-            "nothing to date for the next release. Add an Unreleased section."
-        )
+        return text[: top.start()] + f"## [{version}] - {today}\n\n" + text[top.start() :]
     return text[: top.start()] + f"## [{version}] - {today}" + text[top.end() :]
 
 
