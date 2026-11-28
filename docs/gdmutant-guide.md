@@ -845,10 +845,10 @@ Give the gdmutant step an `id` to reach its output from a later step:
 
 ### Pinning
 
-Pin the exact release tag, such as `@v0.1.8`. gdmutant's release tags cannot be moved or
-deleted, and releases from 0.1.8 on are also immutable. There are no major-version tags such as
-`@v1`. If your policy requires commit IDs, pin the release's commit instead, with the tag as a
-comment: `kphutt/gdmutant@<sha> # v0.1.8`.
+Pin the exact release tag, such as `@vX.Y.Z` (the README's example names the latest
+one). gdmutant's release tags cannot be moved or deleted, and releases from 0.1.8 on are also
+immutable. There are no major-version tags such as `@v1`. If your policy requires commit IDs, pin the release's commit instead, with the tag as a
+comment: `kphutt/gdmutant@<sha> # vX.Y.Z`.
 
 Dependabot can keep the pin up to date, as PRs you review before taking:
 
