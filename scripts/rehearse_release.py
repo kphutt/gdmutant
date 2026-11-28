@@ -247,13 +247,15 @@ def set_pyproject_version(text: str, version: str) -> str:
     return new
 
 
-def date_changelog(text: str, version: str, today: str) -> str:
+def date_changelog(text: str, version: str, today: str, last: str | None) -> str:
     """Date the changelog for the rehearsed release. Runbook step 2.
 
     The top `## [Unreleased]` heading becomes `## [X.Y.Z] - YYYY-MM-DD`. Between releases the top
     heading is the release just shipped and there is no Unreleased section, which is normal: the
-    throwaway copy gets the dated heading above it instead. The real CHANGELOG.md is never
-    touched, and `check_release_tag.py` still refuses a bad one."""
+    throwaway copy gets the dated heading above it instead, but only when the top heading is `last`,
+    the last released version. Any other top heading (a misspelt Unreleased, or a release in
+    progress that was never dated) is what runbook step 2 cannot date, so it still fails. The real
+    CHANGELOG.md is never touched."""
     top = CHANGELOG_TOP.search(text)
     if top is None:
         raise StepFailed("CHANGELOG.md has no `## [...]` heading")
@@ -261,6 +263,11 @@ def date_changelog(text: str, version: str, today: str) -> str:
     if label == version:
         return text  # already dated by a release in progress
     if label != "Unreleased":
+        if label != last:
+            raise StepFailed(
+                f"CHANGELOG.md's top heading is `## [{label}]`: neither `## [Unreleased]` nor the "
+                "last release, so runbook step 2 has nothing it could date."
+            )
         return text[: top.start()] + f"## [{version}] - {today}\n\n" + text[top.start() :]
     return text[: top.start()] + f"## [{version}] - {today}" + text[top.end() :]
 
@@ -562,7 +569,7 @@ def rehearse(quick: bool, keep: bool, offline: bool = False) -> Rehearsal:
         run([*bump, "--version", version], work)
         changelog = work / "CHANGELOG.md"
         today = datetime.date.today().isoformat()
-        rewrite_text(changelog, lambda text: date_changelog(text, version, today))
+        rewrite_text(changelog, lambda text: date_changelog(text, version, today, last))
         dirty = tree_has_changes(work)
         refuse_an_unchanged_version_bump(dirty, last, tag)
         run(commit_args(f"release: {tag} (rehearsal)", allow_empty=not dirty), work)
