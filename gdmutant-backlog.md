@@ -22,7 +22,6 @@ Next ID: GM-46
 
 | # | Item | Who | Description | Next step | Done when |
 |---|---|---|---|---|---|
-| GM-35 | Stop the release rehearsal failing on every push to `main` between releases | agent | `date_changelog()` in `scripts/rehearse_release.py` raises `StepFailed` when CHANGELOG's top heading is the last release rather than `## [Unreleased]`, which is the normal state between releases, so the rehearsal fails on pushes to `main` after a release: six runs after 0.1.8 (45929293871, 45948392533, 46128344328, 46131457594, 46134912702 and 46145223477) and four after 0.1.9 (46185680917, 46186747341, 46188257432 and 46194391763, the last on 0d5518b). The old chore of reopening an Unreleased section after a release (#314, #357, #363, #376) is not in `docs/releasing.md` and was not done after 0.1.8 or 0.1.9. | In the rehearsal's throwaway copy, insert `## [Unreleased]` above a dated top heading before the rename, and replace `test_a_changelog_whose_top_is_the_last_release_fails` with a test that the text stays datable | That new test passes under `uv run pytest tests/test_rehearse_release.py --no-cov`, and a Release rehearsal run on `main` whose CHANGELOG top heading is a released version goes green. |
 
 ## Blocked
 

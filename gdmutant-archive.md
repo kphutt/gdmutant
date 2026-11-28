@@ -11,6 +11,7 @@ Closed work, newest first. Open work is in [gdmutant-backlog.md](gdmutant-backlo
 
 | # | Closed | Item | What wrapped up | Shipped in | Release |
 |---|---|---|---|---|---|
+| <a id="gm-35"></a>GM-35 | 2026-11-28 | Stop the release rehearsal failing on every push to `main` between releases | The rehearsal now passes on `main` between releases; the first run after the merge, 46199888877, went green. | [#401](https://github.com/kphutt/gdmutant/pull/401) ([f9773bf](https://github.com/kphutt/gdmutant/commit/f9773bf042bdc7b029ffbfa5d3adf387cf07efaa)) | Unreleased |
 | <a id="gm-9"></a>GM-9 | 2026-11-28 | Keep a record of what the speed work bought and what is left | The notes now hold the measured results of ADR-0016, 0017, 0019 and 0020, each with its ADR link and its figure as that ADR states it. | This backlog PR | n/a (not shipped) |
 | <a id="gm-17"></a>GM-17 | 2026-11-28 | Add an llms.txt once a public docs site exists | Not planned: it pays off only with a hosted docs site, and no row plans one, since the docs are in-repo Markdown. Reopen if a docs site is planned. | Not built | n/a (not built) |
 | <a id="gm-7"></a>GM-7 | 2026-11-28 | Confirm private vulnerability reporting works for an outside visitor | The settings API reads enabled, and a signed-out visitor's Security tab shows the 'Report a vulnerability' button, which sends them to sign in, so any GitHub account can file. | Repository settings, read back on 2026-11-28 | n/a (repository setting) |
