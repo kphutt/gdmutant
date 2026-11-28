@@ -1148,7 +1148,7 @@ def test_help_as_the_only_argument_exits_zero(capsys: pytest.CaptureFixture[str]
 def test_a_file_named_by_the_variable_and_a_flag_keeps_the_label_of_its_first_mention(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo, private = _repo_with_private_file(tmp_path, "PRIV-12\n")
+    repo, private = _repo_with_private_file(tmp_path, PRIV_ID + "\n")
     monkeypatch.setenv("CHECK_BACKLOG_PRIVATE_FILE", str(private))
     assert run(repo, flags=("--private-file", str(private))) == 2
     out = capsys.readouterr().out
@@ -1517,3 +1517,60 @@ def test_an_in_progress_row_without_a_pr_citation_is_clean(tmp_path: Path, item:
 
 def test_a_pr_citation_outside_in_progress_is_left_alone(tmp_path: Path) -> None:
     assert run(tmp_path, backlog(ready="| GM-2 | Fix it (PR #41) | agent | d | n | ok |\n")) == 0
+
+
+# --- YAML frontmatter before the marker ---------------------------------------------------------
+
+
+def _with_frontmatter(lines: list[str], body: str | None = None) -> str:
+    """A backlog whose first lines are a `---` block of `lines`, then the marker and the rest."""
+    front = "---\n" + "".join(f"{ln}\n" for ln in lines) + "---\n"
+    return front + (body if body is not None else backlog())
+
+
+def test_a_marker_after_five_lines_of_frontmatter_is_clean(tmp_path: Path) -> None:
+    text = _with_frontmatter(["title: x", "a: 1", "b: 2"])  # 5 lines, so the marker is line 6
+    assert text.split("\n")[5] == MARKER.strip()
+    assert run(tmp_path, text) == 0
+
+
+def test_notes_and_archive_may_carry_frontmatter_too(tmp_path: Path) -> None:
+    front = "---\ntitle: x\n---\n"
+    assert run(tmp_path, archive=front + ARCHIVE_ONE, notes=front + NOTES) == 0
+
+
+def test_the_marker_still_must_be_near_the_top_after_frontmatter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = backlog().replace(MARKER, "\n" * 5 + MARKER, 1)
+    out = findings(tmp_path, capsys, _with_frontmatter(["title: x"], body))
+    assert "p-backlog.md: backlog-format marker is on line" in out
+
+
+def test_frontmatter_that_never_closes_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = findings(tmp_path, capsys, "---\ntitle: x\n" + backlog())
+    assert "p-backlog.md: frontmatter opened on line 1 never closes" in out
+
+
+def test_frontmatter_longer_than_the_cap_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = findings(tmp_path, capsys, _with_frontmatter(["k: v"] * 39))  # closing line is 41
+    assert "p-backlog.md: frontmatter opened on line 1 never closes" in out
+
+
+def test_frontmatter_closing_on_the_last_allowed_line_is_clean(tmp_path: Path) -> None:
+    assert run(tmp_path, _with_frontmatter(["k: v"] * 38)) == 0  # closing line is line 40
+
+
+def test_a_marker_inside_frontmatter_does_not_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = _with_frontmatter([MARKER.strip()], backlog().replace(MARKER, "", 1))
+    assert "p-backlog.md: backlog-format marker missing" in findings(tmp_path, capsys, text)
+
+
+def test_a_dashed_line_that_is_not_the_first_line_is_not_frontmatter(tmp_path: Path) -> None:
+    assert run(tmp_path, backlog().replace(MARKER, MARKER + "---\n", 1)) == 0

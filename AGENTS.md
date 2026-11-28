@@ -191,11 +191,10 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   "The backlog" below).
 
 Live docs open with YAML frontmatter (`type` / `status` / `created`). Build only from
-`status: active`. The three backlog files carry `type` and `status` only, so that their format
-marker stays within the first five lines. Two files are deliberately exempt, because they are
-rendered somewhere that has no frontmatter support and would print it as a visible heading:
-`README.md` (it is the package's PyPI description) and `.github/PULL_REQUEST_TEMPLATE.md` (it is
-pasted verbatim into every new pull request's body). `tests/test_docs_frontmatter.py` pins both halves of that rule.
+`status: active`. Two files are deliberately exempt, because they are rendered somewhere that has
+no frontmatter support and would print it as a visible heading: `README.md` (it is the package's
+PyPI description) and `.github/PULL_REQUEST_TEMPLATE.md` (it is pasted verbatim into every new pull
+request's body). `tests/test_docs_frontmatter.py` pins both halves of that rule.
 
 ## The backlog
 

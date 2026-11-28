@@ -63,6 +63,7 @@ KIT_VERSION = f"backlogs kit, backlog format {max(SUPPORTED_FORMATS)}"
 FORMAT_MARKER = re.compile(rf"<!-- backlog-format: ({ID_NUMBER}) -->")
 FORMAT_LIKE = re.compile(r"<!--.*backlog[\s_-]*format", re.I)
 FORMAT_WINDOW = 5  # the marker must sit within the first lines of the file
+FRONTMATTER_MAX = 40  # a leading `---` block must close on or before this line
 # A Description holds at most this many sentences; the rest belongs in the linked issue or ADR.
 MAX_SENTENCES = 2
 # A full stop ends a sentence only after a word of at least MIN_WORD letters that is not one of
@@ -147,7 +148,22 @@ def check_format(raw: str, name: str, problems: list[str]) -> None:
     want = f"`<!-- backlog-format: {max(SUPPORTED_FORMATS)} -->`"
     raw = mask_code_spans(raw.removeprefix("﻿"))  # a BOM is not part of the marker line
     lines = [ln.rstrip("\r") for ln in raw.split("\n")]
-    found = [(i, ln) for i, ln in enumerate(lines, start=1) if FORMAT_LIKE.search(ln)]
+    # A leading `---` block is YAML frontmatter: the marker is looked for after it, and the
+    # window counts from the line after its closing `---`. One that never closes in time is a
+    # finding, never a skip.
+    skip = 0
+    if lines[0] == "---":
+        close = next(
+            (i for i, ln in enumerate(lines[1:FRONTMATTER_MAX], start=2) if ln == "---"), 0
+        )
+        if not close:
+            problems.append(
+                f"{name}: frontmatter opened on line 1 never closes with --- within "
+                f"{FRONTMATTER_MAX} lines"
+            )
+            return
+        skip = close
+    found = [(i, ln) for i, ln in enumerate(lines, start=1) if i > skip and FORMAT_LIKE.search(ln)]
     if not found:
         problems.append(f"{name}: backlog-format marker missing: add {want} near the top")
         return
@@ -163,10 +179,11 @@ def check_format(raw: str, name: str, problems: list[str]) -> None:
             f"{name}: unknown backlog format {m.group(1)}; this script supports "
             f"{sorted(SUPPORTED_FORMATS)}. Re-sync the script or the files from the same kit"
         )
-    elif line_no > FORMAT_WINDOW:
+    elif line_no - skip > FORMAT_WINDOW:
+        after = " after the frontmatter" if skip else ""
         problems.append(
             f"{name}: backlog-format marker is on line {line_no}; "
-            f"move it into the first {FORMAT_WINDOW} lines"
+            f"move it into the first {FORMAT_WINDOW} lines{after}"
         )
 
 
