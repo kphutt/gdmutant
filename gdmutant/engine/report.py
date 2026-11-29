@@ -486,3 +486,6 @@ def _read_source_lines(path: str) -> list[str] | None:
         return Path(path).read_text(encoding="utf-8").split("\n")
     except OSError:
         return None
+
+
+# Timing probe for the mutation cache (GM-53); reverted in the next commit.
