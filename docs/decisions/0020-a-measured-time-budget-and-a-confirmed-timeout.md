@@ -304,7 +304,7 @@ stated without a source and is only partly true. The decision does not change.
 ### "all wait out one wall-clock budget and record a kill"
 
 The Context section said that four named mutation testers all wait out one budget and record a kill.
-No source was given. The sentence now makes the narrower claim about the one tool that was checked. One that can be checked,
+No source was given. The one tool that was checked,
 [one PHP tester's command-line options](https://infection.github.io/guide/command-line-options.html), says
 timed-out mutants are counted as killed by default, and then offers two ways to stop doing that:
 `--with-timeouts` "treats timed-out mutants as escaped instead of killed", and `--max-timeouts` "fails

@@ -414,7 +414,7 @@ def test_all_survived_warning_ignores_unscored_verdicts() -> None:
 
 def test_html_report_is_one_self_contained_file_carrying_the_report() -> None:
     # --html writes a ready-to-open page that needs NOTHING else: no CDN, no fonts, no images. The
-    # The JSON report rides in a non-executable <script type="application/json"> block for tooling.
+    # JSON report rides in a non-executable <script type="application/json"> block for tooling.
     # (The page itself is covered in depth by tests/test_htmlreport.py.)
     report = stryker_report(_run(), "f.gd", _SRC, "gdscript")
     html = html_report(report)

@@ -318,8 +318,8 @@ The measurement says three things, and any one of them is enough on its own.
    outright for `--runner command`, one of gdmutant's three runners, because an exit code cannot
    say which tests ran. A default that a third of the runners reject is not a default.
 
-The rule this follows is the one ADR-0017 took as a caution (see its Correction): prefer always-correct to fast,
-and keep the fast path opt-in until the evidence is in. The evidence is in, and it says the fast
+The rule this follows is the one ADR-0017 states for itself (see its Correction): keep the fast
+path opt-in until the evidence is in. The evidence is in, and it says the fast
 path is worth having and not worth imposing.
 
 ## Alternatives considered
@@ -394,4 +394,8 @@ message under [Alternatives considered](#a-first-run-message-measured-from-the-u
 
 ## Correction (2026-11-29)
 
-Names replaced with the technique where this ADR named other mutation testers (the Rust tester's caution is the one ADR-0017's correction describes: reaching a line is not the same as checking its behavior). Source links are unchanged. The decision stands.
+Names replaced with the technique where this ADR named other mutation testers. The body also
+said ADR-0017 took "prefer always-correct to fast" from a Rust tester's page; that page does not say it
+([ADR-0017's correction](0017-markers-for-no-coverage-and-test-selection.md#correction-2026-11-29)
+has what it does say), so the sentence now points to ADR-0017's own rule. Source links are unchanged.
+The decision stands.

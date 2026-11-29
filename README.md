@@ -21,7 +21,7 @@
 Coverage tells you a line *ran*. Mutations tell you if a bug there would be *caught*: a killed
 mutant means yes, a survivor means no. A standalone CLI, no AI required. You can use it to check whether AI-generated tests catch deliberately introduced bugs.
 
-Same idea, other languages: [mutmut](https://github.com/boxed/mutmut) for Python.
+The same idea exists for other languages, such as [mutmut](https://github.com/boxed/mutmut) for Python.
 
 gdmutant mutates your GDScript (flips `>`↔`>=`, `and`↔`or`, bumps a number, deletes a statement),
 reruns your tests once per change, and reports the survivors.

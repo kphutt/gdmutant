@@ -45,7 +45,7 @@ tooling" values warn against. But pure document-and-defer leaves the method bodi
 ## Decision
 Do not add the second tester to CI. Keep the honest scope disclosure in `docs/mutation-testing.md`, and
 add a manual, on-demand spot-check for the method bodies: a committed scoped config
-(a config file) plus a recipe. It stays a throwaway `uv run --with <that tester>`
+plus a recipe. It stays a throwaway `uv run --with <that tester>`
 invocation (the project env, so gdmutant is importable), not a dev dependency, so the standing
 toolchain and lockfile stay lean. Run it by hand when the method-heavy
 modules change (commit first, because like mutmut and gdmutant itself, it mutates in place).

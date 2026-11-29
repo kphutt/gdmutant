@@ -96,7 +96,7 @@ one JavaScript tester ([its `--since` option][incremental-since]).
   revisiting if it goes quiet the way a third Python mutation tester did (evaluated and rejected here for exactly that
   reason, since it was last released 2022-02 and is incompatible with 3.11+ bytecode).
 - The second tester is removed entirely, not kept as a fallback. Its dependency, config file
-  (its config file), and the transitive `aiohttp`/`sqlalchemy`/etc. tree it pulled in are gone.
+  and the transitive `aiohttp`/`sqlalchemy`/etc. tree it pulled in are gone.
 - The named risk this ADR carries: [ADR-0008][adr8] tried a manual method-body check on 2026-07-19
   and it was deleted four days later for being an unrun recipe. This hook is different in kind, not
   just in tool, because it's a named, invocable pre-commit hook (`gdmutant-mutation`) rather than a

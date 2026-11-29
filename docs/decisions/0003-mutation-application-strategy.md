@@ -18,8 +18,8 @@ exercise it. Options:
 
 - (a) Write the mutated file → run the suite → restore the original.
 - (b) Mutant schemata, or "switching": bake all mutants into one instrumented copy and toggle
-  each via a runtime switch (a technique one Java tester uses). Fast (parse and instrument once) but complex and
-  language-specific.
+  each via a runtime switch (a technique one JavaScript tester uses). Fast (parse and instrument once)
+  but complex and language-specific.
 - (c) Copy the whole project per mutant: safe isolation, but slow and wasteful.
 
 ## Decision
@@ -96,4 +96,8 @@ mechanism rather than from this record, per the guidance the first correction al
 
 ## Correction (2026-11-29)
 
-Names replaced with the technique where this ADR named other mutation testers. Source links are unchanged. The decision stands.
+Names replaced with the technique where this ADR named other mutation testers. The switching
+technique in option (b) was credited to a Java tester; it belongs to a JavaScript tester (the Java
+tester rewrites a class after it loads instead, see
+[ADR-0019](0019-one-godot-per-mutant-stays.md#correction-2026-11-29)). Source links are unchanged.
+The decision stands.
