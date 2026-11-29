@@ -706,42 +706,138 @@ def missing_base(base: str, named: bool) -> tuple[str, str]:
     return "skip", f"this checkout has no {base} to compare with"
 
 
+#: Logs that moved to another file or were renamed, as ``(name, path now): (name, path at the
+#: base)``, so the history check compares each with where it was. Empty until one moves.
+MOVED_LOGS: dict[tuple[str, str], tuple[str, str]] = {}
+
+#: A top-level work-count log constant: a name ending ``_LOG`` assigned at the start of a line.
+_LOG_NAME = re.compile(r"^([A-Z][A-Z0-9_]*_LOG)\s*[:=]", re.MULTILINE)
+
+
+def _read_base(base: str) -> dict[str, str] | None:
+    """Every test file at `base`, by path, or None when git has no `base`.
+
+    One ``git cat-file --batch`` process, asked one object at a time, so the suite's launch count
+    is the same whatever the checkout holds: the base itself, then its ``tests`` tree, then each
+    Python file that tree lists."""
+    proc = subprocess.Popen(
+        ["git", "cat-file", "--batch"],
+        cwd=REPO,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+
+    def ask(name: str) -> bytes | None:
+        proc.stdin.write(f"{name}\n".encode())
+        proc.stdin.flush()
+        header = proc.stdout.readline().split()
+        if len(header) != 3:  # "<name> missing", or git stopped
+            return None
+        data = proc.stdout.read(int(header[2]))
+        proc.stdout.read(1)  # the newline after each object
+        return data
+
+    try:
+        if ask(base) is None:
+            return None
+        tree = ask(f"{base}:tests") or b""
+        files = {}
+        while tree:
+            entry, _, rest = tree.partition(b"\0")
+            tree = rest[20:]  # each entry is "<mode> <name>\0" and a 20-byte object id
+            mode, _, name = entry.partition(b" ")
+            if name.endswith(b".py") and not mode.startswith(b"4"):
+                path = f"tests/{name.decode()}"
+                source = ask(f"{base}:{path}")
+                if source is not None:
+                    files[path] = source.decode("utf-8", errors="replace")
+        return files
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=60)
+
+
+def history_problems(
+    base_files: dict[str, str],
+    logs: dict[str, tuple[str, tuple[Any, ...]]],
+    moved: dict[tuple[str, str], tuple[str, str]] = MOVED_LOGS,
+) -> list[str]:
+    """What breaks "a log only grows" against the base's test files.
+
+    Each log here is compared with the same log at the base, found by its name and file, or by
+    `moved`. A log the base does not have at all is new and passes. A log the base does have that
+    no log here continues (it moved, or its constant was renamed) fails: without that, a move
+    would compare against nothing and pass whatever it rewrote."""
+    at_base = {
+        (name, path): _assigned(source, name)
+        for path, source in base_files.items()
+        for name in _LOG_NAME.findall(source)
+    }
+    continued = set()
+    problems = []
+    for name, (path, log) in logs.items():
+        where = moved.get((name, path), (name, path))
+        if where in at_base:
+            continued.add(where)
+            old = at_base[where]
+            if tuple(log[: len(old)]) != tuple(old):
+                problems.append(
+                    f"{name} rewrites a line that {where[1]} has at the base; add a new "
+                    "line instead"
+                )
+    for name, path in sorted(at_base.keys() - continued):
+        problems.append(
+            f"the base has {name} in {path}, and no log here continues it; if it moved or was "
+            "renamed, name its old place in MOVED_LOGS in tests/test_speed_budget.py"
+        )
+    return problems
+
+
 def test_no_work_count_log_line_on_main_is_rewritten() -> None:
     """A log only grows: each one at the base (`log_base`) must be the start of the one here."""
     if launch_budget.mutation_copy(REPO):
         pytest.skip("a mutation tool's copy of the tree has no history to compare with")
-    logs = _logs()
     base = log_base()
-    paths = sorted({path.relative_to(REPO).as_posix() for path, _ in logs.values()})
-    # One git launch whatever the checkout holds, so the suite's launch count cannot depend on
-    # whether the base exists: the first object asked for is the base itself.
-    asked = [base, *(f"{base}:{path}" for path in paths)]
-    done = subprocess.run(
-        ["git", "cat-file", "--batch"],
-        cwd=REPO,
-        input="".join(f"{name}\n" for name in asked).encode(),
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    found: dict[str, str] = {}
-    out = done.stdout if done.returncode == 0 else b""
-    for name in asked if out else ():
-        header, _, out = out.partition(b"\n")
-        if header.endswith(b" missing"):
-            continue
-        size = int(header.split()[2])
-        found[name], out = out[:size].decode("utf-8", errors="replace"), out[size + 1 :]
-    if base not in found:
+    base_files = _read_base(base)
+    if base_files is None:
         outcome, why = missing_base(base, bool(os.environ.get("GDMUTANT_LOG_BASE", "").strip("0 ")))
         if outcome == "fail":
             pytest.fail(why)
         pytest.skip(why)
-    for name, (path, log) in logs.items():
-        old = _assigned(found.get(f"{base}:{path.relative_to(REPO).as_posix()}", ""), name)
-        assert tuple(log[: len(old)]) == tuple(old), (
-            f"{name} rewrites a line that is on {base}; add a new line instead"
-        )
+    logs = {name: (path.relative_to(REPO).as_posix(), log) for name, (path, log) in _logs().items()}
+    assert history_problems(base_files, logs) == [], f"against {base}"
+
+
+_ON_MAIN = {"tests/test_selftest_live.py": 'RUNS_LOG = (("2026-11-29", 16, 27, "First count."),)'}
+_REWRITTEN = (("2026-11-29", 99, 99, "Rewritten in place."),)
+
+
+def test_a_log_moved_to_another_file_cannot_rewrite_its_history() -> None:
+    """The move a lookup by today's file and name would miss: the log is gone from where the
+    base has it, so the comparison would be with nothing."""
+    moved = {"RUNS_LOG": ("tests/live_counts.py", _REWRITTEN)}
+    assert history_problems(_ON_MAIN, moved, moved={}) == [
+        "the base has RUNS_LOG in tests/test_selftest_live.py, and no log here continues it; if "
+        "it moved or was renamed, name its old place in MOVED_LOGS in tests/test_speed_budget.py"
+    ]
+    named = {("RUNS_LOG", "tests/live_counts.py"): ("RUNS_LOG", "tests/test_selftest_live.py")}
+    assert history_problems(_ON_MAIN, moved, moved=named) == [
+        "RUNS_LOG rewrites a line that tests/test_selftest_live.py has at the base; add a new "
+        "line instead"
+    ]
+
+
+def test_a_renamed_log_is_caught_and_a_new_one_passes() -> None:
+    renamed = {"LIVE_RUNS_LOG": ("tests/test_selftest_live.py", _REWRITTEN)}
+    assert history_problems(_ON_MAIN, renamed, moved={})[0].startswith(
+        "the base has RUNS_LOG in tests/test_selftest_live.py"
+    )
+    grown = (*(("2026-11-29", 16, 27, "First count."),), ("2026-11-29", 18, 27, "Two more."))
+    kept = {"RUNS_LOG": ("tests/test_selftest_live.py", grown)}
+    new = {"NEW_LOG": ("tests/test_new.py", (("2026-11-29", 1, "A new count."),))}
+    assert history_problems(_ON_MAIN, {**kept, **new}, moved={}) == []
 
 
 def test_a_missing_log_base_fails_only_where_it_was_named(
