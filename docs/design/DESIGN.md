@@ -209,7 +209,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   have closed, but it does mean a score is not comparable across a version that added an exclusion.
 - NF-6: Performance headroom. v0.1 ran the full suite per mutant (simple, correct). Booting Godot
   per mutant is slow, so the design leaves clean seams for three speedups, and all three have now
-  shipped: `--jobs N` evaluates mutants in parallel, each on its own copy of the project, `--since
+  shipped (two more levers are still open, named at the end of this item): `--jobs N` evaluates mutants in parallel, each on its own copy of the project, `--since
   <ref>` mutates only the lines a diff changed, and coverage-gated selection
   ([ADR-0017](../decisions/0017-markers-for-no-coverage-and-test-selection.md)) runs only the tests
   that reach the mutated line. That last one landed in steps: marker placement in the GDScript
@@ -222,13 +222,15 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   gets its own
   Godot process (ADR-0011), so a suite whose cost is mostly starting Godot gains little, and one
   whose cost is spread unevenly across many test files gains a lot. Keeping one Godot alive across
-  mutants, the remaining lever, stays out of scope, and
+  mutants stays out of scope, and
   [ADR-0019](../decisions/0019-one-godot-per-mutant-stays.md) now measures why rather than citing one
   issue: a reused process leaks a static variable, an autoload's field and a node left in the tree,
   each of which turns a survivor into a mutant reported killed, and no reload available from GDScript
   resets any of them. That ADR also measures the prize, 1.4x to 1.9x on a real project, and records
   the three things that would reopen the question. The command runner cannot select, because an exit
-  code cannot say which tests ran.
+  code cannot say which tests ran. Two levers are still open. One is a kill that costs one
+  test file instead of the whole suite. The other is reusing results between runs, so a mutant whose
+  code and tests have not changed is not run again (planned, not built).
 - NF-7: Safe source writes. Every write to a source file either lands whole or does not happen at
   all. gdmutant rewrites the user's own file twice per mutant (§4), and a plain in-place write empties
   the file before putting anything back, so a crash inside that window would destroy the file instead

@@ -20,6 +20,7 @@ gdmutant's own source, not how to run it.
     - [Runner selection](#runner-selection)
     - [Scoping a run](#scoping-a-run)
     - [Parallelism](#parallelism)
+    - [What makes a run fast](#what-makes-a-run-fast)
     - [Refusing a dirty tree](#refusing-a-dirty-tree)
     - [Job summary](#job-summary)
     - [Progress output](#progress-output)
@@ -282,6 +283,25 @@ whole-suite self-check runs. The numbers, and what would change the default, are
 
 The design is
 [`docs/decisions/0017`](decisions/0017-markers-for-no-coverage-and-test-selection.md).
+
+#### What makes a run fast
+
+A run costs one test-suite run per mutant, and each one starts its own Godot process. Four things
+change that cost. They are listed here once, with where each is explained.
+
+- `--jobs N` runs N mutants at once, each in its own copy of the project. It is the lever that helps
+  most runs, and it costs disk, one project copy per worker. See [Parallelism](#parallelism).
+- `--coverage-analysis per-file` runs only the test files that reach a mutant's line, instead of the
+  whole suite. It saves test time, not Godot startup time, so it helps most when the suite's cost is
+  spread unevenly over many test files. It is slower than a plain run on a small run, because it
+  first spends two marker passes and some self-check runs, and some projects cannot use it at all.
+  See [Coverage analysis](#coverage-analysis) and
+  [why it is off by default](#why-coverage-analysis-is-off-unless-you-ask-for-it).
+- `--since <ref>` mutates only the lines changed since a git ref, so a pull request pays for its own
+  diff and not the whole file. See [Scoping a run](#scoping-a-run).
+- `--resume <file>` keeps each verdict as it lands, so a run that stops part way restarts where it
+  left off instead of from zero. It saves a restart, not a first run. See
+  [Resuming a stopped run](#resuming-a-stopped-run).
 
 #### Refusing a dirty tree
 

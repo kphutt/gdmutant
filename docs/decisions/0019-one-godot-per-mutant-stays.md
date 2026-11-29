@@ -222,7 +222,8 @@ obligation, and a framework without such a seam could not be supported at all.
 
 The third is that `--jobs N` already exists, gives about 3x on four workers, needs no new trust, and
 costs nothing to maintain. Reuse would have to beat that margin to be worth its risk, and at 1.4x to
-1.9x it does not.
+1.9x it does not. (See the [Correction](#correction-2026-11-29): the two multiply, so this cost is
+weaker than it reads here.)
 
 ### If it is built later, this is the shape
 The design question was how trust would be proved, and the spike answers it, so the answer is
@@ -262,8 +263,9 @@ It does not help here. The spike shows that source staleness was already solvabl
 blocker is test state: an autoload's field, a class's static, a node left in the tree. Switching does
 not touch any of those. It removes the problem that was solved and leaves the one that was not, while
 adding a large new obligation, that the instrumented source must compile and behave identically to
-the original under every framework. The same tool's own documentation says its static-initialiser
-mutants have no effect, which is the same wall from the other side.
+the original under every framework. A separate tool that rewrites classes after they load says the same
+thing about code that runs once at load time, which is the same wall from the other side (see the
+[Correction](#correction-2026-11-29): that sentence is not about the switching tool).
 
 ### Reuse only where nothing can leak
 Detect up front that the files under test have no statics, the project has no autoloads and the tests
@@ -303,7 +305,8 @@ Three things would change the answer, and the first is the one that matters.
    process-start state. Godot issue 105667 is the one to watch. That would take the leak from three
    kinds to one and might make the admission test pass on ordinary projects instead of unusual ones.
 3. A measured ratio above about 3x on a real project, which is where reuse would start to beat
-   `--jobs` rather than merely add to it. The place to look is a large suite under
+   `--jobs` rather than merely add to it. (The bar is wrong; see the
+   [Correction](#correction-2026-11-29).) The place to look is a large suite under
    `--coverage-analysis per-file`, where the tests a mutant runs are few but discovery is still paid
    in full. That combination was not measured here, and it is the one case where the fixed cost reuse
    removes is the dominant term.
@@ -325,3 +328,37 @@ If this is ever built, the PR carries all of the following, on real Godot, not m
 - A stated, tested behaviour for each framework version the seams were verified against, and a check
   that fails loudly when a framework upgrade moves one, rather than quietly falling back to a run that
   reuses nothing and says nothing.
+
+## Correction (2026-11-29)
+
+A check of this ADR's citations and of its third cost found two things to fix. The decision stands on
+the first two costs.
+
+### Where "static-initialiser mutants have no effect" comes from
+
+The Alternatives section attributes that sentence to the tool that compiles every mutant into the
+source behind a "which mutant is active" switch. It is not from that tool. It comes from
+[a Java tester's FAQ](https://pitest.org/faq/), which describes a tool that does not switch: it rewrites a
+class after it has loaded, so code in static initialiser blocks is not re-run and "the mutants have no
+effect". The switching tool's own
+[static mutants page](https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants/)
+says something different: a static mutant is one executed once at startup instead of while the tests
+run, and "the static mutants will get a fresh test environment to run in". The wall the ADR points to
+is real, but it is the rewrite-after-load tool's wall, and the switching tool pays for the same
+problem with a fresh environment instead. The argument against switching (it leaves test state
+untouched and adds an obligation to keep instrumented source equivalent) does not use that sentence.
+
+### The third cost, and revisit trigger 3, compare the wrong things
+
+The third cost says reusing a warm engine "would have to beat" `--jobs N`, and revisit trigger 3 says
+a ratio above about 3x is where reuse would "beat `--jobs` rather than merely add to it". But the two
+levers multiply: `--jobs N` runs mutants side by side, and reuse makes each mutant cheaper. The
+right bar is warm against fresh at the same job count, so the 1.4x to 1.9x measured here is the figure
+to weigh, not a figure to set against the 3x that `--jobs 4` gives. That makes the third cost weaker
+than written, and it makes trigger 3 too high. Neither changes the decision: the first two costs (the
+private framework seams and the leaked test state) carry it.
+
+### Tool names
+
+Names replaced with the technique where this ADR named another mutation tester. The links are kept as
+sources.

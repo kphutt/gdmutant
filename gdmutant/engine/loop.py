@@ -78,9 +78,9 @@ _MIN_TIMEOUT = 10.0  # floor: never rule a mutant a hang in under 10s (absorbs j
 #: multiplied. Measured on this project's own machine: under eight concurrent Godot processes the
 #: reported test time of a real game project's healthy suite grew from 3.26s to at worst 4.42s, a
 #: factor of 1.36, so 2.0 covers every contention effect measured and still leaves nearly half the
-#: budget for a mutant that legitimately runs slower without failing. Stryker uses 1.5 and PIT
-#: 1.25; this is deliberately looser than both, because Godot's startup variance is worse than
-#: either runtime's and a false kill is the one failure this tool refuses.
+#: budget for a mutant that legitimately runs slower without failing. Two other mutation testers
+#: default to 1.5 and 1.25; this is deliberately looser than both, because Godot's startup variance
+#: is worse than either runtime's and a false kill is the one failure this tool refuses.
 _TIMEOUT_FACTOR = 2.0
 #: What the **confirmation** pass multiplies the test time by instead, when a mutant runs past its
 #: first budget. Ten times the test time is the old whole-wall-clock factor, now applied only to
