@@ -36,11 +36,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from launch_budget import COUNTER, node_file, over_or_stale, top
 
 from gdmutant.adapters.gdscript import ADAPTER, generate_mutants
 from gdmutant.adapters.gdscript.marker_run import RECORDER_DIR, WRITER_AUTOLOAD, GDScriptMarker
 from gdmutant.adapters.gdscript.markers import MarkedSource, RunEverything, place_markers
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
+from gdmutant.engine import loop
 from gdmutant.engine.coverage import CoverageAnalysis, MarkedCopy
 from gdmutant.engine.loop import (
     CoverageRunFailed,
@@ -48,7 +50,6 @@ from gdmutant.engine.loop import (
     MutationRun,
     Verdict,
 )
-from gdmutant.engine.loop import run as engine_run
 from gdmutant.engine.runner import CommandRunner, Runner, SuiteResult
 
 _GODOT = os.environ.get("GDMUTANT_GODOT")
@@ -62,6 +63,92 @@ CORPUS = REPO_ROOT / "corpus"
 ADDON = CORPUS / "addons" / "gdUnit4"
 GUT_ADDON = CORPUS / "addons" / "gut"
 TARGET = "turn_order.gd"
+
+#: Every change to the committed gdmutant runs per live session, oldest first: the date, the runs
+#: made by the tests ``-k gut`` selects (the GUT job, `scripts/run_selftest_gut.py`), the runs made
+#: by every other test (the GdUnit4 job, `scripts/run_selftest.py`), and why it changed. The last
+#: line is the committed number. Each gdmutant run boots Godot at least once per mutant, so this is
+#: the work-count guard for the two real-Godot legs in `gdmutant-notes.md` (GM-47): a change that
+#: re-runs the corpus in more tests, as e4bb58f did, fails here at the end of the session instead
+#: of showing up later as a slower CI job. Accepting more runs means adding a line that says why.
+RUNS_LOG: tuple[tuple[str, int, int, str], ...] = (
+    ("2026-11-29", 0, 0, "First count of both live sessions, on main at f52778b."),
+)
+GDMUTANT_RUNS = {"gut": RUNS_LOG[-1][1], "rest": RUNS_LOG[-1][2]}
+
+
+def _group(nodeid: str) -> str:
+    """Which committed number a test's gdmutant runs count toward: ``gut`` for a test ``-k gut``
+    selects (its name says gut), ``rest`` for every other."""
+    return "gut" if "gut" in nodeid.split("::")[-1].lower() else "rest"
+
+
+def _checked_groups(config: pytest.Config) -> dict[str, str]:
+    """The groups this session ran in full, each with why it counts; a group that did not run in
+    full (an addon missing, a narrower ``-k``) is left out, since its count would be short."""
+    for option in ("markexpr", "deselect", "lf", "stepwise"):
+        if config.getoption(option, None):
+            return {}
+    keyword = config.getoption("keyword", "") or ""
+    groups = {}
+    if GUT_ADDON.is_dir() and keyword in ("", "gut"):
+        groups["gut"] = "the GUT addon is installed and every gut test ran"
+    if ADDON.is_dir() and keyword == "":
+        groups["rest"] = "the GdUnit4 addon is installed and every other test ran"
+    return groups
+
+
+def _counted(engine: Any) -> Any:
+    """`engine`, booking one gdmutant run each time it is called."""
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        COUNTER.count_gdmutant_run()
+        return engine(*args, **kwargs)
+
+    return run
+
+
+def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
+    """`gdmutant.engine.loop.run`, looked up at call time so the session check below counts it."""
+    return loop.run(*args, **kwargs)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _gdmutant_runs_per_session(request: pytest.FixtureRequest) -> Any:
+    """The session-end check: the gdmutant runs this session made, against `GDMUTANT_RUNS`.
+
+    A gdmutant process (``python -m gdmutant.cli``) is counted by `tests/launch_budget.py`'s audit
+    hook. An in-process engine run is counted by wrapping `loop.run` and `loop.run_paths` for the
+    session, so a test that imports them later (the benchmark's) is counted too. The count is
+    exact: the same tests make the same runs, so it fails above or below the committed number.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(loop, "run", _counted(loop.run))
+        patch.setattr(loop, "run_paths", _counted(loop.run_paths))
+        yield
+    runs: Counter[str] = Counter()
+    by_test: dict[str, Counter[str]] = {"gut": Counter(), "rest": Counter()}
+    for test, n in COUNTER.gdmutant_runs.items():
+        if node_file(test) != Path(__file__).name:
+            continue  # another live file in the same session (parallel determinism) has its own
+        runs[_group(test)] += n
+        by_test[_group(test)][test] += n
+    failed = bool(request.session.testsfailed)
+    problems = []
+    for group, why in _checked_groups(request.config).items():
+        committed = GDMUTANT_RUNS[group]
+        # A failed test may have stopped before its runs, so then only the upper side is fair.
+        margin = committed if failed else 0
+        what = f"gdmutant runs by the {group} tests this session ({why})"
+        problem = over_or_stale(runs[group], committed, margin, what, "RUNS_LOG")
+        if problem:
+            problems.append(f"{problem}.\nThe tests that ran gdmutant most:\n{top(by_test[group])}")
+    reporter = request.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is not None:  # said on every run, pass or fail, so a CI log shows the count
+        reporter.write_line(f"gdmutant runs this session: {dict(runs)}; committed: {GDMUTANT_RUNS}")
+    if problems:
+        pytest.fail("\n\n".join(problems))
+
 
 # The exact per-mutant outcome of running gdmutant against corpus/turn_order.gd on real Godot.
 # Survivors pinned as (line, column, replacement) so a regression that flips one verdict, shifts a

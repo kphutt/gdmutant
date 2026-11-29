@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from launch_budget import COUNTER, OUTSIDE
 from template_cache import copy_of_template, start_template_session
 
 from gdmutant.engine.runner import (
@@ -26,6 +27,32 @@ def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
 
 
 __all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Start this session's launch count from zero (`tests/launch_budget.py`)."""
+    COUNTER.start_session()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> object:
+    """Book every process started during a test's setup, call and teardown against that test."""
+    COUNTER.current = item.nodeid
+    try:
+        return (yield)
+    finally:
+        COUNTER.current = OUTSIDE
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Run the launch ratchet last, so it counts every test before it (`test_speed_budget.py`)."""
+    last = [item for item in items if item.nodeid.endswith(_RATCHET_TEST)]
+    items[:] = [item for item in items if item not in last] + last
+
+
+#: The test that checks the whole suite's launch count, which has to run after every other test.
+_RATCHET_TEST = "test_speed_budget.py::test_the_suite_starts_no_more_processes_than_its_ratchet"
 
 
 def pytest_report_header() -> str:
