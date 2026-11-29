@@ -29,7 +29,11 @@ Each of the three files must carry one `<!-- backlog-format: N -->` line in its 
 lines, with N in SUPPORTED_FORMATS. A leading `---` frontmatter block is skipped: the window
 starts on the line after its closing `---`, a block that does not close within 40 lines is a
 finding, and a marker inside the block does not count. A Description may hold at most two
-sentences. An optional `## Features` section, after the Next ID line and before In progress, must
+sentences. An optional `## On hold` section, after Needs definition, holds one table with the
+open columns plus Since. Every cell is filled, Who is `maintainer`, Since is a date, and Next step
+starts `Ready: ` or `Needs definition: ` (a `Ready:` row's Done when never starts `Open:`). Its IDs
+are open rows for every other check, and a file without it passes. An optional `## Features`
+section, after the Next ID line and before In progress, must
 hold one table `Feature | Outcome | Done when | Rows`, every cell filled in, each
 listed ID in the backlog or archive and under one feature, each name once, and at least one listed
 row open; a file without it passes. `--help` prints the kit version.
@@ -45,8 +49,8 @@ code. Columns are looked up by their header name, never by counting from either 
 are ASCII only, and lines are split on "\\n" only.
 
 `main` takes the full argv, program name first, so `main(sys.argv)` is the whole entry point and
-tests can call it directly. The script is lint-clean under ruff's default rules plus E, B and E501,
-and `ruff format --check`, all at 100 columns, so a repo can paste it in unchanged.
+tests can call it directly. The script is lint-clean under ruff's default rules plus E, B, F,
+SIM, UP and I, and `ruff format --check`, all at 100 columns, so a repo can paste it in unchanged.
 """
 
 import contextlib
@@ -99,6 +103,12 @@ OLD_OUTCOME = "Outcome a user notices"
 ACTIVE = ("In progress", "Blocked", "Ready to build")
 REQUIRED = (*ACTIVE, "Needs definition")
 OPTIONAL = ("Research",)
+# The optional On hold section, after Needs definition: work parked until the maintainer says go.
+# Its columns are the open columns plus Since, like Blocked. It is not a wait on anyone else, so
+# it is not Blocked, and every row's Who is the maintainer.
+ON_HOLD = "On hold"
+ON_HOLD_WHO = "maintainer"
+ON_HOLD_STEPS = ("Ready", "Needs definition")  # a Next step starts with one of these
 # The template's empty-table rows: the only rows allowed without an ID, and only in their section.
 PLACEHOLDERS = {"In progress": "Nothing in progress", "Blocked": "Nothing blocked"}
 # `<!-->` and `<!--->` close themselves; a comment with no `-->` runs to the end of the file.
@@ -449,6 +459,39 @@ def check_features(
             )
 
 
+def check_on_hold(table: dict, found: list, problems: list[str]) -> None:
+    """Check the On hold rows: at least one, every cell filled, Who the maintainer, a Since date.
+
+    A row with the wrong cell count is already reported by check_rows and comes back unread.
+    """
+    if not table["rows"]:
+        problems.append(f"section '{ON_HOLD}' has no rows; delete the section")
+    for rid, cells in found:
+        if cells is None:
+            continue
+        for column, cell in cells.items():
+            if column not in ("Who", "Since") and not re.search(r"\w", cell):
+                problems.append(f"{rid} in {ON_HOLD} has an empty {column} cell")
+        if cells.get("Who") != ON_HOLD_WHO:
+            problems.append(
+                f"{rid} in {ON_HOLD} has Who {cells.get('Who')!r}; it must be {ON_HOLD_WHO!r}"
+            )
+        if not is_date(cells.get("Since", "")):
+            problems.append(f"{rid} in {ON_HOLD} has no Since date (YYYY-MM-DD)")
+        step = cells.get("Next step", "")
+        kind = next((k for k in ON_HOLD_STEPS if re.match(rf"{k}: +\w", step)), None)
+        if kind is None and re.search(r"\w", step):
+            problems.append(
+                f"{rid} in {ON_HOLD} has a Next step that starts with neither "
+                "'Ready: ' nor 'Needs definition: ' followed by text"
+            )
+        elif kind == "Ready" and re.match(r"\W*open\s*:", cells.get("Done when", ""), re.I):
+            problems.append(
+                f"{rid} in {ON_HOLD} says Ready: but its Done when is Open:, "
+                "which is not a runnable check; say Needs definition: instead"
+            )
+
+
 def is_date(text: str) -> bool:
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
         return False
@@ -459,14 +502,19 @@ def is_date(text: str) -> bool:
     return True
 
 
-def check_links(rows: dict, open_ids: set, prefix: str, problems: list[str]) -> None:
+def check_links(
+    rows: dict, open_ids: set, prefix: str, problems: list[str], sections: dict | None = None
+) -> None:
     """Check every `Blocks <ID>, <ID>` and `Blocked by <ID>, <ID>` both ways.
 
     A clause ends its cell, its sentence or its brackets (a period or `)` follows it). A link-like
     word followed by an ID in any other spelling, such as lowercase, a colon, "and", `Blocked-by`,
     `Blocked on` or `Depends on`, is a finding, so a link is never silently skipped. The word
-    alone, as in "code blocks", is plain prose.
+    alone, as in "code blocks", is plain prose. With `sections` (row ID to section name), a row in
+    In progress or Ready to build that is Blocked by an On hold row is a finding, since agents
+    must never wait on a row they cannot pick.
     """
+    sections = sections or {}
     ref = rf"{prefix}-{ID_NUMBER}"
     clause = re.compile(rf"\b(Blocks|Blocked by) ({ref}(?:, {ref})*)(?=[.)]|$)")
     near_miss = re.compile(
@@ -496,6 +544,14 @@ def check_links(rows: dict, open_ids: set, prefix: str, problems: list[str]) -> 
                     f"{rid} says it blocks {target}, which has no matching 'Blocked by {rid}'"
                 )
         for source in found["Blocked by"]:
+            if sections.get(source) == ON_HOLD and sections.get(rid) in (
+                "In progress",
+                "Ready to build",
+            ):
+                problems.append(
+                    f"{rid} is Blocked by {source}, which is on hold: move {rid} to On hold too, "
+                    "or drop the link"
+                )
             if source not in open_ids:
                 problems.append(f"{rid} says it is blocked by {source}, which is not an open row")
             elif source in links and rid not in links[source]["Blocks"]:
@@ -873,6 +929,7 @@ def main(argv: list[str]) -> int:
     for k, p in files.items():
         check_private_pointers(raw[k], p.name, opts, problems, notes)
     rows: list[tuple[str, dict | None]] = []  # (id, cells by column name) from every table
+    section_of: dict[str, str] = {}
 
     # The backlog: each section by name, each table in the section it sits in.
     headings = [
@@ -891,7 +948,7 @@ def main(argv: list[str]) -> int:
     for table in parse_tables(backlog, files["backlog"].name, problems):
         above = [n for i, n in headings if i < table["line"]]
         section = above[-1] if above else None
-        if section not in (*REQUIRED, *OPTIONAL, FEATURES):
+        if section not in (*REQUIRED, *OPTIONAL, ON_HOLD, FEATURES):
             place = f"in section '{section}'" if section else "before the first section"
             problems.append(f"a table {place} is outside the open sections (line {table['line']})")
             continue
@@ -902,7 +959,7 @@ def main(argv: list[str]) -> int:
     for section, tables in by_section.items():
         if len(tables) > 1:
             problems.append(f"section '{section}' has {len(tables)} tables, expected 1")
-        expected = [*OPEN_COLUMNS, "Since"] if section == "Blocked" else OPEN_COLUMNS
+        expected = [*OPEN_COLUMNS, "Since"] if section in ("Blocked", ON_HOLD) else OPEN_COLUMNS
         for table in tables:
             if table["header"] != expected:
                 problems.append(
@@ -911,6 +968,7 @@ def main(argv: list[str]) -> int:
             placeholder = PLACEHOLDERS.get(section)
             found = check_rows(table, section, prefix, placeholder, False, problems)
             rows += found
+            section_of.update({rid: section for rid, _ in found})
             for rid, cells in found:
                 if (
                     cells is not None
@@ -927,6 +985,8 @@ def main(argv: list[str]) -> int:
                         f"{rid} in In progress cites a PR in its Item cell; only our own open "
                         "PRs put a row there, through their Closes: line"
                     )
+            if section == ON_HOLD and len(tables) == 1 and table["header"] == expected:
+                check_on_hold(table, found, problems)
             if section not in ACTIVE:
                 continue
             # Every active row needs a Done when with words in it, and a Blocked row its Since.
@@ -937,11 +997,11 @@ def main(argv: list[str]) -> int:
                     problems.append(f"{rid} in {section} has no Done when")
                 if section == "Blocked" and not is_date(cells.get("Since", "2000-01-01")):
                     problems.append(f"{rid} in Blocked has no Since date (YYYY-MM-DD)")
-    for required in REQUIRED:
+    for required in (*REQUIRED, ON_HOLD):
         if required in names and required not in by_section:
             problems.append(f"section '{required}' has 0 tables, expected 1")
     open_ids = {rid for rid, _ in rows}
-    check_links({r: c for r, c in rows if c is not None}, open_ids, prefix, problems)
+    check_links({r: c for r, c in rows if c is not None}, open_ids, prefix, problems, section_of)
 
     # The archive: one table with the template's header (Release is optional), every row dated.
     archive_tables = parse_tables(archive, files["archive"].name, problems)
@@ -996,11 +1056,22 @@ def main(argv: list[str]) -> int:
             )
 
     first_heading = {n: i for i, n in reversed(headings)}
-    if FEATURES in first_heading and next_lines and "In progress" in first_heading:
-        if not next_lines[0] < first_heading[FEATURES] < first_heading["In progress"]:
-            problems.append(
-                f"section '{FEATURES}' must sit after the Next ID line and before In progress"
-            )
+    if (
+        FEATURES in first_heading
+        and next_lines
+        and "In progress" in first_heading
+        and not next_lines[0] < first_heading[FEATURES] < first_heading["In progress"]
+    ):
+        problems.append(
+            f"section '{FEATURES}' must sit after the Next ID line and before In progress"
+        )
+
+    if (
+        ON_HOLD in first_heading
+        and "Needs definition" in first_heading
+        and first_heading[ON_HOLD] < first_heading["Needs definition"]
+    ):
+        problems.append(f"section '{ON_HOLD}' must sit after Needs definition")
 
     for m in re.finditer(r'<a id="([^"]*)"></a>([A-Z]+-[0-9]+)', archive):
         if m.group(1) != m.group(2).lower():

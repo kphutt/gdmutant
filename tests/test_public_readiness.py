@@ -165,8 +165,7 @@ _PUBLIC_ID_PREFIXES = (
     "GUT",
     "GDUNIT",  # the two supported test frameworks
     "BLE",
-    "RUF",
-    "SIM",  # ruff rule codes
+    "RUF",  # ruff rule codes
     "WDG",  # the invented prefix this module's own tests use
     "GM",  # backlog item ids, in gdmutant-backlog.md and its archive
 )

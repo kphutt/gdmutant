@@ -72,12 +72,14 @@ def backlog(
     needs: str = "",
     head: str = HEAD,
     features: str = "",
+    on_hold: str | None = None,
 ) -> str:
-    return (
+    text = (
         f"{MARKER}Next ID: {next_id}\n\n{features}## In progress\n\n{head}{progress}\n"
         f"## Blocked\n\n{BLOCKED_HEAD}{blocked}\n"
         f"## Ready to build\n\n{head}{ready}\n## Needs definition\n\n{head}{needs}"
     )
+    return text if on_hold is None else text + "\n## On hold\n\n" + on_hold
 
 
 def run(
@@ -1800,3 +1802,273 @@ def test_features_findings_do_not_hide_other_problems(
     row = FEATURE_ONE.replace("GM-1, GM-2", "GM-7")
     out = findings(tmp_path, capsys, backlog(next_id="GM-2", features=features(row)))
     assert len(out.strip().split("\n")[:-1]) == 2, out
+
+
+# --- the optional On hold section --------------------------------------------------------------
+
+ON_HOLD_HEAD = BLOCKED_HEAD
+HELD = "| GM-3 | c | maintainer | d | Ready: open the file | ok | 2026-11-01 |\n"
+HELD_GROOM = (
+    "| GM-3 | c | maintainer | d | Needs definition: pick a format | Open: which | 2026-11-01 |\n"
+)
+READY_BLOCKED = "| GM-2 | a | agent | Blocked by GM-3 | n | it works |\n"
+HELD_BLOCKS = "| GM-3 | c | maintainer | Blocks GM-2 | Ready: go | ok | 2026-11-01 |\n"
+LINK_FINDING = (
+    "GM-2 is Blocked by GM-3, which is on hold: move GM-2 to On hold too, or drop the link"
+)
+
+
+def with_on_hold(tmp_path: Path, table: str, feats: str = "", next_id: str = "GM-4") -> int:
+    """Run a backlog with GM-2 in Ready to build, GM-1 archived and `table` under On hold."""
+    return run(tmp_path, backlog(next_id=next_id, on_hold=table, features=feats))
+
+
+def held_row(**cells: str) -> str:
+    base = {
+        "id": "GM-3",
+        "item": "c",
+        "who": "maintainer",
+        "desc": "d",
+        "next": "Ready: open the file",
+        "done": "ok",
+        "since": "2026-11-01",
+    }
+    base.update(cells)
+    return "| " + " | ".join(base.values()) + " |\n"
+
+
+def _rules_block() -> str:
+    text = (REPO / "gdmutant-backlog.md").read_text(encoding="utf-8")
+    return text[text.index("## How this file works") :]
+
+
+def test_on_hold_absent_is_clean(tmp_path: Path) -> None:
+    assert "On hold" not in backlog()
+    assert run(tmp_path) == 0
+
+
+def test_on_hold_valid_is_clean(tmp_path: Path) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD) == 0
+
+
+def test_on_hold_needs_definition_row_may_have_an_open_done_when(tmp_path: Path) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD_GROOM) == 0
+
+
+def test_on_hold_commented_sample_is_clean(tmp_path: Path) -> None:
+    sample = "<!-- sample optional section: On hold\n" + HELD + "-->\n"
+    assert run(tmp_path, backlog(needs="\n" + sample)) == 0
+
+
+def test_on_hold_section_twice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    table = ON_HOLD_HEAD + HELD + "\n## On hold\n\n" + ON_HOLD_HEAD
+    assert with_on_hold(tmp_path, table) == 1
+    out = capsys.readouterr().out
+    assert out.strip().split("\n")[0] == "section 'On hold' appears 2 times", out
+
+
+def test_on_hold_section_without_a_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_on_hold(tmp_path, "Nothing parked.\n", next_id="GM-3") == 1
+    only_finding(capsys, "section 'On hold' has 0 tables, expected 1")
+
+
+def test_on_hold_two_tables(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD + "\n" + ON_HOLD_HEAD) == 1
+    only_finding(capsys, "section 'On hold' has 2 tables, expected 1")
+
+
+def test_on_hold_table_without_rows(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD, next_id="GM-3") == 1
+    only_finding(capsys, "section 'On hold' has no rows; delete the section")
+
+
+def test_on_hold_needs_the_since_column(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_on_hold(tmp_path, HEAD + "| GM-3 | c | maintainer | d | Ready: go | ok |\n") == 1
+    only_finding(capsys, "section 'On hold' has columns")
+
+
+def test_on_hold_columns_in_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD.replace("Who", "Owner", 1) + HELD) == 1
+    only_finding(capsys, "section 'On hold' has columns")
+
+
+def test_on_hold_row_with_wrong_cell_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = "| GM-3 | c | maintainer | d | Ready: go | ok |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + row) == 1
+    only_finding(capsys, "GM-3 in On hold has 6 cells, its header has 7")
+
+
+@pytest.mark.parametrize("who", ["agent", "Maintainer", "@kphutt", ""])
+def test_on_hold_who_must_be_maintainer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], who: str
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(who=who)) == 1
+    only_finding(capsys, "GM-3 in On hold has Who")
+
+
+@pytest.mark.parametrize(
+    ("column", "key"),
+    [("Item", "item"), ("Description", "desc"), ("Next step", "next"), ("Done when", "done")],
+)
+def test_on_hold_cell_must_be_filled_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], column: str, key: str
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(**{key: " "})) == 1
+    only_finding(capsys, f"GM-3 in On hold has an empty {column} cell")
+
+
+@pytest.mark.parametrize("since", ["", "soon", "2026-13-01", "2026-1-1", "2026-02-30"])
+def test_on_hold_since_must_be_a_date(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], since: str
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(since=since)) == 1
+    only_finding(capsys, "GM-3 in On hold has no Since date (YYYY-MM-DD)")
+
+
+@pytest.mark.parametrize(
+    "nxt",
+    [
+        "Waiting on: the maintainer says go",
+        "ready: go",
+        "Ready go",
+        "Ready:go",
+        "Ready: !!!",
+        "Ready:",
+        "Needs definition:",
+        "Needs definition go",
+        "Ready to build: go",
+        "x Ready: go",
+    ],
+)
+def test_on_hold_next_step_needs_a_readiness_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], nxt: str
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(next=nxt)) == 1
+    only_finding(capsys, "GM-3 in On hold has a Next step that starts with neither")
+
+
+def test_on_hold_ready_row_needs_a_runnable_done_when(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(done="Open: which format")) == 1
+    only_finding(capsys, "GM-3 in On hold says Ready: but its Done when is Open:")
+
+
+@pytest.mark.parametrize("done", ["open: which", "OPEN : which", "**Open:** which", " Open: which"])
+def test_on_hold_ready_row_open_done_when_in_any_spelling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], done: str
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(done=done)) == 1
+    only_finding(capsys, "GM-3 in On hold says Ready: but its Done when is Open:")
+
+
+def test_on_hold_ready_done_when_may_start_with_a_word_that_merely_begins_open(
+    tmp_path: Path,
+) -> None:
+    row = held_row(done="Opening the file shows the page")
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + row) == 0
+
+
+def test_on_hold_row_needs_an_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(id=""), next_id="GM-3") == 1
+    only_finding(capsys, "a row in On hold has no valid ID")
+
+
+def test_on_hold_has_no_placeholder_row(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = "| | Nothing on hold | | | | | YYYY-MM-DD |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + row, next_id="GM-3") == 1
+    only_finding(capsys, "a row in On hold has no valid ID")
+
+
+def test_on_hold_before_needs_definition(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = backlog(next_id="GM-4", on_hold=ON_HOLD_HEAD + HELD)
+    tail = text.index("## Needs definition")
+    held = text.index("\n## On hold")
+    assert run(tmp_path, text[:tail] + text[held:] + "\n" + text[tail:held]) == 1
+    only_finding(capsys, "section 'On hold' must sit after Needs definition")
+
+
+def test_on_hold_description_cap_applies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    long = "One long sentence about parked work. " * 6
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + held_row(desc=long.strip())) == 1
+    only_finding(capsys, "GM-3 in On hold has a Description of more than 2 sentences")
+
+
+def test_held_feature_is_not_flagged(tmp_path: Path) -> None:
+    rows = "| Parked | Nothing for now | A check | GM-3 |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 0
+
+
+def test_on_hold_id_counts_for_the_feature_rows_check(tmp_path: Path) -> None:
+    # GM-1 is archived and GM-3 is on hold: the feature still has an open row.
+    rows = "| Mixed | An outcome | A check | GM-1, GM-3 |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 0
+
+
+def test_feature_of_only_archived_rows_is_still_flagged_with_on_hold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = "| Done | An outcome | A check | GM-1 |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 1
+    only_finding(capsys, "feature 'Done': every listed row is archived")
+
+
+def test_on_hold_id_is_a_known_id_for_features(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = "| Parked | An outcome | A check | GM-3, GM-8 |\n"
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 1
+    only_finding(capsys, "lists GM-8, which is in neither the backlog nor")
+
+
+def test_ready_row_blocked_by_an_on_hold_row_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = backlog(next_id="GM-4", ready=READY_BLOCKED, on_hold=ON_HOLD_HEAD + HELD_BLOCKS)
+    assert run(tmp_path, text) == 1
+    only_finding(capsys, LINK_FINDING)
+
+
+def test_in_progress_row_blocked_by_an_on_hold_row_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = backlog(
+        next_id="GM-4", progress=READY_BLOCKED, ready="", on_hold=ON_HOLD_HEAD + HELD_BLOCKS
+    )
+    assert run(tmp_path, text) == 1
+    only_finding(capsys, LINK_FINDING)
+
+
+def test_needs_definition_row_blocked_by_an_on_hold_row_is_clean(tmp_path: Path) -> None:
+    text = backlog(
+        next_id="GM-4", ready="", needs=READY_BLOCKED, on_hold=ON_HOLD_HEAD + HELD_BLOCKS
+    )
+    assert run(tmp_path, text) == 0
+
+
+def test_on_hold_row_blocked_by_a_ready_row_is_clean(tmp_path: Path) -> None:
+    ready = "| GM-2 | a | agent | Blocks GM-3 | n | it works |\n"
+    held = "| GM-3 | c | maintainer | Blocked by GM-2 | Ready: go | ok | 2026-11-01 |\n"
+    assert run(tmp_path, backlog(next_id="GM-4", ready=ready, on_hold=ON_HOLD_HEAD + held)) == 0
+
+
+def test_this_repos_rules_block_is_self_contained() -> None:
+    # The rules block is copied from the kit's template, so it must never point at a kit file
+    # this repo does not have.
+    rules = _rules_block()
+    for needle in ("HOW-TO", "SKILL.md", "the kit", "this kit", "check_backlog", "backlogs/"):
+        assert needle not in rules, needle
+
+
+def test_this_repos_rules_block_states_the_on_hold_rules() -> None:
+    rules = _rules_block()
+    for needle in ("Ready: ", "Needs definition: ", "Features for review", "Features done"):
+        assert needle in rules, needle
