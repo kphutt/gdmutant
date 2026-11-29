@@ -103,7 +103,7 @@ inputs:
 
 outputs:
   report-json:
-    description: Path to the Stryker-format JSON mutation report the run wrote.
+    description: Path to the mutation-testing-elements JSON mutation report the run wrote.
     value: ${{ steps.run.outputs.report-json }}
 
 runs:

@@ -12,8 +12,8 @@ Accepted
 ## Context
 gdmutant is a mutation-testing tool whose first target language is GDScript. The obvious
 question, asked deliberately rather than assumed away, is whether to write the tool *in* GDScript,
-since self-hosting is the norm for mutation testers: StrykerJS is JS-for-JS, mutmut is
-Python-for-Python, infection is PHP-for-PHP. A GDScript-for-GDScript tool would also carry
+since self-hosting is the norm for mutation testers: one JavaScript tester is JS-for-JS, mutmut is
+Python-for-Python, one PHP tester is PHP-for-PHP. A GDScript-for-GDScript tool would also carry
 real ecosystem advantages (below), so it earned a genuine hearing.
 
 Every self-hosting mutation tool, though, relies on one thing: a native, driveable AST it
@@ -30,7 +30,7 @@ can parse → mutate → re-emit. That is the expensive core of any mutation tes
   worst of both.
 - The goal is a language-*neutral* engine with per-language adapters. A generic
   mutation engine that must orchestrate `pytest`, JSON reports, and eventually *delegate
-  TypeScript to Stryker* is a poor fit for a game-scripting language and a normal fit for Python.
+  TypeScript to a JavaScript tester* is a poor fit for a game-scripting language and a normal fit for Python.
 - It ships as a standalone dev CLI. `pipx install gdmutant`, PyPI, argparse/subprocess/JSON,
   and `pytest` for the engine's own tests are all mature in Python. Standalone GDScript-as-CLI
   (`godot --headless --script`) is awkward to package and distribute.
@@ -66,3 +66,7 @@ Supersede this record (do not edit it) if the trigger fires.
 This tool is the standalone realization of the "custom, gdtoolkit-AST-based mutation
 harness" idea first sketched while planning a private Godot project, the game this
 project was extracted from.
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers. Source links are unchanged. The decision stands.

@@ -61,8 +61,8 @@ rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py`
 measurement behind it). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
-A full mutmut sweep from a clean checkout takes over 90 minutes. mutmut keeps a hash of each
-function's source in `mutants/` and re-tests only the functions that changed, but a CI run starts
+A full mutmut sweep from a clean checkout takes over 90 minutes. mutmut (3.8.1, pinned in `uv.lock`)
+keeps a hash of each function's source in `mutants/` and re-tests only the functions that changed, but a CI run starts
 without that folder. So CI keeps mutmut's results between sweeps with actions/cache, and
 `scripts/mutmut_cache.py` decides which of them a new sweep may reuse. mutmut's function hash alone
 is not enough for that: it does not notice an edited test, a changed file a test reads, or a

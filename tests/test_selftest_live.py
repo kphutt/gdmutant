@@ -1,7 +1,7 @@
 """Live self-test — drive the REAL gdmutant CLI against a REAL Godot binary + the corpus.
 
 This is the end-to-end sanity check that closes the "never run against real Godot" gate:
-both runner paths are exercised through the *shipped* CLI (argparse / exit codes / Stryker JSON —
+both runner paths are exercised through the *shipped* CLI (argparse / exit codes / JSON report —
 via subprocess, never in-process) and pinned to *exact* per-mutant outcomes, not just "it ran".
 
 It is **env-gated** on ``GDMUTANT_GODOT`` (the path to a godot executable), so a plain
@@ -107,7 +107,7 @@ def _corpus_copy(tmp_path: Path) -> Path:
 
 
 def _run_gdmutant(project: Path, extra: list[str], out: Path) -> dict:
-    """Invoke the shipped CLI via subprocess and return the parsed Stryker JSON report."""
+    """Invoke the shipped CLI via subprocess and return the parsed JSON report."""
     cmd = [
         sys.executable,
         "-m",
@@ -346,8 +346,9 @@ def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path:
 # declared return type's default -- bool's default is `false`. silently_wrong() never reaches
 # `return true`. A test that happens to assert `is_false()`/`assert_false()` on the result would
 # see a normal, passing assertion despite the function never completing -- a per-test-method
-# sibling of stryker-js#6150 (a mutant that broke test collection was scored Survived because the
-# runner only read recorded assertion results, never "did the code under test actually run").
+# sibling of one JavaScript tester's issue 6150 (a mutant that broke test collection was scored
+# Survived because the runner only read recorded assertion results, never "did the code under
+# test actually run").
 # Referenced via `preload`, not `class_name`, so this probe needs no Godot import-cache warm-up:
 # the file is added to the project copy AFTER `_corpus_copy`'s one-time `--import` scan runs.
 _SILENTLY_WRONG_LIB = """extends RefCounted
@@ -1396,8 +1397,8 @@ def test_each_mutant_runs_one_of_the_three_test_files(tmp_path: Path, runner: st
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
 def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, runner: str) -> None:
-    """Stryker's static-mutant rule, live: an autoload's ``_init`` runs before any test file opens
-    a window, so nothing may be credited with it and every test has to run."""
+    """The static-mutant rule one JavaScript tester uses, live: an autoload's ``_init`` runs before
+    any test file opens a window, so nothing may be credited with it and every test has to run."""
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]

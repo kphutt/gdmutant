@@ -279,7 +279,7 @@ of listing what each one is for.
 
 If every one of them missed, what a user sees is a clean, green run whose score is too low and whose
 survivor list holds a mutant a test already kills. There is no marker in the output that says so.
-That is the shape the self-check exists for, and ADR-0017 records why: Infection's per-test map
+That is the shape the self-check exists for, and ADR-0017 records why: one PHP tester's per-test map
 broke on a framework upgrade and its kill rate fell from 90% to 42% with nothing saying so.
 
 One risk that was ruled out by measurement: a project that turns GDScript warnings into errors.
@@ -318,8 +318,8 @@ The measurement says three things, and any one of them is enough on its own.
    outright for `--runner command`, one of gdmutant's three runners, because an exit code cannot
    say which tests ran. A default that a third of the runners reject is not a default.
 
-The rule this follows is the one ADR-0017 took from cargo-mutants: prefer always-correct to fast,
-and keep the fast path opt-in until the evidence is in. The evidence is in, and it says the fast
+The rule this follows is the one ADR-0017 states for itself (see its Correction): keep the fast
+path opt-in until the evidence is in. The evidence is in, and it says the fast
 path is worth having and not worth imposing.
 
 ## Alternatives considered
@@ -391,3 +391,11 @@ Any of these, and this decision is worth reopening.
 
 Until then the one cheap improvement that needs none of the above is the unmeasured first-run
 message under [Alternatives considered](#a-first-run-message-measured-from-the-users-own-project).
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers. The body also
+said ADR-0017 took "prefer always-correct to fast" from a Rust tester's page; that page does not say it
+([ADR-0017's correction](0017-markers-for-no-coverage-and-test-selection.md#correction-2026-11-29)
+has what it does say), so the sentence now points to ADR-0017's own rule. Source links are unchanged.
+The decision stands.

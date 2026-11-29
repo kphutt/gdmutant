@@ -3,11 +3,13 @@
 import os
 import subprocess
 import tempfile
+import tracemalloc
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import coverage
 import pytest
 import read_recorder
 from template_cache import copy_of_template, start_template_session
@@ -223,3 +225,24 @@ def patch_run(monkeypatch: pytest.MonkeyPatch, module: Any, fake: Callable[..., 
 
     monkeypatch.setattr(module.subprocess, "run", fake)
     monkeypatch.setattr(module, "run_bounded", bounded)
+
+
+def peak_traced_bytes[T](run: Callable[[], T]) -> tuple[T, int]:
+    """What `run` returns, and the most memory Python allocations reached while it ran.
+
+    tracemalloc sees every Python allocation, the reader threads' included, which is where a run
+    holding the whole of a flooded output would show up. Coverage is paused meanwhile, when the
+    suite runs under it. Its tracer adds its own allocations to the count, and in CI it made a
+    flood of short lines cost about 2 s a MiB, each line passing through traced Python code. The
+    code these tests run is also run, and covered, by smaller tests, and the coverage gate fails
+    if it ever is not."""
+    tracer = coverage.Coverage.current()
+    if tracer is not None:
+        tracer.stop()
+    tracemalloc.start()
+    try:
+        return run(), tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+        if tracer is not None:
+            tracer.start()

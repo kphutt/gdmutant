@@ -50,7 +50,7 @@ from gdmutant.engine.spans import Span
 # --- the pure rules -------------------------------------------------------------------------------
 
 
-def test_the_option_values_follow_strykers_names() -> None:
+def test_the_option_values_are_off_all_per_file() -> None:
     assert [mode.value for mode in CoverageAnalysis] == ["off", "all", "per-file"]
 
 

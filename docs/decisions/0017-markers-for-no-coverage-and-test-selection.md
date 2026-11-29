@@ -150,11 +150,11 @@ to track.
 
 | Source | What we take | Why not the tool itself |
 |---|---|---|
-| [Stryker](https://stryker-mutator.io/docs/stryker-js/configuration/) `coverageAnalysis` off / all / perTest | The three levels: none, "no coverage" only, per-unit selection. The static-mutant rule: a mutant in code that runs at load time runs every test ([static mutants](https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants/): 6% of mutants were 50% of the runtime). NoCoverage scoring. | Stryker instruments JavaScript. It cannot read GDScript, so there is nothing to depend on. We do not take `ignoreStatic`, which skips those mutants, because it once mis-scored them ([stryker-js#3774](https://github.com/stryker-mutator/stryker-js/issues/3774)). |
-| [Infection](https://github.com/infection/infection/issues/1825) | Its failure, turned into a standing check. A PHPUnit upgrade silently broke its per-test map and the kill rate fell from 90% to 42%, with nothing saying so. We run a sample of mutants both ways on every run and fail on any disagreement. | PHP only. |
-| [PIT FAQ](https://pitest.org/faq/) | Its warnings list: code run once at class load, and hidden test-order dependence, both make per-test selection report wrongly. They shape the load-time rule and the order check below. | Java only. |
+| [A JavaScript tester's coverage setting](https://stryker-mutator.io/docs/stryker-js/configuration/), with off / all / per-test levels | The three levels: none, "no coverage" only, per-unit selection. The static-mutant rule: a mutant in code that runs at load time runs every test ([static mutants](https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants/); see the [Correction](#correction-2026-11-29) for what that page says about their cost). NoCoverage scoring. | That tool instruments JavaScript. It cannot read GDScript, so there is nothing to depend on. We do not take `ignoreStatic`, which skips those mutants, because it once mis-scored them ([its issue 3774](https://github.com/stryker-mutator/stryker-js/issues/3774)). |
+| [A PHP tester's issue](https://github.com/infection/infection/issues/1825) | Its failure, turned into a standing check. A PHPUnit upgrade silently broke its per-test map and the kill rate fell from 90% to 42%, with nothing saying so. We run a sample of mutants both ways on every run and fail on any disagreement. | PHP only. |
+| [A Java tester's FAQ](https://pitest.org/faq/) | Its warnings list: code run once at class load, and hidden test-order dependence, both make per-test selection report wrongly. They shape the load-time rule and the order check below. | Java only. |
 | [mutmut 3](https://github.com/boxed/mutmut/blob/main/ARCHITECTURE.rst) | Recording which tests reach which code in the same pass as a normal test run. | Python only, and it records by function. gdmutant knows each mutant's exact statement, so it can record by statement. |
-| [cargo-mutants](https://mutants.rs/vs-coverage.html) | Its caution. It deliberately does not use coverage, preferring always-correct to fast. So selection stays opt-in until the evidence is in, and "off" never goes away. | Rust only. |
+| [A Rust tester's page on coverage](https://mutants.rs/vs-coverage.html) | Its caution: coverage shows which lines tests reach, not whether they check behavior. Selection needs only reach. It stays opt-in for the risks this ADR measures (a stale or wrong map, test-order dependence, load-time code), and "off" never goes away. | Rust only. |
 | [Nano Coverage](https://github.com/IgorBayerl/nano-coverage-godot) | Its output shape: accumulate hits in an autoload and write them once at exit. Also confirmation that a GdUnit4 session hook is a workable place to plug in. | Alpha, with no prebuilt binaries. It is a native GDExtension, so each platform and Godot version needs a compiled build. Besides a framework-agnostic standalone mode, GdUnit4 is its only test-framework integration so far, with GUT on its roadmap. Its README describes line coverage, not which test reached a line. Depending on it would tie every gdmutant user to its release cycle for something a few lines of GDScript in a throwaway copy can do. |
 | [GdUnit4 CLI](https://godot-gdunit-labs.github.io/gdUnit4/latest/advanced_testing/cmd/) `-c` / `--continue` | Pass it on the marker run. By default GdUnit4 stops at the first failure, which would hide how much of the suite actually ran. | Not a new dependency. GdUnit4 is already the user's framework. |
 
@@ -218,7 +218,7 @@ The unit is the test file (a suite), not the test case.
   loading of the selected files remain. Per-test selection could at best trim part of the 61%
   spent running tests inside those files, about 1.6x more at the very most, against a more
   complex map, a different command per mutant, and per-test filtering that is a name-substring
-  match in GUT. Infection's lesson is that the finer and more clever the map, the more ways it
+  match in GUT. One PHP tester's lesson is that the finer and more clever the map, the more ways it
   breaks quietly. Revisit only with a measured run showing the files themselves are the cost.
 
 A window opens when a test file starts (GdUnit4 `TESTSUITE_BEFORE`, GUT `start_script`) and
@@ -229,7 +229,7 @@ have missed. Test-case names may be recorded too, for diagnostics only.
 ### Load-time and out-of-window hits run everything
 A hit while no window is open means code that ran at load time, between files, or after the last
 file (a late timer, or deferred work after the summary). The spot is flagged run everything.
-This is Stryker's static-mutant rule. There is deliberately no option to skip these mutants.
+This is the static-mutant rule one JavaScript tester uses. There is deliberately no option to skip these mutants.
 
 Deferred code that crosses into a later file's window is not caught by the window alone: it is
 credited to the later file, and the file that started it is missing. The second marker pass
@@ -270,7 +270,7 @@ flakiness check and the order check in one.
   same answer. Any other disagreement fails the run with both verdicts shown. The run always
   states how many mutants the self-check compared, so an empty sample is visible, never a silent
   pass. A flag runs the self-check on every mutant. That is the two-sided equivalence check below,
-  kept as a feature. The sample is a tripwire, not proof. It exists because Infection's map broke
+  kept as a feature. The sample is a tripwire, not proof. It exists because one PHP tester's map broke
   quietly on a framework upgrade, and a broken hook is exactly what a green selected run cannot
   show.
 - Kills under selection are confirmed. Running fewer files can make a test fail that normally
@@ -317,7 +317,7 @@ from the whole-suite baseline, which is generous for a smaller run and never too
 A new verdict, `no coverage`, for a mutant whose spot no test reached in either marker pass. It
 maps to `NoCoverage` in the mutation-testing-elements JSON schema, which already defines it.
 
-It is scored the way Stryker scores it: as undetected, in the denominator, so
+It is scored the way one JavaScript tester scores it: as undetected, in the denominator, so
 score = detected / (detected + survived + no coverage). A score does not jump when markers are
 switched on. The console, the JSON report, the HTML report and the survivor explanations list
 "no coverage" mutants beside survivors under their own label, since "nothing runs this line" and
@@ -327,7 +327,7 @@ must agree, and the implementation PR says what each one does.
 
 ### How it is switched on
 One option, `--coverage-analysis`, with `off` (today's behaviour, the default), `all` ("no
-coverage" only) and `per-file` (selection too). The names follow Stryker's so they are familiar.
+coverage" only) and `per-file` (selection too). The names follow that tester's setting so they are familiar.
 The default changes only by a later decision, backed by the evidence below from more than one
 real project.
 
@@ -365,8 +365,8 @@ select simply does not implement them.
   frameworks' event channels do not fire in a CLI run.
 - Printing hits to stdout. Rejected: buffered, interleaved with framework output, and exposed to
   the Windows console code page.
-- Skipping load-time mutants (Stryker's `ignoreStatic`). Rejected: it hides mutants, and Stryker's
-  own version once mis-scored them.
+- Skipping load-time mutants (one JavaScript tester's `ignoreStatic`). Rejected: it hides mutants, and that
+  tester's own version once mis-scored them.
 - One marker pass instead of two. Rejected: it cannot see flakiness or deferred code that crosses
   files, and the second pass costs one suite run, trivial next to the mutants.
 
@@ -414,7 +414,7 @@ Each step is its own PR, off `main`, in this order.
 4. Placement tests covering every row of the placement table, including an `elif` condition
    mutant that is killed only by a test whose path never enters the `elif` body.
 5. Before and after wall-clock times on a real project, and the share of spots flagged run
-   everything (Stryker saw a small share of such mutants take half the time).
+   everything (a small share of such mutants was said to take half the time; see the [Correction](#correction-2026-11-29)).
 6. The hot-loop cost of the marker call, measured.
 7. New pure logic mutation-tested with gdmutant's own self-mutation setup
    (`docs/mutation-testing.md`), survivors driven to zero or justified.
@@ -574,3 +574,24 @@ why the ADR asked for a real project.
 
 Step 0's 6.1x and 2.7x are the ceiling for a *random* fifth of a suite, and a real map does not pick
 randomly. The measured figures on real projects are in the implementation PR.
+
+## Correction (2026-11-29)
+
+The prior-art table was checked against the pages it cites. Two claims did not hold as written. The
+design stands.
+
+- The Rust tester's page on coverage ([mutants.rs/vs-coverage.html](https://mutants.rs/vs-coverage.html))
+  was cited for "it deliberately does not use coverage, preferring always-correct to fast". The page
+  says neither. It says coverage shows which lines tests reach but not whether they check anything
+  about behavior, and it names speed (the whole suite once per mutant) as mutation testing's main
+  drawback. The row now carries that. It is a caution against reading coverage as test quality, not the reason selection stays opt-in; that reason is the map risks this ADR lists.
+- The JavaScript tester's
+  [static mutants page](https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants/) was
+  cited for "6% of mutants were 50% of the runtime". The page has no such figure. It says static
+  mutants "have the most noticeable performance impact" and get a fresh test environment. The
+  figure is removed from the table. The same idea appears in this ADR's Plan, in the note that a
+  small share of load-time mutants took half the time; read that as unsourced.
+
+Names replaced with the technique in the table and in the body passages that named other mutation
+testers (the Alternatives, Plan and scoring sections). Plan step 5 also lost the unsourced figure and now
+points here. Source links are unchanged.
