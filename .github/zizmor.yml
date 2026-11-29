@@ -1,0 +1,12 @@
+# zizmor configuration, read automatically from this path (.github/zizmor.yml).
+# Docs: https://docs.zizmor.sh/audits/#unpinned-uses and https://docs.zizmor.sh/configuration/
+#
+# Why this file exists: before zizmor 1.20.0, the default `unpinned-uses` policy let first-party
+# `actions/*` actions be pinned by tag (`actions/checkout@v4`) and only demanded a SHA for
+# third-party actions. The workflow comment claimed more than that. This policy makes the claim
+# true: every `uses:` must be pinned by a full commit SHA, with no owner exempt.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
