@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import read_recorder
 from template_cache import copy_of_template, start_template_session
 
 from gdmutant.engine.runner import (
@@ -18,6 +19,42 @@ from gdmutant.engine.runner import (
     SuiteResult,
     _StreamTail,
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Turn on the read recorder when the mutation workflow asks for it (see `read_recorder.py`)."""
+    out = os.environ.get(read_recorder.ENV_VAR)
+    if out:
+        read_recorder.install(Path(__file__).resolve().parent.parent, Path(out))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector: pytest.Collector) -> Any:
+    """Reads made while a test module is collected (its import, its parametrize lists) are its."""
+    if isinstance(collector, pytest.Module):
+        with read_recorder.in_module(collector.nodeid):
+            return (yield)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Any:
+    """Reads made while a test runs, function-scoped fixtures included, belong to its module."""
+    with read_recorder.in_module(item.nodeid.split("::")[0]):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef: pytest.FixtureDef[Any]) -> Any:
+    """A session- or package-scoped fixture serves every module, so what it reads is global."""
+    if fixturedef.scope in ("session", "package"):
+        with read_recorder.global_scope():
+            return (yield)
+    return (yield)
+
+
+def pytest_sessionfinish() -> None:
+    read_recorder.write()
 
 
 @pytest.fixture(scope="session", autouse=True)

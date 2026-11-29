@@ -12,10 +12,16 @@ name: Mutation
 #
 # Two questions hide inside one job, and they don't need the same amount of work to answer.
 # "Did I just break the suite" only needs the tests to run once (seconds). "What's the mutation
-# score" needs every mutant re-run against them (about 65 minutes, the whole point of the full
-# `mutmut run`). mutmut keeps a hash of each function in `mutants/` and re-tests only the changed
-# ones, but a CI run starts without that folder, so that wait buys the same whole-package number
-# every time, regardless of how small the actual change is.
+# score" needs every mutant judged against them, and a sweep with nothing to start from re-tests
+# all of them (over 90 minutes). So the sweep keeps its results between runs (GM-53): actions/cache
+# saves mutmut's verdicts, and scripts/mutmut_cache.py hands back only the ones nothing has touched
+# since. A verdict is reused only while the mutant's function and every test that can reach it are
+# unchanged, including the files those tests read; anything in the cache key (Python, mutmut, the
+# lockfile, pyproject.toml, this file) changing starts cold. That script's docstring has the rules.
+#
+# A daily scheduled sweep runs with NO cache, as the reference: it compares its fresh verdicts with
+# the ones a cached run would have reused at the same commit, and fails on any disagreement. That is
+# how a reuse rule that is too loose gets caught, instead of a wrong score quietly persisting.
 #
 # On a pull_request, the full sweep NEVER runs, even when the diff touches `gdmutant/` or
 # `tests/`: a PR gets pushed to repeatedly during review, and re-mutating the whole package on
@@ -77,13 +83,26 @@ on:
   push:
     branches: [main]
     paths: *mutation-paths
+  schedule:
+    - cron: "23 9 * * *" # the daily uncached reference sweep (see the top of this file)
+  workflow_dispatch:
+    inputs:
+      cache:
+        description: "Use the results cache (off: an uncached reference sweep, like the daily one)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+# A pull request's run is only a pytest run, so a newer push cancels it. A sweep is not cancelled: a
+# busy day of merges would otherwise cancel every sweep on `main` before it finished, and a cancelled
+# sweep saves no results for the next one. GitHub keeps at most one run waiting per group, so a burst
+# of pushes still ends in one sweep of the newest commit. The reference sweep has its own group, so
+# no push can cancel it or wait behind it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'reference' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Reports gdmutant's own mutation score on the run summary. NOT a required status check, so a
@@ -95,9 +114,11 @@ jobs:
     runs-on: ubuntu-24.04
     # A full sweep took 64 minutes 25 seconds on 2026-11-03: about 36 seconds to generate the mutants,
     # 6 minutes to collect stats, 3.5 minutes for a clean test run, and 54 minutes to test the mutants,
-    # the last 558 of 7730 taking 30. An earlier 37 minute guess left out the stats phase and that
-    # slow tail. 90 minutes leaves room for the mutant count to keep growing.
-    timeout-minutes: 90
+    # the last 558 of 7730 taking 30. Run 46217335667 (2026-11-29) hit the old 90-minute limit at
+    # 8,521 of 8,919 mutants. An uncached sweep (the daily reference, or the first after the cache
+    # key changes) has to finish for its results to be saved, so the limit is 150 until GM-51 brings
+    # it down. A cached sweep takes minutes and never comes near it.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,10 +162,23 @@ jobs:
         env:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_EVENT_BEFORE: ${{ github.event.before }}
+          GH_INPUT_CACHE: ${{ inputs.cache }}
         run: |
           if [ "$GH_EVENT_NAME" = "pull_request" ]; then
             echo "Pull request — the full sweep only runs once a change lands on main."
             echo "run_full=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # `cached`: reuse what the cache allows. `reference`: test every mutant, then check the
+          # verdicts a cached run would have reused against these fresh ones.
+          if [ "$GH_EVENT_NAME" = "schedule" ] || { [ "$GH_EVENT_NAME" = "workflow_dispatch" ] && [ "$GH_INPUT_CACHE" != "true" ]; }; then
+            echo "mode=reference" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=cached" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$GH_EVENT_NAME" = "schedule" ] || [ "$GH_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "A $GH_EVENT_NAME run always sweeps."
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           BASE="$GH_EVENT_BEFORE"
@@ -165,6 +199,35 @@ jobs:
         if: steps.scope.outputs.run_full == 'false'
         run: uv run pytest
 
+      - name: Compute the results cache key
+        id: cachekey
+        if: steps.scope.outputs.run_full == 'true'
+        run: uv run python scripts/mutmut_cache.py key
+
+      # Restores the newest saved results from this environment. On a branch, GitHub also offers the
+      # default branch's caches, so a dispatched run on a branch starts from main's results. A run
+      # can only ever save into its own branch's scope, so nothing on a branch can reach main's.
+      - name: Restore the results cache
+        if: steps.scope.outputs.run_full == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-cache
+          key: mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}
+          restore-keys: |
+            mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-
+
+      - name: Decide which cached verdicts this run may reuse
+        if: steps.scope.outputs.run_full == 'true'
+        env:
+          MODE: ${{ steps.scope.outputs.mode }}
+        run: |
+          if [ "$MODE" = "reference" ]; then
+            # Only list what a cached run would reuse; the sweep itself starts from nothing.
+            uv run python scripts/mutmut_cache.py prepare --expect
+          else
+            uv run python scripts/mutmut_cache.py prepare
+          fi
+
       - name: Run mutmut (report mode)
         if: steps.scope.outputs.run_full == 'true'
         # Surviving mutants make `mutmut run` exit non-zero — expected here (documented equivalents),
@@ -175,6 +238,8 @@ jobs:
         env:
           # Python block-buffers stdout when piped; mutmut's worker processes inherit this too.
           PYTHONUNBUFFERED: "1"
+          # tests/read_recorder.py writes which files each test module reads here, for the cache.
+          GDMUTANT_RECORD_READS: ${{ github.workspace }}/.mutmut-work/reads.json
         run: |
           # tee streams the output into the job log as it runs (a run killed by the timeout still
           # shows its progress) and writes the same file the checks below read. `|| true` neutralizes
@@ -202,6 +267,37 @@ jobs:
         # here. The limit and its measurements are in scripts/check_mutmut_progress.py.
         run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
+      - name: Re-test the mutants whose tests changed
+        # The first pass collected fresh stats for every test a change touched, so mutmut now knows
+        # which functions those tests reach. A cached verdict for a function they started or stopped
+        # reaching was judged by a different set of tests; reconcile resets those, and this second,
+        # short pass tests them. It does nothing when there are none (always, on an uncached run).
+        if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'cached'
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          uv run python scripts/mutmut_cache.py reconcile
+          if [ ! -s .mutmut-work/rerun.txt ]; then
+            exit 0
+          fi
+          mapfile -t names < .mutmut-work/rerun.txt
+          uv run mutmut run "${names[@]}" 2>&1 | tee mutmut-rerun.log || true
+          if grep -qiE "failed to collect stats|failed to run clean test" mutmut-rerun.log; then
+            echo "::error::mutmut baseline failed in the second pass"
+            exit 1
+          fi
+          uv run python scripts/check_mutmut_progress.py mutmut-rerun.log
+
+      - name: Check that every mutmut pass got through its baseline and finished
+        # A cached run starts with thousands of verdicts in place, so a run whose baseline failed
+        # still exports a full set of outcomes and check_mutmut_stats.py below would count them.
+        # The logs are the only place that says whether this run itself tested anything.
+        if: steps.scope.outputs.run_full == 'true'
+        run: |
+          logs=(mutmut-run.log)
+          if [ -f mutmut-rerun.log ]; then logs+=(mutmut-rerun.log); fi
+          uv run python scripts/mutmut_cache.py check-run "${logs[@]}"
+
       - name: Summarize — full mutation sweep skipped
         if: always() && steps.scope.outputs.run_full == 'false'
         run: |
@@ -227,3 +323,44 @@ jobs:
           # generated mutant) and fails when no mutant got an outcome. This job has no
           # `continue-on-error`, so that exit really fails the job; see the top-of-file comment.
           uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
+          # How many mutants this run tested itself, so a cache that silently missed shows up as a
+          # full count here rather than as a slow run nobody looks into.
+          logs=()
+          for log in mutmut-run.log mutmut-rerun.log; do
+            if [ -f "$log" ]; then logs+=("$log"); fi
+          done
+          uv run python scripts/mutmut_cache.py summary "${logs[@]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the cached verdicts against this uncached sweep
+        if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'reference'
+        run: uv run python scripts/mutmut_cache.py compare >> "$GITHUB_STEP_SUMMARY"
+
+      # Saved only when every check above passed: a run that miscounted would otherwise hand its
+      # wrong verdicts to every later run. Each save gets its own key (a key can be written once).
+      - name: Stage the results for the cache
+        if: success() && steps.scope.outputs.run_full == 'true'
+        run: uv run python scripts/mutmut_cache.py stage
+
+      - name: Save the results cache
+        if: success() && steps.scope.outputs.run_full == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-cache
+          key: mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Kept even when the run failed, timed out or was cancelled, so a sweep that never finished
+      # still leaves its verdicts, timeouts and per-mutant durations for GM-51.
+      - name: Upload the sweep's results
+        if: always() && steps.scope.outputs.run_full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutmut-results
+          path: |
+            mutants/**/*.meta
+            mutants/mutmut-stats.json
+            mutants/mutmut-cicd-stats.json
+            mutmut-run.log
+            mutmut-rerun.log
+            .mutmut-work/
+          if-no-files-found: warn
+          retention-days: 14

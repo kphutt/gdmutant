@@ -252,8 +252,9 @@ def test_no_test_moves_the_process_to_another_directory() -> None:
 
 
 def test_the_mutation_sweep_timeout_covers_a_measured_full_run() -> None:
-    # A complete sweep on the same runner took 64 minutes 25 seconds (2026-11-03). A timeout under
-    # that cancels every full run before it reports a score, and a cancelled run looks like any
-    # other cancelled run. 90 minutes leaves room for the mutant count to keep growing.
+    # A complete sweep on the same runner took 64 minutes 25 seconds (2026-11-03), and run
+    # 46217335667 (2026-11-29) was cancelled at 90 minutes with 398 mutants still to go. A timeout
+    # under a full run cancels every uncached sweep before it reports a score or saves its results
+    # for the cache, and a cancelled run looks like any other cancelled run.
     workflow = yaml.safe_load(_MUTATION_WORKFLOW.read_text(encoding="utf-8"))
-    assert workflow["jobs"]["mutation"]["timeout-minutes"] == 90
+    assert workflow["jobs"]["mutation"]["timeout-minutes"] == 150
