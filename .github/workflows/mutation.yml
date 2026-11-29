@@ -88,7 +88,8 @@ concurrency:
 jobs:
   # Reports gdmutant's own mutation score on the run summary. NOT a required status check, so a
   # surviving mutant (or a low score) never blocks a merge — but a baseline that won't collect at
-  # all now fails this job for real, on purpose. See docs/mutation-testing.md.
+  # all fails this job for real, on purpose, and so does a survivor count that stays flat for 640
+  # or more mutants (scripts/check_mutmut_progress.py). See docs/mutation-testing.md.
   mutation:
     name: Mutation testing (mutmut) — baseline and survivor count must hold, score is advisory
     runs-on: ubuntu-24.04
