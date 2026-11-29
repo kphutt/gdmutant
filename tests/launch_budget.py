@@ -114,8 +114,13 @@ class LaunchCounter:
         if event not in LAUNCH_EVENTS:
             return
         argv = _argv(args) if event == "subprocess.Popen" else _split(args[0] if args else "")
-        self.programs[program(argv)] += 1
-        if self._once is not None or self.current == OUTSIDE:
+        name = program(argv)
+        self.programs[name] += 1
+        if name == "uname":
+            # The `platform` module runs `uname` itself, once per process, and caches the answer,
+            # in whichever test first asks; on POSIX only. It is the stdlib's work, not a test's.
+            self.once["the platform module's uname"] += 1
+        elif self._once is not None or self.current == OUTSIDE:
             self.once[self._once or OUTSIDE] += 1
         elif is_gdmutant(argv):
             self.gdmutant_children[self.current] += 1
