@@ -13,8 +13,8 @@ import gdmutant.adapters.gdscript.runner as runner_mod
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
 
 #: How many times each stream prints `_CHUNK_LINES` flood lines, about 1 MiB each time, in the tests
-#: that measure memory. Each flood line goes through Python one at a time, which costs about 2 s a
-#: MiB under coverage in CI, so the flood is only as big as the bound needs. A bounded run peaks
+#: that measure memory. Each flood line goes through Python one at a time under tracemalloc, which
+#: costs time for every MiB, so the flood is only as big as the bound needs. A bounded run peaks
 #: near 1.3 MiB whatever the flood's size, and a run that kept either stream whole peaks near 5 MiB.
 _FLOOD_MB = 2
 _CHUNK_LINES = 58255

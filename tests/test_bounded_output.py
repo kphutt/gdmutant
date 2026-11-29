@@ -31,9 +31,9 @@ def _runs(script: str) -> list[str]:
 
 
 #: The most traced memory a flood test lets a run reach. Holding a bounded tail peaks far below it
-#: (about 0.6 MiB, and under 1 MiB under coverage), however big the flood. It is no bigger than
-#: that needs, because the short-line flood below prints the bound on each stream, and under
-#: coverage each MiB of short lines costs about a second in CI.
+#: (about 0.6 MiB), however big the flood. It is no bigger than that needs, because the short-line
+#: flood below prints the bound on each stream, and each MiB of short lines read under tracemalloc
+#: costs time.
 _PEAK_BOUND = 2 * 1024 * 1024
 
 #: How much the two script-error flood tests print. They stay fast at this size: one has 1 MiB
