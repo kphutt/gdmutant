@@ -72,7 +72,7 @@ TARGET = "turn_order.gd"
 #: re-runs the corpus in more tests, as e4bb58f did, fails here at the end of the session instead
 #: of showing up later as a slower CI job. Accepting more runs means adding a line that says why.
 RUNS_LOG: tuple[tuple[str, int, int, str], ...] = (
-    ("2026-11-29", 0, 0, "First count of both live sessions, on main at f52778b."),
+    ("2026-11-29", 16, 27, "First count of both live sessions, on main at f52778b."),
 )
 GDMUTANT_RUNS = {"gut": RUNS_LOG[-1][1], "rest": RUNS_LOG[-1][2]}
 
