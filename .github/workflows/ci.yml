@@ -202,6 +202,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # this job never uses git creds — don't leave them on the runner
+          # Full history (about 6 MiB), so the suite's check that no work-count log line already
+          # on main is rewritten has a base to compare with: `origin/main`, or the commit named in
+          # GDMUTANT_LOG_BASE on the test step below. A depth-1 checkout has neither.
+          fetch-depth: 0
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -248,6 +252,10 @@ jobs:
       # --durations=30 prints the slowest tests, so a slow suite shows which tests own the time.
       - name: Tests + coverage
         run: uv run pytest --durations=30
+        env:
+          # The commit the log history check compares against: a pull request's base, or the
+          # commit main was at before this push. Empty on other events, where it reads origin/main.
+          GDMUTANT_LOG_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
       - name: Supply-chain audit (pip-audit)
         run: uv run pip-audit

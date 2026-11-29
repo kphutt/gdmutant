@@ -41,7 +41,7 @@ import subprocess
 import sys
 import tomllib
 from collections import Counter
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -60,7 +60,7 @@ REPO = TESTS.parent
 #: reason is recorded where the number lives.
 RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     (
-        "2026-11-30",
+        "2026-11-29",
         {"posix": (470, 0, 26), "nt": (470, 0, 25)},
         "First count of a whole run, measured in CI after #410. POSIX has one more once-per-"
         "process launch: the uname the platform module runs and caches.",
@@ -379,6 +379,12 @@ def test_the_verify_job_and_the_hook_run_the_whole_suite() -> None:
     workflow = _yaml(REPO / ".github" / "workflows" / "ci.yml")
     step = _step(workflow, "verify", "Tests + coverage")
     _unconditional(workflow, "verify", step)
+    # The log history check needs a base to compare with, or on CI it fails.
+    assert "GDMUTANT_LOG_BASE" in (step.get("env") or {}), "Verify no longer names the log base"
+    (checkout,) = [
+        s for s in workflow["jobs"]["verify"]["steps"] if "checkout" in s.get("uses", "")
+    ]
+    assert checkout.get("with", {}).get("fetch-depth") == 0, "Verify checks out too little history"
     options = _rest(step["run"], "uv run pytest")
     assert options is not None and all(_WHOLE_RUN.fullmatch(o) for o in options), step["run"]
     hooks = _yaml(REPO / ".pre-commit-config.yaml")
@@ -450,7 +456,7 @@ def test_the_narrowing_checks_do_not_reject_a_plain_or_durations_command() -> No
 #: Every change to the fixed-work pins, oldest first: the date, each measure, and why.
 WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
     (
-        "2026-11-30",
+        "2026-11-29",
         {
             "command-runner short-line flood, bytes per stream": 2097152,
             "command-runner long-line flood, MiB": 64,
@@ -572,12 +578,41 @@ def _logs() -> dict[str, tuple[Path, tuple[Any, ...]]]:
 @pytest.mark.parametrize("name", ["RATCHET_LOG", "WORK_LOG", "RUNS_LOG"])
 def test_every_change_to_a_work_count_says_why(name: str) -> None:
     _, log = _logs()[name]
-    assert log, f"{name} is empty"
+    latest = (datetime.now(UTC) + timedelta(hours=14)).date()  # the latest date anywhere now
+    assert log_problems(name, log, latest) == []
+
+
+def log_problems(name: str, log: tuple[Any, ...], latest: date) -> list[str]:
+    """What breaks the rule every work-count log keeps: not empty, oldest first, nothing dated
+    after `latest`, every line changes a number, every line gives a reason."""
+    if not log:
+        return [f"{name} is empty"]
+    problems = []
     dates = [date.fromisoformat(line[0]) for line in log]
-    assert dates == sorted(dates), f"{name} is oldest first"
+    if dates != sorted(dates):
+        problems.append(f"{name} is not oldest first")
+    if dates[-1] > latest:
+        problems.append(f"{name}'s last line is dated {dates[-1]}, after today")
     for before, after in zip(log, log[1:], strict=False):
-        assert before[1:-1] != after[1:-1], f"the {after[0]} line of {name} changes no number"
-    assert all(len(line[-1].split()) >= 3 for line in log), f"every {name} line needs a reason"
+        if before[1:-1] == after[1:-1]:
+            problems.append(f"the {after[0]} line of {name} changes no number")
+    if not all(len(line[-1].split()) >= 3 for line in log):
+        problems.append(f"every {name} line needs a reason")
+    return problems
+
+
+def test_a_log_line_dated_after_today_or_changing_nothing_is_rejected() -> None:
+    today = date(2026, 11, 29)
+    good = (("2026-11-29", 16, 27, "First count of both."),)
+    assert log_problems("RUNS_LOG", good, today) == []
+    future = (*good, ("2026-11-30", 18, 27, "Tomorrow's count, today."))
+    assert log_problems("RUNS_LOG", future, today) == [
+        "RUNS_LOG's last line is dated 2026-11-30, after today"
+    ]
+    same = (*good, ("2026-11-29", 16, 27, "No change at all."))
+    assert log_problems("RUNS_LOG", same, today) == [
+        "the 2026-11-29 line of RUNS_LOG changes no number"
+    ]
 
 
 def _assigned(source: str, name: str) -> Any:
@@ -590,17 +625,35 @@ def _assigned(source: str, name: str) -> Any:
     return ()
 
 
+def log_base() -> str:
+    """The commit the log history check compares against: ``GDMUTANT_LOG_BASE`` when set (CI's
+    Verify step sets it to a pull request's base, or to the commit main was at before a push),
+    else ``origin/main``. An all-zero commit (the "before" of a new branch) counts as unset."""
+    base = os.environ.get("GDMUTANT_LOG_BASE", "").strip()
+    return base if base.strip("0") else "origin/main"
+
+
+def missing_base(base: str, ci: bool) -> tuple[str, str]:
+    """What the log history check does when git has no `base`: on CI it fails, because the Verify
+    job is meant to have fetched it and a skip there would check nothing; elsewhere it skips."""
+    if ci:
+        return "fail", (
+            f"git has no {base} to compare the work-count logs with; on CI the Verify job's "
+            "checkout must fetch it (fetch-depth: 0) and set GDMUTANT_LOG_BASE"
+        )
+    return "skip", f"this checkout has no {base} to compare with"
+
+
 def test_no_work_count_log_line_on_main_is_rewritten() -> None:
-    """A log only grows: each one on ``origin/main`` must be the start of the one here. Where git
-    has no ``origin/main`` (a shallow CI checkout, a mutation tool's copy) there is nothing to
-    compare with, and the test says so."""
+    """A log only grows: each one at the base (`log_base`) must be the start of the one here."""
     if launch_budget.mutation_copy(REPO):
         pytest.skip("a mutation tool's copy of the tree has no history to compare with")
     logs = _logs()
+    base = log_base()
     paths = sorted({path.relative_to(REPO).as_posix() for path, _ in logs.values()})
     # One git launch whatever the checkout holds, so the suite's launch count cannot depend on
-    # whether origin/main exists: the first object asked for is origin/main itself.
-    asked = ["origin/main", *(f"origin/main:{path}" for path in paths)]
+    # whether the base exists: the first object asked for is the base itself.
+    asked = [base, *(f"{base}:{path}" for path in paths)]
     done = subprocess.run(
         ["git", "cat-file", "--batch"],
         cwd=REPO,
@@ -609,24 +662,37 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
         timeout=60,
         check=False,
     )
-    if done.returncode != 0:
-        pytest.skip(f"git cannot read this checkout: {done.stderr.decode(errors='replace')}")
     found: dict[str, str] = {}
-    out = done.stdout
-    for name in asked:
+    out = done.stdout if done.returncode == 0 else b""
+    for name in asked if out else ():
         header, _, out = out.partition(b"\n")
         if header.endswith(b" missing"):
             continue
         size = int(header.split()[2])
-        found[name], out = out[:size].decode("utf-8"), out[size + 1 :]
-    if "origin/main" not in found:
-        pytest.skip("this checkout has no origin/main to compare with")
-    sources = {path: found.get(f"origin/main:{path}", "") for path in paths}
+        found[name], out = out[:size].decode("utf-8", errors="replace"), out[size + 1 :]
+    if base not in found:
+        outcome, why = missing_base(base, in_ci())
+        if outcome == "fail":
+            pytest.fail(why)
+        pytest.skip(why)
     for name, (path, log) in logs.items():
-        old = _assigned(sources.get(path.relative_to(REPO).as_posix(), ""), name)
+        old = _assigned(found.get(f"{base}:{path.relative_to(REPO).as_posix()}", ""), name)
         assert tuple(log[: len(old)]) == tuple(old), (
-            f"{name} rewrites a line that is on main; add a new line instead"
+            f"{name} rewrites a line that is on {base}; add a new line instead"
         )
+
+
+def test_a_missing_log_base_fails_on_ci_and_skips_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert missing_base("origin/main", ci=True)[0] == "fail"
+    assert missing_base("origin/main", ci=False)[0] == "skip"
+    monkeypatch.setenv("GDMUTANT_LOG_BASE", "a" * 40)
+    assert log_base() == "a" * 40
+    monkeypatch.setenv("GDMUTANT_LOG_BASE", "0" * 40)  # a new branch's "before"
+    assert log_base() == "origin/main"
+    monkeypatch.delenv("GDMUTANT_LOG_BASE")
+    assert log_base() == "origin/main"
 
 
 # Each guard's own regression, kept as a test, so a change that stops a guard tripping fails here.
