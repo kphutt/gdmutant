@@ -88,9 +88,10 @@ concurrency:
 jobs:
   # Reports gdmutant's own mutation score on the run summary. NOT a required status check, so a
   # surviving mutant (or a low score) never blocks a merge — but a baseline that won't collect at
-  # all now fails this job for real, on purpose. See docs/mutation-testing.md.
+  # all fails this job for real, on purpose, and so does a survivor count that stays flat for 640
+  # or more mutants (scripts/check_mutmut_progress.py). See docs/mutation-testing.md.
   mutation:
-    name: Mutation testing (mutmut) — baseline must succeed, score is advisory
+    name: Mutation testing (mutmut) — baseline and survivor count must hold, score is advisory
     runs-on: ubuntu-24.04
     # A full sweep took 64 minutes 25 seconds on 2026-11-03: about 36 seconds to generate the mutants,
     # 6 minutes to collect stats, 3.5 minutes for a clean test run, and 54 minutes to test the mutants,
@@ -192,6 +193,13 @@ jobs:
             echo "::error::mutmut baseline failed — could not collect stats (the suite does not run cleanly unmutated); any advisory score would be meaningless."
             exit 1
           fi
+
+      - name: Check the survivor count kept moving
+        if: steps.scope.outputs.run_full == 'true'
+        # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
+        # green. A flat stretch of 640 or more mutants (twice the clean run's longest, 320) fails
+        # here. The limit and its measurements are in scripts/check_mutmut_progress.py.
+        run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
       - name: Summarize — full mutation sweep skipped
         if: always() && steps.scope.outputs.run_full == 'false'
