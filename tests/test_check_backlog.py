@@ -71,9 +71,10 @@ def backlog(
     ready: str = READY_TWO,
     needs: str = "",
     head: str = HEAD,
+    features: str = "",
 ) -> str:
     return (
-        f"{MARKER}Next ID: {next_id}\n\n## In progress\n\n{head}{progress}\n"
+        f"{MARKER}Next ID: {next_id}\n\n{features}## In progress\n\n{head}{progress}\n"
         f"## Blocked\n\n{BLOCKED_HEAD}{blocked}\n"
         f"## Ready to build\n\n{head}{ready}\n## Needs definition\n\n{head}{needs}"
     )
@@ -1574,3 +1575,228 @@ def test_a_marker_inside_frontmatter_does_not_count(
 
 def test_a_dashed_line_that_is_not_the_first_line_is_not_frontmatter(tmp_path: Path) -> None:
     assert run(tmp_path, backlog().replace(MARKER, MARKER + "---\n", 1)) == 0
+
+
+# --- the optional Features section -------------------------------------------------------------
+
+FEATURE_HEAD = "| Feature | Outcome | Done when | Rows |\n|---|---|---|---|\n"
+FEATURE_ONE = (
+    "| Search | A visitor finds a page by typing a word | Typing a word lists pages "
+    "| GM-1, GM-2 |\n"
+)
+PLACEMENT = "section 'Features' must sit after the Next ID line and before In progress"
+
+
+def features(rows: str = FEATURE_ONE, head: str = FEATURE_HEAD) -> str:
+    return f"## Features\n\n{head}{rows}\n"
+
+
+def with_features(tmp_path: Path, section: str) -> int:
+    """Run a backlog whose open rows are GM-2 and GM-3, with GM-1 archived."""
+    return run(tmp_path, backlog(next_id="GM-4", ready=orow(2) + orow(3), features=section))
+
+
+def only_finding(capsys: pytest.CaptureFixture[str], message: str) -> str:
+    """Exactly one finding was printed, and it contains `message`.
+
+    Counting the findings keeps a test honest: if another check also failed, the test could pass
+    without ever proving its own rule. The last line printed is the summary, not a finding.
+    """
+    out = capsys.readouterr().out
+    lines = out.strip().split("\n")[:-1]
+    assert len(lines) == 1, out
+    assert message in lines[0], out
+    return out
+
+
+def test_absent_features_section_is_clean(tmp_path: Path) -> None:
+    assert "Features" not in backlog()
+    assert run(tmp_path) == 0
+
+
+def test_valid_features_section_is_clean(tmp_path: Path) -> None:
+    rows = FEATURE_ONE.replace("GM-1, GM-2", "GM-2") + (
+        "| Export | A user saves a file | The file opens | GM-3 |\n"
+    )
+    assert with_features(tmp_path, features(rows)) == 0
+
+
+def test_feature_with_every_row_archived_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-1"))) == 1
+    only_finding(
+        capsys,
+        "feature 'Search': every listed row is archived "
+        + chr(0x2014)
+        + " archive the feature if its Done when holds, or add the missing rows",
+    )
+
+
+def test_feature_with_archived_and_open_rows_is_clean(tmp_path: Path) -> None:
+    assert with_features(tmp_path, features()) == 0
+
+
+def test_feature_with_every_row_open_is_clean(tmp_path: Path) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-3"))) == 0
+
+
+def test_features_blank_name_is_named_by_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features("| | An outcome | A check | GM-2 |\n")) == 1
+    only_finding(capsys, "the feature at line")
+
+
+def test_commented_sample_features_row_is_clean(tmp_path: Path) -> None:
+    sample = "<!-- sample optional section: Features\nOne row.\n" + FEATURE_ONE + "-->\n\n"
+    assert with_features(tmp_path, sample) == 0
+
+
+def test_features_with_two_tables(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_features(tmp_path, features() + FEATURE_HEAD + FEATURE_ONE + "\n") == 1
+    only_finding(capsys, "section 'Features' has 2 tables, expected 1")
+
+
+def test_features_section_without_a_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, "## Features\n\nNone yet.\n\n") == 1
+    only_finding(capsys, "section 'Features' has 0 tables, expected 1")
+
+
+def test_features_table_without_rows(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_features(tmp_path, features(rows="")) == 1
+    only_finding(capsys, "section 'Features' has no rows; delete the section")
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "| Feature | Result | Done when | Rows |\n|---|---|---|---|\n",
+        "| Feature | Outcome | Done when | Rows | Part of |\n|---|---|---|---|---|\n",
+        "| Outcome | Feature | Done when | Rows |\n|---|---|---|---|\n",
+        "| Feature | Outcome | Done when |\n|---|---|---|\n",
+    ],
+)
+def test_features_columns_must_match(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], head: str
+) -> None:
+    assert with_features(tmp_path, features(head=head)) == 1
+    only_finding(capsys, "section 'Features' has columns")
+
+
+def test_features_old_outcome_header_names_the_new_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = "| Feature | Outcome a user notices | Done when | Rows |\n|---|---|---|---|\n"
+    assert with_features(tmp_path, features(head=old)) == 1
+    out = only_finding(
+        capsys, "uses the old column 'Outcome a user notices'; rename it to 'Outcome'"
+    )
+    assert "Feature | Outcome | Done when | Rows" in out
+
+
+def test_features_row_with_wrong_cell_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features("| Search | An outcome | Done now |\n")) == 1
+    only_finding(capsys, "feature 'Search' has 3 cells, its header has 4")
+
+
+@pytest.mark.parametrize("column", range(4))
+@pytest.mark.parametrize("blank", ["", " ", "-"])
+def test_features_cell_must_be_filled_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], column: int, blank: str
+) -> None:
+    cells = ["Search", "A visitor finds a page", "Typing a word lists pages", "GM-2"]
+    cells[column] = blank
+    assert with_features(tmp_path, features("| " + " | ".join(cells) + " |\n")) == 1
+    only_finding(capsys, "has an empty ")
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "Z" + "Z-2",  # assembled: not a real id
+        "gm-2",
+        "GM-2 and GM-1",
+        "GM-2,",
+        "GM-02",
+        "2",
+        "GM-2; GM-1",
+        "`GM-2`",
+        "[GM-2](#gm-2)",
+    ],
+)
+def test_features_rows_must_be_ids_with_the_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rows: str
+) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", rows))) == 1
+    only_finding(capsys, "is not an ID with the prefix GM")
+
+
+def test_features_rows_name_an_existing_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-7"))) == 1
+    only_finding(capsys, "feature 'Search' lists GM-7, which is in neither the backlog nor")
+
+
+def test_features_id_under_two_features(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rows = FEATURE_ONE + "| Export | A user saves a file | The file opens | GM-2 |\n"
+    assert with_features(tmp_path, features(rows)) == 1
+    only_finding(capsys, "GM-2 is listed under more than one feature")
+
+
+def test_features_id_twice_in_one_feature(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-2"))) == 1
+    only_finding(capsys, "GM-2 is listed under more than one feature")
+
+
+@pytest.mark.parametrize("second", ["Search", "search", " SEARCH "])
+def test_features_name_repeated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], second: str
+) -> None:
+    rows = FEATURE_ONE.replace("GM-1, GM-2", "GM-2") + (
+        f"| {second} | Another outcome | Another check | GM-3 |\n"
+    )
+    assert with_features(tmp_path, features(rows)) == 1
+    only_finding(capsys, "feature name 'Search' is used more than once")
+
+
+def test_features_section_twice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert with_features(tmp_path, features() + features()) == 1
+    assert "section 'Features' appears 2 times" in capsys.readouterr().out
+
+
+def test_features_section_after_in_progress(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(tmp_path, backlog() + "\n" + features()) == 1
+    only_finding(capsys, PLACEMENT)
+
+
+def test_features_section_before_next_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = backlog().replace("Next ID: GM-3\n\n", features() + "Next ID: GM-3\n\n")
+    assert run(tmp_path, text) == 1
+    only_finding(capsys, PLACEMENT)
+
+
+def test_a_table_under_another_name_is_still_outside(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = findings(tmp_path, capsys, backlog(needs="\n## Stray\n\n" + FEATURE_HEAD))
+    assert "is outside the open sections" in out
+
+
+def test_features_findings_do_not_hide_other_problems(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = FEATURE_ONE.replace("GM-1, GM-2", "GM-7")
+    out = findings(tmp_path, capsys, backlog(next_id="GM-2", features=features(row)))
+    assert len(out.strip().split("\n")[:-1]) == 2, out
