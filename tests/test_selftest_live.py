@@ -1974,3 +1974,20 @@ def test_an_excluded_single_test_never_runs_in_a_per_file_run(tmp_path: Path) ->
     assert result.test_files == 3
     assert {o.selected for o in result.ran} == {1}
     assert {o.verdict for o in result.ran} == {Verdict.KILLED}
+
+
+# REPLAY ONLY (GM-47 proof), reverted in the next commit: e4bb58f's shape, an equivalence test that
+# re-runs gdmutant on a fixture with coverage analysis off and then on, once more per runner.
+@pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+def test_replay_the_corpus_runs_again_both_ways(tmp_path: Path, runner: str) -> None:
+    _skip_without(runner)
+    tests = _split_tests(runner)
+    test_dir = "res://" + next(iter(tests)).split("/")[0]
+    project = _coverage_project(tmp_path, f"again-{runner}", {"split.gd": _SPLIT, **tests})
+    args = _runner_args(runner, test_dir)
+    off, off_report = _gdmutant(project, "split.gd", args, tmp_path / "off.json")
+    on, on_report = _gdmutant(
+        project, "split.gd", [*args, "--coverage-analysis", "per-file"], tmp_path / "on.json"
+    )
+    assert off.returncode == 0 and on.returncode == 0
+    assert off_report is not None and on_report is not None
