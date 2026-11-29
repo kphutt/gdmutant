@@ -1396,8 +1396,8 @@ def test_parser_help_text(
         "multiplying only the time its tests took, and re-checking any mutant that runs past "
         "it)",
         "refuse to run if the source file has uncommitted git changes (default: warn only)",
-        "write the JSON report here (use - for stdout; bare --json defaults to a "
-        "timestamped filename)",
+        "write the mutation-testing-elements JSON report here (use - for stdout; bare "
+        "--json defaults to a timestamped filename)",
         "list the mutants without running any tests (no Godot needed)",
     ):
         assert f"{expected}\n" in run_help

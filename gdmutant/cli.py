@@ -1835,8 +1835,8 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         nargs="?",
         const=_DEFAULT_REPORT,
         default=None,
-        help="write the JSON report here (use - for stdout; bare --json defaults to a "
-        "timestamped filename)",
+        help="write the mutation-testing-elements JSON report here (use - for stdout; bare "
+        "--json defaults to a timestamped filename)",
     )
     run_parser.add_argument(
         "--html",

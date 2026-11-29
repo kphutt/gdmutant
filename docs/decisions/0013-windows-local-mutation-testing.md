@@ -93,7 +93,7 @@ one JavaScript tester ([its `--since` option][incremental-since]).
   accepted: the local run's job is "did my change just break test coverage," not "match CI's number."
 - poodle is a small, single-maintainer project (~1,500 downloads/month), a real supply-chain tradeoff
   next to mutmut's much larger install base. Accepted for a dev-only, advisory tool, and worth
-  revisiting if it goes quiet the way `mutatest` did (evaluated and rejected here for exactly that
+  revisiting if it goes quiet the way another Python mutation tester did (evaluated and rejected here for exactly that
   reason, since it was last released 2022-02 and is incompatible with 3.11+ bytecode).
 - The second tester is removed entirely, not kept as a fallback. Its dependency, config file
   (its config file), and the transitive `aiohttp`/`sqlalchemy`/etc. tree it pulled in are gone.
