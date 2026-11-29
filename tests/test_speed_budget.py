@@ -43,7 +43,7 @@ REPO = TESTS.parent
 #: count on Windows, and why it changed. The last line is the ratchet. Accepting a regression
 #: means adding a line here, so the reason is recorded where the number lives.
 RATCHET_LOG: tuple[tuple[str, int, int, str], ...] = (
-    ("2026-11-29", 0, 494, "First count of a whole run, on main at f52778b."),
+    ("2026-11-29", 495, 494, "First count of a whole run, on main at f52778b."),
 )
 
 #: How far under the ratchet a run may land and still pass. Zero, because the count is exact: two

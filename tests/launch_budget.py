@@ -18,6 +18,7 @@ and `start_session` clears the counter for each new session.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import sys
 from collections import Counter
@@ -56,7 +57,8 @@ def is_gdmutant(argv: Sequence[Any]) -> bool:
         for flag, module in zip(words, words[1:], strict=False)
     ):
         return True
-    return bool(words) and Path(words[0]).stem.lower() == "gdmutant"
+    # Split on both separators, so a Windows path reads the same on every platform.
+    return bool(words) and re.split(r"[\\/]", words[0])[-1].lower() in ("gdmutant", "gdmutant.exe")
 
 
 class LaunchCounter:
