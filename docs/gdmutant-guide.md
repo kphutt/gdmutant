@@ -20,6 +20,7 @@ gdmutant's own source, not how to run it.
     - [Runner selection](#runner-selection)
     - [Scoping a run](#scoping-a-run)
     - [Parallelism](#parallelism)
+    - [What makes a run fast](#what-makes-a-run-fast)
     - [Refusing a dirty tree](#refusing-a-dirty-tree)
     - [Job summary](#job-summary)
     - [Progress output](#progress-output)
@@ -27,7 +28,7 @@ gdmutant's own source, not how to run it.
   - [Project config (`.gdmutant.toml`)](#project-config-gdmutanttoml)
   - [Exit codes](#exit-codes-the-contract)
   - [How gdmutant writes to your files](#how-gdmutant-writes-to-your-files)
-  - [Output schema](#output-schema-stryker-mutation-testing-elements-v2)
+  - [Output schema](#output-schema-mutation-testing-elements-v2)
   - [The survivor → killing-test loop](#the-survivor--killing-test-loop)
   - [Worked example](#worked-example-the-bundled-corpus)
 - [Troubleshooting](#troubleshooting)
@@ -67,7 +68,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--command <cmd>` | *(none)* | The test command, for `--runner command`. |
 | `--godot <path>` | `godot` | The Godot executable. |
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
-| `--json [-\|path]` | off | Write the Stryker JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
+| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
 | `--report step-summary` | off | Also write survivors to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
@@ -205,8 +206,8 @@ suite reached it. A mutant whose statement no test reached gets the verdict `no 
 so no test could fail because of it. Every other mutant runs the whole suite exactly as with the
 option off. The default, `off`, is what gdmutant has always done.
 
-- The score does not move. A `no coverage` mutant counts as undetected, like a survivor (Stryker's
-  rule), so the option only splits the undetected mutants into "nothing runs this line" and
+- The score does not move. A `no coverage` mutant counts as undetected, like a survivor (the usual
+  convention for this schema), so the option only splits the undetected mutants into "nothing runs this line" and
   "something runs it but checks nothing", which call for different fixes.
 - Some mutants can never be `no coverage`: code that runs when a script loads (a class-level `var`,
   a `const`), a statement holding `await`, and a one-line lambda. No marker can say whether a test
@@ -282,6 +283,25 @@ whole-suite self-check runs. The numbers, and what would change the default, are
 
 The design is
 [`docs/decisions/0017`](decisions/0017-markers-for-no-coverage-and-test-selection.md).
+
+#### What makes a run fast
+
+A run costs one test-suite run per mutant, and each one starts its own Godot process. Four things
+change that cost. They are listed here once, with where each is explained.
+
+- `--jobs N` runs N mutants at once, each in its own copy of the project. It is the lever that helps
+  most runs, and it costs disk, one project copy per worker. See [Parallelism](#parallelism).
+- `--coverage-analysis per-file` runs only the test files that reach a mutant's line, instead of the
+  whole suite. It saves test time, not Godot startup time, so it helps most when the suite's cost is
+  spread unevenly over many test files. It is slower than a plain run on a small run, because it
+  first spends two marker passes and some self-check runs, and some projects cannot use it at all.
+  See [Coverage analysis](#coverage-analysis) and
+  [why it is off by default](#why-coverage-analysis-is-off-unless-you-ask-for-it).
+- `--since <ref>` mutates only the lines changed since a git ref, so a pull request pays for its own
+  diff and not the whole file. See [Scoping a run](#scoping-a-run).
+- `--resume <file>` keeps each verdict as it lands, so a run that stops part way restarts where it
+  left off instead of from zero. It saves a restart, not a first run. See
+  [Resuming a stopped run](#resuming-a-stopped-run).
 
 #### Refusing a dirty tree
 
@@ -481,7 +501,7 @@ The restore is byte-exact for a file whose lines all end the same way. gdmutant 
 with CRLF when the original holds any CRLF at all, and with LF otherwise, so a file that mixes the
 two comes back entirely CRLF.
 
-### Output schema (Stryker `mutation-testing-elements`, v2)
+### Output schema (`mutation-testing-elements`, v2)
 
 `--json -` emits one report object:
 
@@ -826,7 +846,7 @@ config](#project-config-gdmutanttoml) above.
 
 | Output | Description |
 |---|---|
-| `report-json` | Path to the Stryker-format JSON mutation report the run wrote. |
+| `report-json` | Path to the mutation-testing-elements JSON mutation report the run wrote. |
 
 Give the gdmutant step an `id` to reach its output from a later step:
 

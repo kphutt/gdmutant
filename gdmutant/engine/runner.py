@@ -115,7 +115,7 @@ class SuiteTimeout(Exception):
 
     Distinct from a generic runner error: a mutation that makes the suite *hang* (an infinite loop)
     is a **detection** — the change altered behavior observably — so the loop counts a timeout as
-    killed (Stryker's ``Timeout`` status), not as an ``error``. Runners raise this instead of
+    killed (the schema's ``Timeout`` status), not as an ``error``. Runners raise this instead of
     letting ``subprocess.TimeoutExpired`` leak, so the engine stays subprocess-agnostic.
     """
 

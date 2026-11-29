@@ -1,4 +1,4 @@
-"""Tests for the reporter (console summary + Stryker JSON)."""
+"""Tests for the reporter (console summary + mutation-testing-elements JSON)."""
 
 import json
 import re
@@ -53,9 +53,9 @@ def test_stryker_report_status_mapping() -> None:
     assert [m["status"] for m in mutants] == ["Killed", "Survived", "CompileError", "RuntimeError"]
 
 
-def test_timeout_maps_to_stryker_timeout_and_counts_as_detected() -> None:
-    # A timeout is a detection: it renders as Stryker "Timeout" and is counted toward the score like
-    # a kill (Stryker convention), not excluded like invalid/error.
+def test_timeout_maps_to_timeout_status_and_counts_as_detected() -> None:
+    # A timeout is a detection: it renders as "Timeout" and is counted toward the score like
+    # a kill (the schema's convention), not excluded like invalid/error.
     run = MutationRun(
         (
             MutantOutcome(
@@ -94,8 +94,8 @@ def test_an_errored_mutant_carries_why_as_its_status_reason() -> None:
     assert "statusReason" not in mutants[1]
 
 
-def test_ignored_maps_to_stryker_ignored_with_reason_and_excluded_from_score() -> None:
-    # An ignored mutant renders as Stryker "Ignored" and carries its reason as statusReason (omitted
+def test_ignored_maps_to_ignored_status_with_reason_and_excluded_from_score() -> None:
+    # An ignored mutant renders as "Ignored" and carries its reason as statusReason (omitted
     # when the reason is empty); it's excluded from the score like invalid/error.
     run = MutationRun(
         (
@@ -414,7 +414,7 @@ def test_all_survived_warning_ignores_unscored_verdicts() -> None:
 
 def test_html_report_is_one_self_contained_file_carrying_the_report() -> None:
     # --html writes a ready-to-open page that needs NOTHING else: no CDN, no fonts, no images. The
-    # Stryker report rides in a non-executable <script type="application/json"> block for tooling.
+    # JSON report rides in a non-executable <script type="application/json"> block for tooling.
     # (The page itself is covered in depth by tests/test_htmlreport.py.)
     report = stryker_report(_run(), "f.gd", _SRC, "gdscript")
     html = html_report(report)
