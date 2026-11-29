@@ -7,7 +7,7 @@ created: 2026-11-27
 
 # gdmutant notes
 
-What git can't show: facts that are neither a decision (those go in `docs/decisions/`) nor a how-to (those go in `AGENTS.md` or `CONTRIBUTING.md`). Written only by the maintainer's `chore(backlog):` PRs.
+What git can't show: facts that are neither a design decision (those go in `docs/decisions/`) nor a how-to (dated entries under Decisions record maintainer calls about the backlog, such as budgets) (those go in `AGENTS.md` or `CONTRIBUTING.md`). Written only by the maintainer's `chore(backlog):` PRs.
 
 - **The validity re-parse got about 22% faster ([ADR-0016](docs/decisions/0016-local-validity-reparse.md)).** The `run` scenario on the 16-function synthetic file went from 22.2270 s to 17.4037 s median; that is `scripts/benchmark.py`'s synthetic workload driven by a fake test runner, not a real project, and it covers gdmutant's own engine time only. The ADR's When to revisit section holds the trigger to reopen it.
 - **Per-file test selection met its bar on GdUnit4 and GUT, not yet on the command runner ([ADR-0017](docs/decisions/0017-markers-for-no-coverage-and-test-selection.md)).** GdUnit4 measured 6.1x mean (worst subset 3.8x) and GUT 2.7x mean. Step 4, the command runner, waits until a harness that loads only the files it is told to run has been measured against the same bar.
@@ -18,19 +18,21 @@ What git can't show: facts that are neither a decision (those go in `docs/decisi
 
 - 2026-11-29 — speed budgets bound to the any-architecture floor (budget ≤ 10x the floor's upper end) — data: floor study + sweep run 46217335667. Each budget is within 10x of the fastest the leg could run under any design, not just today's.
 
+Rules for every budget:
+
+- Timing uses the median of at least 3 runs and only warns, or fails past a margin.
+- A work-count check runs before the timing.
+- Each leg names its environment.
+- Accepting a regression needs a recorded justification.
+
 | Leg | Now | Any-design floor | Budget | Ratio (budget to floor's upper end) |
 |---|---|---|---|---|
 | Full mutation sweep, uncached reference run, one 4-core runner | 90+ min (run 46217335667 hit the 90-minute job limit at 8,521 of 8,919 mutants, with 1,003 survived and 22 timed out) | about 13 min after the slow-test cuts (about 26 before) | at most 20 min and at most 3 timeouts | 1.5x |
 | Sweep on a typical push, using the persisted cache | no such mode yet | 15 to 60 s | at most 5 min | 5x |
 | Test suite, Linux CI | 212 s | 5 to 12 s | at most 60 s | 5x |
 | Test suite, Windows CI | 314 s | 5 to 12 s | at most 100 s | 8x |
-| Test suite, local | not recorded | 5 to 12 s | at most 60 s | 5x |
+| Test suite, local (serial, Linux) | 60.5 s (one serial run on Linux; no Windows-machine median recorded yet) | 5 to 12 s | at most 60 s | 5x |
 | Real-Godot self-test, GdUnit4 | 619 s | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
 | Real-Godot self-test, GUT | 414 s | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
 | Product cost per mutant, GdUnit4 | 1.35 s | 0.01 to 0.07 s with a warm engine | none yet: a measurement row (GM-55) | n/a |
 | Product cost per mutant, GUT | 1.7 s | 0.01 to 0.07 s with a warm engine | none yet: a measurement row (GM-55) | n/a |
-
-## Features done
-
-- 2026-11-29 — Fast enough for a CI loop: folded into Speed under budget, with its seven rows (GM-23, GM-24, GM-28, GM-29, GM-30, GM-41, GM-43) moved there. Its Done when is now part of that feature's.
-
