@@ -54,10 +54,12 @@ It is not a replacement for `scripts/verify_local.py` below, which is the one co
 the full CI `verify` job and is what you run before opening a pull request.
 
 A whole `uv run pytest` ends with a ratchet on the number of processes the suite started
-(`tests/test_speed_budget.py`), and the live self-test ends each session by checking its gdmutant
-runs against a committed number (`RUNS_LOG` in `tests/test_selftest_live.py`). Both fail when the
-count goes up, and when it drops by more than they allow. Change the number only by adding a log
-line that says why.
+(`RATCHET_LOG` in `tests/test_speed_budget.py`, printed under "launch ratchet" on every run), and
+the live self-test ends each session by checking its gdmutant runs against a committed number
+(`RUNS_LOG` in `tests/test_selftest_live.py`). Both fail when the count goes up. On CI they also
+fail when it goes down, and name the lower number to commit. `WORK_LOG` pins the flood sizes,
+sleeps and timeouts the suite's tests use. Change any of these numbers only by adding a log line
+that says why.
 
 Three suites are env-gated and stay out of a plain `uv run pytest` (so `verify` stays
 Godot-free). Run them when touching the adapter, runners, parallelism, or CLI file-handling:

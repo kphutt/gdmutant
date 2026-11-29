@@ -36,8 +36,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from launch_budget import COUNTER, node_file, over_or_stale, top
+from launch_budget import COUNTER, in_ci, node_file, over_or_stale, top
 
+from gdmutant import cli
 from gdmutant.adapters.gdscript import ADAPTER, generate_mutants
 from gdmutant.adapters.gdscript.marker_run import RECORDER_DIR, WRITER_AUTOLOAD, GDScriptMarker
 from gdmutant.adapters.gdscript.markers import MarkedSource, RunEverything, place_markers
@@ -83,18 +84,16 @@ def _group(nodeid: str) -> str:
     return "gut" if "gut" in nodeid.split("::")[-1].lower() else "rest"
 
 
-def _checked_groups(config: pytest.Config) -> dict[str, str]:
-    """The groups this session ran in full, each with why it counts; a group that did not run in
-    full (an addon missing, a narrower ``-k``) is left out, since its count would be short."""
-    for option in ("markexpr", "deselect", "lf", "stepwise"):
-        if config.getoption(option, None):
-            return {}
-    keyword = config.getoption("keyword", "") or ""
+def _checked_groups(selected: set[str]) -> dict[str, str]:
+    """The groups this session ran in full, each with why it counts. A group counts only when its
+    addon is installed and every one of its tests in this file was collected and kept, whatever
+    narrowed the run (``-k``, a test id, ``--deselect``), since a short run's count is short."""
+    here = Path(__file__).name
     groups = {}
-    if GUT_ADDON.is_dir() and keyword in ("", "gut"):
-        groups["gut"] = "the GUT addon is installed and every gut test ran"
-    if ADDON.is_dir() and keyword == "":
-        groups["rest"] = "the GdUnit4 addon is installed and every other test ran"
+    for group, addon, name in (("gut", GUT_ADDON, "GUT"), ("rest", ADDON, "GdUnit4")):
+        tests = {t for t in COUNTER.collected if node_file(t) == here and _group(t) == group}
+        if addon.is_dir() and tests and tests <= selected:
+            groups[group] = f"the {name} addon is installed and all {len(tests)} of its tests ran"
     return groups
 
 
@@ -119,12 +118,15 @@ def _gdmutant_runs_per_session(request: pytest.FixtureRequest) -> Any:
 
     A gdmutant process (``python -m gdmutant.cli``) is counted by `tests/launch_budget.py`'s audit
     hook. An in-process engine run is counted by wrapping `loop.run` and `loop.run_paths` for the
-    session, so a test that imports them later (the benchmark's) is counted too. The count is
-    exact: the same tests make the same runs, so it fails above or below the committed number.
+    session, and the CLI's own references to them, so a test that imports them later (the
+    benchmark's) is counted too. The same tests make the same runs, so on CI the count must equal
+    the committed number; elsewhere only a count above it fails. On CI a session that checked no
+    group at all fails too, since a check that judged nothing must not look like a pass.
     """
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(loop, "run", _counted(loop.run))
-        patch.setattr(loop, "run_paths", _counted(loop.run_paths))
+        for module in (loop, cli):  # the CLI holds its own references to both
+            patch.setattr(module, "run", _counted(module.run))
+            patch.setattr(module, "run_paths", _counted(module.run_paths))
         yield
     runs: Counter[str] = Counter()
     by_test: dict[str, Counter[str]] = {"gut": Counter(), "rest": Counter()}
@@ -133,19 +135,31 @@ def _gdmutant_runs_per_session(request: pytest.FixtureRequest) -> Any:
             continue  # another live file in the same session (parallel determinism) has its own
         runs[_group(test)] += n
         by_test[_group(test)][test] += n
-    failed = bool(request.session.testsfailed)
+    # Exact on CI. Elsewhere, or after a failed test that may have stopped before its runs, only
+    # the upper side is fair.
+    exact = in_ci() and not request.session.testsfailed
     problems = []
-    for group, why in _checked_groups(request.config).items():
+    groups = _checked_groups({item.nodeid for item in request.session.items})
+    if not groups and in_ci():
+        problems.append(
+            "a live session on CI checked no group: an addon is missing, or the step no longer "
+            "runs every test of a group, so its gdmutant runs went unjudged"
+        )
+    for group, why in groups.items():
         committed = GDMUTANT_RUNS[group]
-        # A failed test may have stopped before its runs, so then only the upper side is fair.
-        margin = committed if failed else 0
+        margin = 0 if exact else committed
         what = f"gdmutant runs by the {group} tests this session ({why})"
         problem = over_or_stale(runs[group], committed, margin, what, "RUNS_LOG")
         if problem:
-            problems.append(f"{problem}.\nThe tests that ran gdmutant most:\n{top(by_test[group])}")
+            most = top(by_test[group].most_common(8))
+            problems.append(f"{problem}.\nThe tests that ran gdmutant most:\n{most}")
     reporter = request.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:  # said on every run, pass or fail, so a CI log shows the count
-        reporter.write_line(f"gdmutant runs this session: {dict(runs)}; committed: {GDMUTANT_RUNS}")
+        checked = ", ".join(groups) or "none"
+        reporter.write_line(
+            f"gdmutant runs this session: {dict(runs)}; committed: {GDMUTANT_RUNS}; "
+            f"groups checked: {checked} ({'exactly' if exact else 'upper side only'})"
+        )
     if problems:
         pytest.fail("\n\n".join(problems))
 

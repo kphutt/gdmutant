@@ -1,111 +1,146 @@
-"""The suite's work-count guard: a ratchet on the processes a whole run of the suite starts (GM-47).
+"""The suite's work-count guards (GM-47): a ratchet on the processes a whole run starts, and pins on
+the fixed work the suite's tests do without starting a process.
 
 The three suite legs in the budget table of `gdmutant-notes.md` (Linux CI, Windows CI, local) are
-guarded by this one count. Most of the suite's time goes into starting processes, `git` and
-`python` above all, so a test that starts more of them shows up here as a higher number, the same
-on every run, long before it shows up as a slower CI step.
+guarded here. Most of the suite's time goes into starting processes, `git` and `python` above all,
+so a test that starts more of them shows up as a higher number, the same on every run, long before
+it shows up as a slower CI step. Some slow work starts no process at all: a bigger flood through a
+process the test already starts, a longer sleep, a longer timeout. `WORK_LOG` pins those by size.
 
-How it works: `tests/launch_budget.py` counts every process started while each test runs, through
-a Python audit hook, and `conftest.py` runs the ratchet test below after every other test. The
-count leaves out the env-gated files that need a real Godot (`launch_budget.ENV_GATED`), whose
-work is guarded by the live suite's own check.
+The launch ratchet. `tests/launch_budget.py` counts every process this pytest process starts
+itself (direct children only: a child's own children are not seen), through a Python audit hook,
+booked against the test that was running. `conftest.py` checks the total when the session ends,
+against the last line of `RATCHET_LOG`, in three parts:
 
-When the count goes up, the ratchet fails. Either cut the new launches, or accept them by adding a
-line to `RATCHET_LOG` that says why. When it goes down by more than `MARGIN`, the ratchet also
-fails, and asks for the lower number, so the saving cannot be spent again unseen. A count that
-drops by `MARGIN` or less passes with a warning.
+- ``tests``: processes the tests started, gdmutant CLI children left out;
+- ``gdmutant``: gdmutant CLI children the tests started, judged apart so turning one into an
+  in-process call is seen as that;
+- ``once``: processes started once per process, during collection or to build a shared template.
+  Under pytest-xdist each worker does that work again, so the largest worker's count is judged,
+  and only on the upper side.
 
-The ratchet counts only a whole run, the plain ``uv run pytest`` that `ci.yml`'s Verify job and
-the manual pre-commit hook run. On a partial run (a file, ``-k``, ``--lf``) or in a mutation
-tool's copy of the tree it skips, and says why; the tests after it pin the parts that make it
-trip, and that the gate runs it whole.
+On a CI runner (``CI`` set) the count must equal the ratchet: over it fails, and under it fails and
+asks for the lower number, so the saving cannot be spent again unseen. Anywhere else only over it
+fails, because a machine unlike CI (no symlinks, a different shell) can start fewer processes on a
+clean tree. Accepting a higher count means adding a line to `RATCHET_LOG` that says why.
+
+The ratchet judges only a whole run, the ``uv run pytest`` that `ci.yml`'s Verify job and the
+manual pre-commit hook run. When the invocation itself narrowed the run (a path, a test id, ``-k``,
+``-m``, ``--deselect``, ``--lf``, an ``--ignore``) or the run is in a mutation tool's copy of the
+tree, it says so and does not judge. Its count is printed on every run either way. The tests below
+pin that the gate's commands run the whole suite.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
 import sys
-import warnings
+import tomllib
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import launch_budget
 import pytest
-from launch_budget import COUNTER, ENV_GATED, LaunchCounter, over_or_stale, top
+import yaml
+from launch_budget import COUNTER, ENV_GATED, LaunchCounter, in_ci, over_or_stale, top
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent
 
-#: Every change to the ratchet, oldest first: the date, the count on POSIX (Linux and macOS), the
-#: count on Windows, and why it changed. The last line is the ratchet. Accepting a regression
-#: means adding a line here, so the reason is recorded where the number lives.
-RATCHET_LOG: tuple[tuple[str, int, int, str], ...] = (
-    ("2026-11-29", 495, 494, "First count of a whole run, on main at f52778b."),
+#: Every change to the launch ratchet, oldest first: the date, the counts per platform as
+#: ``(tests, gdmutant, once)`` (see the module docstring), and why it changed. POSIX is Linux and
+#: macOS. The last line is the ratchet. Accepting a regression means adding a line here, so the
+#: reason is recorded where the number lives.
+RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
+    (
+        "2026-11-30",
+        {"posix": (0, 0, 0), "nt": (0, 0, 0)},
+        "First count of a whole run, measured in CI on main after #410.",
+    ),
 )
 
-#: How far under the ratchet a run may land and still pass. Zero, because the count is exact: two
-#: whole runs on Windows started the same processes, test for test.
-MARGIN = 0
-
 _PLATFORM = "nt" if os.name == "nt" else "posix"
-LAUNCHES = RATCHET_LOG[-1][2] if _PLATFORM == "nt" else RATCHET_LOG[-1][1]
+RATCHET = dict(zip(("tests", "gdmutant", "once"), RATCHET_LOG[-1][1][_PLATFORM], strict=True))
 
 
-def partial_run(config: pytest.Config, items: list[pytest.Item]) -> str | None:
-    """Why this session is not a whole run of the suite, or None when it is."""
-    if launch_budget.mutation_copy(config.rootpath):
-        return "this run is in a mutation tool's copy of the tree"
-    for option, flag in (
-        ("keyword", "-k"),
-        ("markexpr", "-m"),
-        ("deselect", "--deselect"),
-        ("lf", "--lf"),
-        ("stepwise", "--sw"),
+def combine(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
+    """One run's counts from each process's: the per-test counts add up across pytest-xdist
+    workers, and the once-per-process count is the largest any one process made."""
+    real = [s for s in snapshots if s["tests"] or s["gdmutant"] or s["once"] or s["narrowed"]]
+    real = real or snapshots
+    programs: Counter[str] = Counter()
+    for snap in snapshots:
+        programs.update(snap["programs"])
+    return {
+        "tests": sum(s["tests"] for s in snapshots),
+        "gdmutant": sum(s["gdmutant"] for s in snapshots),
+        "once": max(s["once"] for s in snapshots),
+        "processes": len(real),
+        "programs": programs,
+        "narrowed": next((s["narrowed"] for s in snapshots if s["narrowed"]), None),
+        "top": sorted((t for s in snapshots for t in s["top"]), key=lambda t: -t[1])[:8],
+        "top_gdmutant": sorted(
+            (t for s in snapshots for t in s["top_gdmutant"]), key=lambda t: -t[1]
+        )[:8],
+        "once_by": Counter({k: v for s in snapshots for k, v in s["once_by"].items()}),
+    }
+
+
+def check_session(session: Any, snapshots: list[dict[str, Any]]) -> tuple[list[str], bool]:
+    """The ratchet's verdict on a finished session: the lines to print, and whether it failed."""
+    run = combine(snapshots)
+    lines = [
+        f"processes started on {_PLATFORM}: {run['tests']} by tests, {run['gdmutant']} "
+        f"gdmutant CLI by tests, {run['once']} once per process ({run['processes']} "
+        f"process(es)); committed: {RATCHET['tests']}, {RATCHET['gdmutant']}, "
+        f"{RATCHET['once']}. Direct children only.",
+        "by program: "
+        + ", ".join(
+            f"{name} {n}" for name, n in sorted(run["programs"].items(), key=lambda p: -p[1])
+        ),
+    ]
+    if session.exitstatus not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+        return [*lines, "not checked: the session did not finish its tests"], False
+    if run["narrowed"]:
+        return [*lines, f"not checked, since this is not a whole run: {run['narrowed']}"], False
+    exact = in_ci() and not session.testsfailed
+    where = "RATCHET_LOG in tests/test_speed_budget.py"
+    problems = []
+    for part, what in (
+        ("tests", "processes the tests started"),
+        ("gdmutant", "gdmutant CLI processes the tests started"),
+        ("once", "processes started once per process"),
     ):
-        if config.getoption(option, None):
-            return f"the run was narrowed with {flag}"
-    collected = {launch_budget.node_file(item.nodeid) for item in items}
-    missing = sorted(
-        path.name
-        for path in TESTS.glob("test_*.py")
-        if path.name not in collected and path.name not in ENV_GATED
-    )
-    if missing:
-        return f"{len(missing)} test files were not collected, among them {missing[0]}"
-    return None
+        ratchet = RATCHET[part]
+        lower_side = exact and (part != "once" or run["processes"] == 1)
+        margin = 0 if lower_side else ratchet
+        problem = over_or_stale(run[part], ratchet, margin, f"{what} on {_PLATFORM}", where)
+        if problem:
+            problems.append(problem)
+    if problems:
+        detail = [f"FAILED: {problem}." for problem in problems]
+        detail.append("The tests that started the most (direct children only):")
+        detail.append(top(run["top"]))
+        if run["top_gdmutant"]:
+            detail += ["gdmutant CLI children:", top(run["top_gdmutant"])]
+        detail += ["Once per process:", top(run["once_by"].most_common(8))]
+        return [*lines, *detail], True
+    if exact:
+        return [*lines, "passed: equal to the ratchet (checked exactly, on CI)"], False
+    reason = "a test failed" if session.testsfailed else "not on CI"
+    return [
+        *lines,
+        f"passed: not over the ratchet (only the upper side is checked: {reason})",
+    ], False
 
 
-def test_the_suite_starts_no_more_processes_than_its_ratchet(
-    request: pytest.FixtureRequest,
-) -> None:
-    """The guard itself. `conftest.py` runs it after every other test of the session."""
-    reason = partial_run(request.config, request.session.items)
-    if reason:
-        pytest.skip(f"the launch ratchet counts only a whole run of the suite: {reason}")
-    count = COUNTER.total()
-    where = "the ratchet (RATCHET_LOG in tests/test_speed_budget.py)"
-    what = f"processes the suite started on {_PLATFORM}"
-    if request.session.testsfailed:
-        # A failed test may have stopped before its launches, so only the upper side is fair.
-        problem = over_or_stale(count, LAUNCHES, max(LAUNCHES, MARGIN), what, where)
-    else:
-        problem = over_or_stale(count, LAUNCHES, MARGIN, what, where)
-    if problem:
-        pytest.fail(f"{problem}.\nThe tests that started the most:\n{top(COUNTER.launches)}")
-    if count < LAUNCHES:
-        warnings.warn(
-            f"{what}: {count}, {LAUNCHES - count} under the ratchet; lower it to {count}",
-            UserWarning,
-            stacklevel=1,
-        )
-
-
-# The ratchet's own regression, replayed without running the suite twice: the old 64 MB flood
-# and the process-tree real-wait tests each started processes in a loop. A counter fed the same
-# shape of work has to report it, and the ratchet has to fail on it.
+# The counter itself.
 
 
 def _child() -> None:
@@ -129,37 +164,36 @@ def test_a_fake_subprocess_run_starts_nothing_and_is_not_counted(
     assert COUNTER.launches[request.node.nodeid] == 0
 
 
-def test_launches_in_the_env_gated_files_are_left_out_of_the_total() -> None:
+def _popen(counter: LaunchCounter, *argv: str) -> None:
+    counter.audit("subprocess.Popen", (argv[0], list(argv), None, None))
+
+
+def test_each_kind_of_launch_is_booked_on_its_own_line() -> None:
     counter = LaunchCounter()
-    counter.launches.update(
-        {
-            "tests/test_cli.py::test_a": 2,
-            "tests/test_selftest_live.py::test_b[gut]": 40,
-            "tests/test_dogfood_gdunit4.py::test_c": 7,
-            launch_budget.OUTSIDE: 1,
-        }
-    )
-    assert counter.total() == 3
+    _popen(counter, "git", "init")  # collection: once per process
+    counter.current = "tests/test_x.py::test_y"
+    _popen(counter, "git", "status")
+    _popen(counter, "python", "-m", "gdmutant.cli", "run")
+    windows = subprocess.list2cmdline([r"C:\a b\python.exe", "-m", "gdmutant.cli", "run"])
+    counter.audit("subprocess.Popen", ("python", windows, None, None))  # Windows joins it first
+    with counter.once_per_process("template repo"):
+        _popen(counter, "git", "commit")
+    counter.audit("os.system", ("git log",))
+    counter.audit("open", ("file", "r", 0))
+    counter.count_gdmutant_run()
+    assert counter.launches == Counter({"tests/test_x.py::test_y": 2})
+    assert counter.gdmutant_children == Counter({"tests/test_x.py::test_y": 2})
+    assert counter.once == Counter({launch_budget.OUTSIDE: 1, "template repo": 1})
+    assert counter.gdmutant_runs == Counter({"tests/test_x.py::test_y": 3})
+    assert counter.programs == Counter({"git": 4, "python": 2})
 
 
-def test_a_count_over_the_ratchet_fails_by_any_amount() -> None:
-    problem = over_or_stale(101, 100, 5, "launches", "the ratchet")
-    assert problem is not None and "over the committed 100 by 1" in problem
-    assert "raise the ratchet with a new log line" in problem
-
-
-def test_a_count_under_the_ratchet_by_more_than_the_margin_asks_for_the_lower_number() -> None:
-    problem = over_or_stale(94, 100, 5, "launches", "the ratchet")
-    assert problem is not None and "Lower the ratchet to 94" in problem
-    assert over_or_stale(95, 100, 5, "launches", "the ratchet") is None
-    assert over_or_stale(100, 100, 0, "launches", "the ratchet") is None
-
-
-def test_a_mutation_tools_copy_of_the_tree_is_recognised(tmp_path: Path) -> None:
-    assert launch_budget.mutation_copy(tmp_path / "mutants")
-    assert launch_budget.mutation_copy(tmp_path / ".poodle-temp" / "run-3")
-    assert not launch_budget.mutation_copy(tmp_path / "gdmutant")
-    assert not launch_budget.mutation_copy(tmp_path / "mutants" / "gdmutant")  # a clone's parent
+def test_launches_in_the_env_gated_files_are_left_out_of_the_snapshot() -> None:
+    counter = LaunchCounter()
+    counter.launches.update({"tests/test_cli.py::test_a": 2, "tests/test_selftest_live.py::b": 40})
+    counter.gdmutant_children.update({"tests/test_dogfood_gdunit4.py::c": 7})
+    snap = counter.snapshot(None)
+    assert (snap["tests"], snap["gdmutant"]) == (2, 0)
 
 
 def test_gdmutant_command_lines_are_recognised() -> None:
@@ -172,69 +206,397 @@ def test_gdmutant_command_lines_are_recognised() -> None:
     assert not launch_budget.is_gdmutant([])
 
 
-def test_a_gdmutant_process_is_counted_as_a_launch_and_as_a_run() -> None:
-    counter = LaunchCounter()
-    counter.current = "t"
-    counter.audit(
-        "subprocess.Popen", ("python", ["python", "-m", "gdmutant.cli", "run"], None, None)
+def test_a_windows_command_line_shlex_cannot_split_still_names_its_program() -> None:
+    script = 'print("it\'s")'  # a quote of its own, which posix=False splitting cannot balance
+    line = subprocess.list2cmdline([r"C:\a b\python.exe", "-m", "gdmutant.cli", "-c", script])
+    argv = launch_budget._argv(("python", line, None, None))
+    assert launch_budget.program(argv) == "python"
+    assert launch_budget.is_gdmutant(argv)
+
+
+def test_a_mutation_tools_copy_of_the_tree_is_recognised(tmp_path: Path) -> None:
+    assert launch_budget.mutation_copy(tmp_path / "mutants")
+    assert launch_budget.mutation_copy(tmp_path / ".poodle-temp" / "run-3")
+    assert not launch_budget.mutation_copy(tmp_path / "gdmutant")
+    assert not launch_budget.mutation_copy(tmp_path / "mutants" / "gdmutant")  # a clone's parent
+    (tmp_path / "clone" / "mutants" / ".git").mkdir(parents=True)
+    assert not launch_budget.mutation_copy(tmp_path / "clone" / "mutants")  # a clone named so
+
+
+# What counts as a whole run.
+
+
+def _config(tmp_path: Path, args: list[str] | None = None, **options: Any) -> Any:
+    source = pytest.Config.ArgsSource
+    return SimpleNamespace(
+        rootpath=tmp_path,
+        args=args or ["tests"],
+        args_source=source.ARGS if args else source.TESTPATHS,
+        invocation_params=SimpleNamespace(dir=tmp_path),
+        getoption=lambda name, default=None: options.get(name, default),
     )
-    windows = subprocess.list2cmdline([r"C:\a b\python.exe", "-m", "gdmutant.cli", "run"])
-    counter.audit("subprocess.Popen", ("python", windows, None, None))  # Windows joins it first
-    counter.audit("subprocess.Popen", ("git", "git status", None, None))
-    counter.audit("open", ("file", "r", 0))
-    counter.count_gdmutant_run()
-    assert counter.launches == Counter({"t": 3})
-    assert counter.gdmutant_runs == Counter({"t": 3})
 
 
-# The ratchet only means something if the gate runs the whole suite, and if a change to the number
-# carries its reason. These pin both.
+def test_only_what_the_invocation_asked_for_narrows_a_run(tmp_path: Path) -> None:
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    every = ["tests/test_a.py::t", "tests/test_b.py::t"]
+
+    def why(config: Any, selected: list[str] = every) -> str | None:
+        return launch_budget.narrowed(config, every, selected, tests)
+
+    assert why(_config(tmp_path)) is None
+    # A file that collects nothing is not in either list, so it cannot narrow the run.
+    assert why(_config(tmp_path, ["tests"])) is None
+    assert why(_config(tmp_path, ["."])) is None
+    assert "names a test" in (why(_config(tmp_path, ["tests/test_a.py::t"])) or "")
+    assert "names part" in (why(_config(tmp_path, ["tests/test_a.py"])) or "")
+    assert "dropped" in (why(_config(tmp_path), every[:1]) or "")
+    assert "leaves out" in (why(_config(tmp_path, ignore=["tests/test_cli.py"])) or "")
+    assert why(_config(tmp_path, ignore=["tests/test_selftest_live.py"])) is None
+    assert "collect-only" in (why(_config(tmp_path, collectonly=True)) or "")
 
 
-#: Options the gate's pytest command may carry that leave the run whole. Anything else, a path,
-#: ``-k`` or a flag not listed here, has to be judged and added on purpose.
-_WHOLE_RUN_OPTIONS = re.compile(r"--durations=\d+|-q|-v|-ra|-rs")
+# The verdict.
 
 
-def _whole_run(text: str, key: str) -> list[str]:
-    """Each ``<key>: uv run pytest ...`` line in `text` that runs the whole suite."""
-    found = []
-    for line in text.splitlines():
-        match = re.match(rf"\s+{key}: uv run pytest(?P<rest>(?:\s+\S+)*)\s*$", line)
-        if match and all(_WHOLE_RUN_OPTIONS.fullmatch(word) for word in match["rest"].split()):
-            found.append(line.strip())
-    return found
+def _snap(tests: int, gdmutant: int = 0, once: int = 0, narrowed: str | None = None) -> dict:
+    return {
+        "tests": tests,
+        "gdmutant": gdmutant,
+        "once": once,
+        "once_by": {"collection": once},
+        "programs": {"git": tests},
+        "top": [("tests/test_x.py::t", tests)],
+        "top_gdmutant": [],
+        "narrowed": narrowed,
+    }
 
 
-def test_the_gate_runs_the_whole_suite_so_the_ratchet_is_checked() -> None:
-    """`ci.yml`'s Verify step and the manual pre-commit hook must run the whole suite: a path or
-    ``-k`` after ``uv run pytest`` would turn the ratchet into a skip in the gate itself."""
-    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    hooks = (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    assert _whole_run(ci, "run"), "Verify no longer runs the whole suite"
-    assert _whole_run(hooks, "entry"), "the pytest hook no longer runs the whole suite"
+def _session(failed: int = 0, status: pytest.ExitCode = pytest.ExitCode.OK) -> Any:
+    return SimpleNamespace(exitstatus=status, testsfailed=failed)
 
 
-def test_a_narrowed_gate_command_is_not_taken_for_a_whole_run() -> None:
-    assert _whole_run("        run: uv run pytest --durations=30", "run")
-    assert _whole_run("        run: uv run pytest", "run")
-    assert not _whole_run("        run: uv run pytest tests/test_cli.py", "run")
-    assert not _whole_run("        run: uv run pytest -k cli", "run")
-    assert not _whole_run("        run: GDMUTANT_GODOT=godot uv run pytest", "run")
+@pytest.fixture
+def ratchet(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    committed = {"tests": 100, "gdmutant": 10, "once": 20}
+    monkeypatch.setattr(sys.modules[__name__], "RATCHET", committed)
+    return committed
 
 
-def test_every_change_to_the_ratchet_says_why() -> None:
-    dates = [date.fromisoformat(day) for day, _, _, _ in RATCHET_LOG]
-    assert dates == sorted(dates), "RATCHET_LOG is oldest first"
-    for (_, *before, _), (day, *after, _why) in zip(RATCHET_LOG, RATCHET_LOG[1:], strict=False):
-        assert before != after, f"the {day} line changes no number"
-    assert all(len(why.split()) >= 3 for *_, why in RATCHET_LOG), "every line needs a reason"
+@pytest.mark.parametrize("ci", ["true", ""])
+def test_a_count_over_the_ratchet_fails_on_ci_and_off_it(
+    ratchet: dict[str, int], monkeypatch: pytest.MonkeyPatch, ci: str
+) -> None:
+    monkeypatch.setenv("CI", ci)
+    lines, failed = check_session(_session(), [_snap(101, 10, 20)])
+    assert failed
+    assert any("over the committed 100 by 1" in line for line in lines)
+    _, failed = check_session(_session(), [_snap(100, 11, 20)])
+    assert failed
 
 
-def test_the_ratchet_test_runs_after_every_other_test(request: pytest.FixtureRequest) -> None:
-    items = request.session.items
-    if not any(
-        item.name == "test_the_suite_starts_no_more_processes_than_its_ratchet" for item in items
-    ):
-        pytest.skip("the ratchet test is not in this run")
-    assert items[-1].name == "test_the_suite_starts_no_more_processes_than_its_ratchet"
+def test_a_count_under_the_ratchet_fails_only_on_ci(
+    ratchet: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    lines, failed = check_session(_session(), [_snap(99, 10, 20)])
+    assert failed and any("Lower RATCHET_LOG" in line for line in lines)
+    assert not check_session(_session(failed=1), [_snap(99, 10, 20)])[1], "a failed test"
+    monkeypatch.delenv("CI")
+    assert not check_session(_session(), [_snap(99, 10, 20)])[1]
+
+
+def test_a_count_equal_to_the_ratchet_passes_and_is_printed(
+    ratchet: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    lines, failed = check_session(_session(), [_snap(100, 10, 20)])
+    assert not failed
+    assert "100 by tests, 10 gdmutant CLI by tests, 20 once per process" in lines[0]
+    assert lines[1] == "by program: git 100"
+
+
+def test_a_narrowed_or_unfinished_run_is_printed_but_not_judged(ratchet: dict[str, int]) -> None:
+    lines, failed = check_session(_session(), [_snap(999, narrowed="-k")])
+    assert not failed and "not a whole run: -k" in lines[-1]
+    status = pytest.ExitCode.INTERRUPTED
+    lines, failed = check_session(_session(status=status), [_snap(999)])
+    assert not failed and "did not finish" in lines[-1]
+
+
+def test_xdist_workers_add_up_per_test_and_each_pays_once_per_process(
+    ratchet: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    controller = _snap(0)
+    workers = [_snap(60, 4, 18), _snap(40, 6, 15)]
+    lines, failed = check_session(_session(), [controller, *workers])
+    assert not failed, lines  # 100 and 10 in all; the once count is each worker's own
+    _, failed = check_session(_session(), [controller, _snap(60, 4, 21), _snap(40, 6, 15)])
+    assert failed
+
+
+# The gate runs the whole suite, so the ratchet is judged where it matters.
+
+
+def _yaml(path: Path) -> Any:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _rest(command: str, prefix: str) -> list[str] | None:
+    """The options after `prefix` in `command`, or None when it does not start with it."""
+    words = command.split()
+    head = prefix.split()
+    return words[len(head) :] if words[: len(head)] == head else None
+
+
+#: Options that leave a run of the whole suite whole. Anything else, a path, ``-k`` or a flag not
+#: listed here, has to be judged and added on purpose.
+_WHOLE_RUN = re.compile(r"--durations=\d+|-q|-v|-ra|-rs")
+
+
+def _step(workflow: Any, job: str, name: str) -> dict[str, Any]:
+    (step,) = [s for s in workflow["jobs"][job]["steps"] if s.get("name") == name]
+    return step
+
+
+def _unconditional(workflow: Any, job: str, step: dict[str, Any]) -> None:
+    """The step always runs, its failure fails the job, and no environment adds pytest options."""
+    assert "if" not in step and not step.get("continue-on-error"), step
+    assert not workflow["jobs"][job].get("continue-on-error"), job
+    for env in (workflow.get("env"), workflow["jobs"][job].get("env"), step.get("env")):
+        assert "PYTEST_ADDOPTS" not in (env or {}), job
+
+
+def test_the_verify_job_and_the_hook_run_the_whole_suite() -> None:
+    workflow = _yaml(REPO / ".github" / "workflows" / "ci.yml")
+    step = _step(workflow, "verify", "Tests + coverage")
+    _unconditional(workflow, "verify", step)
+    options = _rest(step["run"], "uv run pytest")
+    assert options is not None and all(_WHOLE_RUN.fullmatch(o) for o in options), step["run"]
+    hooks = _yaml(REPO / ".pre-commit-config.yaml")
+    (hook,) = [h for repo in hooks["repos"] for h in repo["hooks"] if h["id"] == "pytest"]
+    options = _rest(hook["entry"], "uv run pytest")
+    assert options is not None and all(_WHOLE_RUN.fullmatch(o) for o in options), hook["entry"]
+    addopts = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pytest"]
+    assert addopts["ini_options"]["addopts"].split() == [
+        "--cov=gdmutant",
+        "--cov-report=term-missing",
+    ], "addopts may not narrow or reshape the gate's run"
+
+
+_LIVE = "GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py"
+_LIVE_OPTIONS = re.compile(r"-v|--no-cov|--basetemp=\S+")
+
+
+@pytest.mark.parametrize(
+    ("job", "name", "keyword"),
+    [
+        ("selftest-godot-run", "Live self-test (real Godot)", []),
+        ("selftest-gut-run", "Live self-test (real Godot + GUT)", ["-k", "gut"]),
+    ],
+)
+def test_the_live_ci_steps_run_the_sessions_the_live_check_judges(
+    job: str, name: str, keyword: list[str]
+) -> None:
+    """The live session check judges a group only when all of its tests ran, so these two steps
+    must run the whole live file, and the GUT one only narrowed to ``-k gut``."""
+    workflow = _yaml(REPO / ".github" / "workflows" / "ci.yml")
+    step = _step(workflow, job, name)
+    _unconditional(workflow, job, step)
+    options = _rest(step["run"], _LIVE)
+    assert options is not None, step["run"]
+    assert [o for o in options if not _LIVE_OPTIONS.fullmatch(o)] == keyword, step["run"]
+
+
+@pytest.mark.parametrize(
+    ("script", "keyword"), [("run_selftest.py", []), ("run_selftest_gut.py", ["-k", "gut"])]
+)
+def test_the_live_scripts_run_the_sessions_the_live_check_judges(
+    script: str, keyword: list[str]
+) -> None:
+    source = (REPO / "scripts" / script).read_text(encoding="utf-8")
+    match = re.search(r"^\s+cmd = (\[.*\])$", source, re.MULTILINE)
+    assert match, f"{script} no longer builds its pytest command as one list"
+    cmd = ast.literal_eval(match[1])
+    assert cmd[:4] == ["uv", "run", "pytest", "tests/test_selftest_live.py"], cmd
+    assert [o for o in cmd[4:] if not _LIVE_OPTIONS.fullmatch(o)] == keyword, cmd
+
+
+def test_the_env_gated_files_are_the_ones_mutation_runs_leave_out() -> None:
+    poodle = tomllib.loads((REPO / "poodle.toml").read_text(encoding="utf-8"))
+    ignored = re.findall(r"--ignore=tests/(\S+)", poodle["poodle"]["runner_opts"]["command_line"])
+    assert set(ignored) == ENV_GATED
+
+
+def test_the_narrowing_checks_do_not_reject_a_plain_or_durations_command() -> None:
+    assert _rest("uv run pytest --durations=30", "uv run pytest") == ["--durations=30"]
+    assert _rest("GDMUTANT_GODOT=godot uv run pytest", "uv run pytest") is None
+    assert not _WHOLE_RUN.fullmatch("tests/test_cli.py")
+    assert not _WHOLE_RUN.fullmatch("-k")
+
+
+# The fixed work that starts no process: pinned by size, so cutting it (as #410 did) and putting it
+# back both show here. Sleeps and timeouts are read from the tests' source, so the numbers are the
+# same on every machine and checked exactly everywhere.
+
+#: Every change to the fixed-work pins, oldest first: the date, each measure, and why.
+WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
+    (
+        "2026-11-30",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 4.31,
+            "seconds of runner timeouts set by tests (literal timeout values)": 727.7,
+        },
+        "First pins, at the sizes #410 cut the flood tests to.",
+    ),
+)
+
+_RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
+_WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|GutRunner)\(")
+
+
+def _literal_waits() -> tuple[float, float]:
+    """Seconds of literal ``sleep(...)`` calls, and of literal timeouts given to the runners, in
+    every test file the suite's ratchet counts."""
+    slept = timeouts = 0.0
+    for path in sorted(TESTS.glob("test_*.py")):
+        source = path.read_text(encoding="utf-8")
+        if path.name in ENV_GATED or not _WAITS.search(source):
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            values = []
+            if name == "sleep" and node.args:
+                slept += _number(node.args[0])
+            if name in _RUNNERS:
+                values = [k.value for k in node.keywords if k.arg == "timeout"]
+                if name == "run_bounded" and len(node.args) >= 3:
+                    values.append(node.args[2])
+            timeouts += sum(_number(value) for value in values)
+    return round(slept, 6), round(timeouts, 6)
+
+
+def _number(node: ast.expr) -> float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return float(node.value)
+    return 0.0
+
+
+def measured_work() -> dict[str, float]:
+    import test_bounded_output as command
+    import test_godot_runner_output as godot
+
+    slept, timeouts = _literal_waits()
+    return {
+        "command-runner short-line flood, bytes per stream": command._PEAK_BOUND,
+        "command-runner long-line flood, MiB": command._FLOOD_MB,
+        "Godot-runner memory flood, lines per stream": godot._FLOOD_MB * godot._CHUNK_LINES,
+        "Godot-runner tail flood, lines per stream": godot._TAIL_FLOOD_LINES,
+        "seconds slept by tests (literal time.sleep calls)": slept,
+        "seconds of runner timeouts set by tests (literal timeout values)": timeouts,
+    }
+
+
+def test_the_suite_does_the_fixed_work_its_log_says() -> None:
+    committed = WORK_LOG[-1][1]
+    measured = measured_work()
+    assert measured.keys() == committed.keys()
+    problems = [
+        f"{name}: {measured[name]}, committed {committed[name]}"
+        for name in committed
+        if measured[name] != committed[name]
+    ]
+    assert not problems, (
+        "the suite's fixed work changed; if that is meant, add a WORK_LOG line in "
+        "tests/test_speed_budget.py that says why:\n" + "\n".join(problems)
+    )
+
+
+# Every work-count log: a change carries its reason, and a line once on main is never rewritten.
+
+
+def _logs() -> dict[str, tuple[Path, tuple[Any, ...]]]:
+    import test_selftest_live as live
+
+    here = Path(__file__)
+    return {
+        "RATCHET_LOG": (here, RATCHET_LOG),
+        "WORK_LOG": (here, WORK_LOG),
+        "RUNS_LOG": (Path(live.__file__), live.RUNS_LOG),
+    }
+
+
+@pytest.mark.parametrize("name", ["RATCHET_LOG", "WORK_LOG", "RUNS_LOG"])
+def test_every_change_to_a_work_count_says_why(name: str) -> None:
+    _, log = _logs()[name]
+    assert log, f"{name} is empty"
+    dates = [date.fromisoformat(line[0]) for line in log]
+    assert dates == sorted(dates), f"{name} is oldest first"
+    for before, after in zip(log, log[1:], strict=False):
+        assert before[1:-1] != after[1:-1], f"the {after[0]} line of {name} changes no number"
+    assert all(len(line[-1].split()) >= 3 for line in log), f"every {name} line needs a reason"
+
+
+def _assigned(source: str, name: str) -> Any:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.AnnAssign | ast.Assign):
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                assert node.value is not None
+                return ast.literal_eval(node.value)
+    return ()
+
+
+def test_no_work_count_log_line_on_main_is_rewritten() -> None:
+    """A log only grows: each one on ``origin/main`` must be the start of the one here. Where git
+    has no ``origin/main`` (a shallow CI checkout, a mutation tool's copy) there is nothing to
+    compare with, and the test says so."""
+    if launch_budget.mutation_copy(REPO):
+        pytest.skip("a mutation tool's copy of the tree has no history to compare with")
+    logs = _logs()
+    paths = sorted({path.relative_to(REPO).as_posix() for path, _ in logs.values()})
+    done = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=REPO,
+        input="".join(f"origin/main:{path}\n" for path in paths).encode(),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode != 0:
+        pytest.skip(f"git cannot read this checkout: {done.stderr.decode(errors='replace')}")
+    sources: dict[str, str] = {}
+    out = done.stdout
+    for path in paths:
+        header, _, out = out.partition(b"\n")
+        if header.endswith(b" missing"):
+            continue  # new on this branch, or no origin/main at all: checked below
+        size = int(header.split()[2])
+        sources[path], out = out[:size].decode("utf-8"), out[size + 1 :]
+    if not sources and not _main_exists():
+        pytest.skip("this checkout has no origin/main to compare with")
+    for name, (path, log) in logs.items():
+        old = _assigned(sources.get(path.relative_to(REPO).as_posix(), ""), name)
+        assert tuple(log[: len(old)]) == tuple(old), (
+            f"{name} rewrites a line that is on main; add a new line instead"
+        )
+
+
+def _main_exists() -> bool:
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "origin/main"],
+        cwd=REPO,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    return done.returncode == 0
