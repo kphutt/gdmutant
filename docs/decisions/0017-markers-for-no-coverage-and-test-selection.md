@@ -154,7 +154,7 @@ to track.
 | [A PHP tester's issue](https://github.com/infection/infection/issues/1825) | Its failure, turned into a standing check. A PHPUnit upgrade silently broke its per-test map and the kill rate fell from 90% to 42%, with nothing saying so. We run a sample of mutants both ways on every run and fail on any disagreement. | PHP only. |
 | [A Java tester's FAQ](https://pitest.org/faq/) | Its warnings list: code run once at class load, and hidden test-order dependence, both make per-test selection report wrongly. They shape the load-time rule and the order check below. | Java only. |
 | [mutmut 3](https://github.com/boxed/mutmut/blob/main/ARCHITECTURE.rst) | Recording which tests reach which code in the same pass as a normal test run. | Python only, and it records by function. gdmutant knows each mutant's exact statement, so it can record by statement. |
-| [A Rust tester's page on coverage](https://mutants.rs/vs-coverage.html) | Its caution: reaching a line is not the same as checking its behavior. So selection stays opt-in until the evidence is in, and "off" never goes away. | Rust only. |
+| [A Rust tester's page on coverage](https://mutants.rs/vs-coverage.html) | Its caution: coverage shows which lines tests reach, not whether they check behavior. Selection needs only reach. It stays opt-in for the risks this ADR measures (a stale or wrong map, test-order dependence, load-time code), and "off" never goes away. | Rust only. |
 | [Nano Coverage](https://github.com/IgorBayerl/nano-coverage-godot) | Its output shape: accumulate hits in an autoload and write them once at exit. Also confirmation that a GdUnit4 session hook is a workable place to plug in. | Alpha, with no prebuilt binaries. It is a native GDExtension, so each platform and Godot version needs a compiled build. Besides a framework-agnostic standalone mode, GdUnit4 is its only test-framework integration so far, with GUT on its roadmap. Its README describes line coverage, not which test reached a line. Depending on it would tie every gdmutant user to its release cycle for something a few lines of GDScript in a throwaway copy can do. |
 | [GdUnit4 CLI](https://godot-gdunit-labs.github.io/gdUnit4/latest/advanced_testing/cmd/) `-c` / `--continue` | Pass it on the marker run. By default GdUnit4 stops at the first failure, which would hide how much of the suite actually ran. | Not a new dependency. GdUnit4 is already the user's framework. |
 
@@ -584,7 +584,7 @@ design stands.
   was cited for "it deliberately does not use coverage, preferring always-correct to fast". The page
   says neither. It says coverage shows which lines tests reach but not whether they check anything
   about behavior, and it names speed (the whole suite once per mutant) as mutation testing's main
-  drawback. The row now carries that, which is still a reason to keep selection opt-in.
+  drawback. The row now carries that. It is a caution against reading coverage as test quality, not the reason selection stays opt-in; that reason is the map risks this ADR lists.
 - The JavaScript tester's
   [static mutants page](https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants/) was
   cited for "6% of mutants were 50% of the runtime". The page has no such figure. It says static
@@ -592,5 +592,6 @@ design stands.
   figure is removed from the table. The same idea appears in this ADR's Plan, in the note that a
   small share of load-time mutants took half the time; read that as unsourced.
 
-Names replaced with the technique in the table, where other mutation testers were named. Other
-passages of this ADR that name them are unchanged.
+Names replaced with the technique in the table and in the body passages that named other mutation
+testers (the Alternatives, Plan and scoring sections). Plan step 5 also lost the unsourced figure and now
+points here. Source links are unchanged.

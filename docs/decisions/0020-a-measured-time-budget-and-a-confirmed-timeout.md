@@ -51,9 +51,9 @@ A timeout counts as a kill. So a budget set too low turns a slow survivor into a
 raises the mutation score and hides the survivor: gdmutant's worst failure mode, a report that is
 quietly wrong. Every instinct says to solve that by keeping the budget generous.
 
-That instinct is what this ADR rejects. The mutation testers surveyed here wait out one
-wall-clock budget and, by default, record a kill, with nothing verifying that the suite was really stuck
-(see the [Correction](#correction-2026-11-29) for what was and was not checked). A
+That instinct is what this ADR rejects. At least one other mutation tester, a PHP one, counts a
+timeout as a kill by default, and nothing in its documented options verifies that the suite was
+really stuck (see the [Correction](#correction-2026-11-29) for what was checked). A
 loose budget does not make that safe. It makes the same unverified guess behind a bigger number,
 and it costs the whole run.
 
@@ -304,7 +304,7 @@ stated without a source and is only partly true. The decision does not change.
 ### "all wait out one wall-clock budget and record a kill"
 
 The Context section said that four named mutation testers all wait out one budget and record a kill.
-No source was given. One that can be checked,
+No source was given. The sentence now makes the narrower claim about the one tool that was checked. One that can be checked,
 [one PHP tester's command-line options](https://infection.github.io/guide/command-line-options.html), says
 timed-out mutants are counted as killed by default, and then offers two ways to stop doing that:
 `--with-timeouts` "treats timed-out mutants as escaped instead of killed", and `--max-timeouts` "fails

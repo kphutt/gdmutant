@@ -305,7 +305,7 @@ Three things would change the answer, and the first is the one that matters.
    process-start state. Godot issue 105667 is the one to watch. That would take the leak from three
    kinds to one and might make the admission test pass on ordinary projects instead of unusual ones.
 3. A measured ratio above about 3x on a real project, which is where reuse would start to beat
-   `--jobs` rather than merely add to it. (The bar is wrong; see the
+   `--jobs` rather than merely add to it. (Read as: warm against fresh at equal `--jobs`, above about 3x, on a real project; see the
    [Correction](#correction-2026-11-29).) The place to look is a large suite under
    `--coverage-analysis per-file`, where the tests a mutant runs are few but discovery is still paid
    in full. That combination was not measured here, and it is the one case where the fixed cost reuse
@@ -355,7 +355,9 @@ a ratio above about 3x is where reuse would "beat `--jobs` rather than merely ad
 levers multiply: `--jobs N` runs mutants side by side, and reuse makes each mutant cheaper. The
 right bar is warm against fresh at the same job count, so the 1.4x to 1.9x measured here is the figure
 to weigh, not a figure to set against the 3x that `--jobs 4` gives. That makes the third cost weaker
-than written, and it makes trigger 3 too high. Neither changes the decision: the first two costs (the
+than written. Trigger 3, restated so it can be checked: a measured ratio above 3x, warm against fresh at
+equal `--jobs`, on a real project. The 3x figure is the original bar and is kept; only what it is
+compared against changes. None of this changes the decision: the first two costs (the
 private framework seams and the leaked test state) carry it.
 
 ### Tool names
