@@ -21,18 +21,19 @@ What git can't show: facts that are neither a design decision (those go in `docs
 Rules for every budget:
 
 - Timing uses the median of at least 3 runs and only warns.
+- A regression is accepted only with a ratchet change and a recorded justification.
 - A work-count check runs before the timing.
 - Each leg names its environment.
 - Accepting a regression needs a recorded justification.
 
 | Leg | Now | Any-design floor | Budget | Ratio (budget to floor's upper end) |
 |---|---|---|---|---|
-| Full mutation sweep, uncached reference run, one 4-core runner | 90+ min (run 46217335667 hit the 90-minute job limit at 8,521 of 8,919 mutants, with 1,003 survived and 22 timed out) | about 13 min after the slow-test cuts (about 26 before) | at most 20 min and at most 3 timeouts | 1.5x |
-| Sweep on a typical push, using the persisted cache | no such mode yet | 15 to 60 s | at most 5 min | 5x |
-| Test suite, Linux CI | 212 s | 5 to 12 s | at most 60 s | 5x |
-| Test suite, Windows CI | 314 s | 5 to 12 s | at most 100 s | 8x |
-| Test suite, local (serial, Linux) | 60.5 s (one serial run on Linux, not yet a median of 3; no Windows-machine run recorded yet) | 5 to 12 s | at most 60 s | 5x |
-| Real-Godot self-test, GdUnit4 | 619 s | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
-| Real-Godot self-test, GUT | 414 s | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
-| Product cost per mutant, GdUnit4 | 1.35 s | 0.01 to 0.07 s with a warm engine | none yet: a measurement row (GM-55) | n/a |
-| Product cost per mutant, GUT | 1.7 s | 0.01 to 0.07 s with a warm engine | none yet: a measurement row (GM-55) | n/a |
+| Full mutation sweep, uncached reference run, one 4-core runner | 90+ min: 1 run, CI run 46217335667, push to main, ubuntu-24.04 (4 cores), 2026-11-29. It hit the 90-minute job limit at 8,521 of 8,919 mutants, with 1,003 survived and 22 timed out | about 13 min after the slow-test cuts (about 26 before) | at most 20 min and at most 3 timeouts | 1.5x |
+| Sweep on a typical push, using the persisted cache (ubuntu-24.04, 4 cores) | no such mode yet | 15 to 60 s | at most 5 min | 5x |
+| Test suite, Linux CI (ubuntu-24.04) | 260 s: median of 5 runs (range 232 to 358 s), CI runs 46203917745 to 46217335627, `Tests + coverage` step, 2026-11-28 and 29 | 5 to 12 s | at most 60 s | 5x |
+| Test suite, Windows CI (windows-2025) | 297 s: median of 5 runs (range 241 to 373 s), the same CI runs, `Tests + coverage` step | 5 to 12 s | at most 100 s | 8x |
+| Test suite, local (serial, Linux) | 60.5 s: 1 serial run on Linux, not a CI run, 2026-11-29, not yet a median of 3; no Windows-machine run recorded | 5 to 12 s | at most 60 s | 5x |
+| Real-Godot self-test, GdUnit4 (ubuntu-24.04) | 522 s: median of 4 runs (range 451 to 605 s) of the worker's `Live self-test` step, CI runs 46203917745 to 46217335627 where it ran | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
+| Real-Godot self-test, GUT (ubuntu-24.04) | 412 s: median of 4 runs (range 410 to 417 s), the same CI runs | about 20 s, or 0 on a PR that does not touch the runners | at most 2 min | 6x |
+| Product cost per mutant, GdUnit4 (real Godot, one Godot per mutant) | 1.35 s: no traceable CI run; carried over from an earlier benchmark, machine not recorded | 0.01 to 0.07 s with a warm engine | measurement only, not a budgeted leg (GM-55) | n/a |
+| Product cost per mutant, GUT (real Godot, one Godot per mutant) | 1.7 s: no traceable CI run; carried over from an earlier benchmark, machine not recorded | 0.01 to 0.07 s with a warm engine | measurement only, not a budgeted leg (GM-55) | n/a |
