@@ -212,10 +212,21 @@ def note(rel: str, code_files: set[str], *, directory: bool = False) -> None:
             _STATE.files.setdefault(code, set()).add(key)
 
 
+def source_of(rel: str) -> str:
+    """The source file a cached bytecode file was compiled from: a second load of a module reads
+    `dir/__pycache__/name.cpython-312.pyc` and only stats `dir/name.py`, so the load would
+    otherwise be filtered out as bytecode and never recorded."""
+    head, sep, name = rel.rpartition("__pycache__/")
+    if not sep or not name.endswith(".pyc"):
+        return rel
+    return head + name.split(".", 1)[0] + ".py"
+
+
 def note_load(rel: str, code_files: set[str]) -> None:
     """Loading a file as code. `gdmutant/` source and a test module loading itself need no
     record; any other load outside a module's collection is global, because the next importer
     gets the module from `sys.modules` and reads nothing."""
+    rel = source_of(rel)
     if rel.startswith(SOURCE_DIR) and rel.endswith(".py"):
         return
     if _STATE.module is None or _STATE.global_depth:

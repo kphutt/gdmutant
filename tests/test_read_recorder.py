@@ -269,3 +269,12 @@ def test_the_suite_under_pytest_records_the_read_the_cache_trusts(tmp_path: Path
     assert "scripts/check_backlog.py" in backlog["closure"]  # found through its globals
     # pytest's own scan of tests/ is not a read by any test.
     assert "tests/" not in got["global"] and "" not in got["global"]
+
+
+def test_a_load_from_cached_bytecode_counts_as_a_load_of_its_source() -> None:
+    # A second load of a module reads its .pyc and only stats the .py (seen on Linux CI).
+    assert read_recorder.source_of("scripts/__pycache__/helper.cpython-312.pyc") == (
+        "scripts/helper.py"
+    )
+    assert read_recorder.source_of("__pycache__/top.cpython-312.opt-1.pyc") == "top.py"
+    assert read_recorder.source_of("docs/guide.md") == "docs/guide.md"
