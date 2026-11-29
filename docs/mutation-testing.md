@@ -65,14 +65,18 @@ A full mutmut sweep from a clean checkout takes over 90 minutes. mutmut (3.8.1, 
 keeps a hash of each function's source in `mutants/` and re-tests only the functions that changed, but a CI run starts
 without that folder. So CI keeps mutmut's results between sweeps with actions/cache, and
 `scripts/mutmut_cache.py` decides which of them a new sweep may reuse. mutmut's function hash alone
-is not enough for that: it does not notice an edited test, a changed file a test reads, or a
-changed module-level constant, and it keeps its map of which tests reach which function from the
-last full run. The script re-tests every mutant a changed test or a changed data file can reach
-(`tests/read_recorder.py` records which files each test module really reads), every mutant in a
-file whose module-level code changed, and every mutant whose set of reaching tests moved. A change
-to Python, mutmut, the lockfile, `pyproject.toml` or a test helper starts from nothing. The job
-summary says how many mutants each sweep re-tested. A daily scheduled sweep runs with no cache
-and fails if any verdict a cached sweep would have reused disagrees with its own.
+is not enough for that: it does not notice an edited test, a changed file a test reads, a changed
+callee or a changed module-level constant, and it keeps its map of which tests reach which function
+from the last full run. So the rules are deliberately coarse. Any change to a `gdmutant/` file
+re-tests every mutant in that file and in every file that imports it. Any test touched by a change
+(an edited test, a test that reads a changed file, or a test that reaches a changed file) re-tests
+every mutant it reaches, and a short second pass re-tests whatever a touched test started or stopped
+reaching. `tests/read_recorder.py` records which files each test module really reads. A change to
+Python, mutmut, the lockfile, `pyproject.toml`, the workflow or a test helper starts from nothing,
+and so does any doubt. The job summary says how many mutants each sweep re-tested, and the run fails
+when that count does not match the plan. A daily scheduled sweep runs with no cache, fails if any
+verdict a cached sweep would have reused still disagrees with its own after one re-test, and replaces
+the cache either way.
 
 A pull request never gets a sweep, even when
 the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying

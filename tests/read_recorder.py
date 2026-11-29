@@ -2,34 +2,37 @@
 
 `.github/workflows/mutation.yml` keeps mutmut's verdicts between runs. A cached verdict may only be
 reused while every test that can reach the mutant is unchanged, and a test is more than its source:
-it also reads docs, the corpus, workflow files and so on. Guessing those reads from a test's source
-text is not good enough (a glob, a helper or a script can read a file the source never names), so
-this module asks the running process instead. An audit hook sees every `open`, `os.listdir` and
-`os.scandir` the suite makes, and every subprocess it starts.
+it also reads docs, the corpus, workflow files and scripts. Guessing those reads from a test's
+source text is not good enough (a glob, a helper or a script can read a file the source never
+names), so this module asks the running process instead. An audit hook sees every `open`,
+`os.listdir` and `os.scandir` the suite makes, and every process it starts.
 
 It is off unless `GDMUTANT_RECORD_READS` names the file to write. `tests/conftest.py` turns it on
 and tells it which test module is running. Like `template_cache.py`, this is not a conftest, so
 mutmut's several pytest sessions in one process all share one copy of the state below.
 
-What gets recorded, per test module (`tests/test_x.py`):
+What gets recorded:
 
-- files it opened and directories it listed, as paths relative to the repository root (the
-  `mutants/` copy, under mutmut). A listed directory ends in `/` and stands for everything under it.
-- `wildcard`, when it started a subprocess that could read the repository: one whose arguments or
-  working directory point inside it. What that process reads cannot be seen from here, so a
-  wildcard module counts as reading every file.
+- per test module (`tests/test_x.py`): the files it opened and the directories it listed, as paths
+  relative to the repository root (the `mutants/` copy, under mutmut; a listed directory ends in
+  `/` and stands for everything under it); `wildcard`, when it started a process that is not
+  provably confined outside the tree, whose reads cannot be seen from here; and `closure`, the code
+  files outside `gdmutant/` it holds a reference to once collected, found by walking its globals.
+- per code file (`files`): every read made while that file had a frame on the stack. A cache inside
+  an imported helper is filled by its first caller only, so the second caller never shows up as
+  reading anything; through `closure`, every module that imports the helper inherits its reads.
+- `global`: reads that cannot be pinned to one module: anything outside a test or a module's
+  collection, inside a session- or package-scoped fixture, inside a helper under `tests/` that is
+  not a test module, or a code load of a file outside `gdmutant/` and `tests/` while a test runs
+  (a later importer would get it from `sys.modules` without a read). A change to a global read
+  invalidates the whole cache, and so does a process started outside any module, or any error
+  inside this hook (`global_wildcard`): a recorder that fails must not fail open.
 
-Reads that cannot be pinned to one module go to `global`: anything outside a test or a module's
-collection, inside a session- or package-scoped fixture, or inside `template_cache.py` (its
-templates are shared across modules). A change to a global read invalidates the whole cache.
-
-Loading code is recorded like reading data (a test that imports `scripts/x.py` depends on it), with
-two exceptions whose changes are tracked another way: `gdmutant/` source, which mutmut hashes
-function by function, and a test module loading itself. `tests/conftest.py` and the helpers it
-imports load before recording starts, so `scripts/mutmut_cache.py` treats a change to any `.py`
-under `tests/` that is not a test module as a change to everything. Not recorded at all: calls
+Not recorded: loading `gdmutant/` source as code (any change to a source file resets it and its
+importers anyway, and reading it as text still is recorded), a test module loading itself, calls
 made only by installed packages (pytest scanning `tests/` to collect it is not a test reading
-data), and mutmut's own bookkeeping files.
+data), and mutmut's own bookkeeping files. `tests/conftest.py` and the helpers it imports load
+before recording starts, so `scripts/mutmut_cache.py` starts cold when any of them changes.
 
 Recording only happens in the phases where mutmut runs the unmutated suite: collecting stats,
 listing tests, and the clean run. Each mutant runs in a forked worker that inherits the hook, and
@@ -41,6 +44,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import types
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -62,11 +66,8 @@ _CODE_LOADERS = (
     "_pytest\\assertion\\rewrite.py",
 )
 
-#: Helpers whose work is shared across test modules, so a read inside them is global.
-_SHARED_HELPERS = ("template_cache.py",)
-
-#: This module's own frames are on the stack of every call it sees, so they never count as the tree.
-_SELF = ("read_recorder.py",)
+#: This module's own frames are on the stack of every call it sees, so they never count.
+_SELF = "read_recorder.py"
 
 #: Installed packages (pytest, mutmut, ...) are not the tree even when the virtualenv sits inside
 #: it, as `.venv/` does in a local checkout.
@@ -80,7 +81,11 @@ _BOOKKEEPING_SUFFIXES = (".meta", ".pyc")
 #: The package mutmut mutates (`[tool.mutmut] source_paths`).
 SOURCE_DIR = "gdmutant/"
 
-FORMAT_VERSION = 1
+#: Process-starting audit events that carry no working directory: always a wildcard.
+_SPAWN_EVENTS = frozenset({"os.system", "os.posix_spawn", "os.exec", "os.spawn", "os.startfile"})
+_EVENTS = frozenset({"open", "os.listdir", "os.scandir", "subprocess.Popen"}) | _SPAWN_EVENTS
+
+FORMAT_VERSION = 2
 
 
 class _State:
@@ -90,8 +95,10 @@ class _State:
         self.out: Path | None = None
         self.installed = False
         self.module: str | None = None  # the test module now running or being collected
+        self.collecting = False  # whether that module is being collected (vs. running a test)
         self.global_depth = 0  # >0 inside a session- or package-scoped fixture
         self.modules: dict[str, dict[str, Any]] = {}
+        self.files: dict[str, set[str]] = {}
         self.global_reads: set[str] = set()
         self.global_wildcard = False
 
@@ -107,8 +114,9 @@ def recording() -> bool:
     return _STATE.installed and _phase() in RECORDING_PHASES
 
 
-def relative(path: object, root: Path) -> str | None:
-    """`path` relative to `root` in posix form, or None when it is not a path inside `root`."""
+def relative(path: object, root: Path, base: Path | None = None) -> str | None:
+    """`path` (resolved against `base`, default the working directory) relative to `root` in posix
+    form, or None when it is not a path inside `root`."""
     if isinstance(path, int):
         return None  # an already-open file descriptor
     try:
@@ -118,7 +126,9 @@ def relative(path: object, root: Path) -> str | None:
     if not raw:
         return None
     try:
-        resolved = (Path.cwd() / raw).resolve()
+        resolved = ((base or Path.cwd()) / raw).resolve()
+        if os.path.normcase(str(resolved)).startswith(_LIBRARY_PREFIXES):
+            return None  # an installed package, even inside a local checkout's .venv/
         rel = resolved.relative_to(root)
     except (OSError, ValueError, RuntimeError):
         return None
@@ -133,121 +143,163 @@ def is_recorded_path(rel: str) -> bool:
     return not rel.endswith(_BOOKKEEPING_SUFFIXES)
 
 
-def _stack_files() -> Iterator[str]:
+def is_test_module(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1]
+    return rel.startswith("tests/") and name.startswith("test_") and name.endswith(".py")
+
+
+def is_shared_helper(rel: str) -> bool:
+    """Code under `tests/` that is not a test module (conftest, template_cache, ...): its state is
+    shared by every module, so what it reads is global. Derived from the path, not a list."""
+    return rel.startswith("tests/") and rel.endswith(".py") and not is_test_module(rel)
+
+
+def _tree_rel(filename: str) -> str | None:
+    """A code file's path relative to the root when it is part of the tree (not a library, not
+    this module), else None."""
+    name = os.path.normcase(filename)
+    if not name.startswith(_STATE.root_prefix) or name.startswith(_LIBRARY_PREFIXES):
+        return None
+    if filename.endswith(_SELF):
+        return None
+    # normcase changes only case and separators, so the lengths match; keep the real spelling.
+    return filename[len(_STATE.root_prefix) :].replace(os.sep, "/")
+
+
+def _stack() -> tuple[bool, set[str]]:
+    """(the call is a code load, the tree code files with a frame on the stack)."""
+    loading = False
+    files: set[str] = set()
     frame = sys._getframe(2)
     while frame is not None:
-        yield frame.f_code.co_filename
-        frame = frame.f_back  # type: ignore[assignment]
-
-
-def _classify_stack(root_prefix: str) -> tuple[bool, bool, bool]:
-    """(the call is a code load, it is inside a shared helper, it comes from code in the tree).
-
-    The last one keeps pytest's and mutmut's own work out: pytest scanning `tests/` to collect it,
-    or reading its configuration, is not a test reading data. Only a call with a frame from a file
-    inside the tree (a test, a helper, `gdmutant/` itself) is one the suite made.
-    """
-    loading = shared = from_tree = False
-    for filename in _stack_files():
+        filename = frame.f_code.co_filename
         if filename.startswith(_CODE_LOADERS[0]) or filename.endswith(_CODE_LOADERS[1:]):
             loading = True
-        if filename.endswith(_SHARED_HELPERS):
-            shared = True
-        name = os.path.normcase(filename)
-        if (
-            name.startswith(root_prefix)
-            and not name.startswith(_LIBRARY_PREFIXES)
-            and not filename.endswith(_SELF)
-        ):
-            from_tree = True
-    return loading, shared, from_tree
-
-
-def _is_code_tracked_elsewhere(rel: str) -> bool:
-    """Loading this file as code needs no record: something else already tracks its changes.
-
-    `gdmutant/` source is tracked function by function by mutmut. A test module loading itself is
-    covered by its own change, and the load of one outside any module (conftest's report header
-    imports two) is not a test depending on it.
-    """
-    if rel.startswith(SOURCE_DIR) and rel.endswith(".py"):
-        return True
-    name = rel.rsplit("/", 1)[-1]
-    if rel.startswith("tests/") and name.startswith("test_") and name.endswith(".py"):
-        return _STATE.module in (None, rel) or bool(_STATE.global_depth)
-    return False
+        rel = _tree_rel(filename)
+        if rel is not None:
+            files.add(rel)
+        frame = frame.f_back  # type: ignore[assignment]
+    return loading, files
 
 
 def _entry(module: str) -> dict[str, Any]:
-    return _STATE.modules.setdefault(module, {"reads": set(), "wildcard": False})
+    return _STATE.modules.setdefault(module, {"reads": set(), "wildcard": False, "closure": set()})
 
 
-def note(rel: str, *, directory: bool = False, shared: bool = False) -> None:
-    """Record one read of `rel` against the current module, or globally."""
+def _is_global(code_files: set[str]) -> bool:
+    return (
+        _STATE.module is None
+        or bool(_STATE.global_depth)
+        or any(is_shared_helper(f) for f in code_files)
+    )
+
+
+def note(rel: str, code_files: set[str], *, directory: bool = False) -> None:
+    """Record one read of `rel` against the current module and every code file on the stack, or
+    globally when it cannot be pinned to one module."""
     if not is_recorded_path(rel):
         return
     key = (rel.rstrip("/") + "/") if directory else rel
     if key == "/":
         key = ""  # the root itself: a listing of the whole tree
-    if shared or _STATE.module is None or _STATE.global_depth:
+    if _is_global(code_files):
         _STATE.global_reads.add(key)
-    else:
-        _entry(_STATE.module)["reads"].add(key)
+        return
+    assert _STATE.module is not None
+    _entry(_STATE.module)["reads"].add(key)
+    for code in code_files:
+        if not code.startswith(SOURCE_DIR):
+            _STATE.files.setdefault(code, set()).add(key)
 
 
-def note_subprocess(args: object, cwd: object) -> None:
-    """A subprocess whose arguments or working directory point inside the root reads unknowably."""
-    root = _STATE.root
-    assert root is not None
-    candidates: list[object] = []
-    if isinstance(args, (str, bytes, os.PathLike)):
-        candidates.append(args)
-    elif isinstance(args, (list, tuple)):
-        candidates.extend(args)
-    # The child starts in `cwd`, or in ours when none is given, and can read relative paths there.
-    inside = relative(Path.cwd() if cwd is None else cwd, root) is not None
-    for item in candidates:
-        rel = relative(item, root)
-        # A bare word like "git" or "-c" resolves under the working directory too, so an argument
-        # only counts as a path into the tree when something is really there.
-        if rel and (root / rel).exists():
-            inside = True
-    if not inside:
+def note_load(rel: str, code_files: set[str]) -> None:
+    """Loading a file as code. `gdmutant/` source and a test module loading itself need no
+    record; any other load outside a module's collection is global, because the next importer
+    gets the module from `sys.modules` and reads nothing."""
+    if rel.startswith(SOURCE_DIR) and rel.endswith(".py"):
         return
     if _STATE.module is None or _STATE.global_depth:
+        if is_test_module(rel):
+            return  # conftest's report header imports two test modules; no test depends on that
+        _STATE.global_reads.add(rel)
+        return
+    if rel == _STATE.module:
+        return
+    if not _STATE.collecting and not is_test_module(rel):
+        _STATE.global_reads.add(rel)
+        return
+    note(rel, code_files)
+
+
+def _confined_outside(args: object, cwd: object) -> bool:
+    """Whether a child process provably starts outside the tree and names nothing inside it."""
+    root = _STATE.root
+    assert root is not None
+    if cwd is None:
+        return False  # it inherits our working directory, the tree
+    if relative(cwd, root) is not None:
+        return False
+    base = Path(os.fsdecode(cwd))  # type: ignore[arg-type]
+    items: list[object] = []
+    if isinstance(args, (str, bytes, os.PathLike)):
+        items.append(args)
+    elif isinstance(args, (list, tuple)):
+        items.extend(args)
+    else:
+        return False
+    root_text = str(root)
+    for item in items:
+        try:
+            text = os.fsdecode(item)  # type: ignore[arg-type]
+        except TypeError:
+            return False
+        if root_text in text or relative(text, root, base) is not None:
+            return False
+    return True
+
+
+def note_process(code_files: set[str], args: object = None, cwd: object = None) -> None:
+    """A started process reads what it likes, unless it is provably confined outside the tree."""
+    if args is not None and _confined_outside(args, cwd):
+        return
+    if _is_global(code_files):
         _STATE.global_wildcard = True
     else:
+        assert _STATE.module is not None
         _entry(_STATE.module)["wildcard"] = True
 
 
 def _hook(event: str, args: tuple[Any, ...]) -> None:
-    # An exception raised here would break the operation being audited, so nothing may escape.
+    # An exception raised here would break the operation being audited, so nothing may escape; but
+    # a recorder that silently missed something would let the cache reuse a stale verdict, so any
+    # error marks the whole record as reading everything.
     try:
         if event not in _EVENTS or not recording():
             return
         root = _STATE.root
         assert root is not None
-        loading, shared, from_tree = _classify_stack(_STATE.root_prefix)
-        if not from_tree:
-            return
+        loading, code_files = _stack()
+        if not code_files:
+            return  # only installed packages are on the stack: pytest's or mutmut's own work
         if event == "open":
             rel = relative(args[0], root)
-            if rel is None or (loading and _is_code_tracked_elsewhere(rel)):
+            if rel is None:
                 return
-            note(rel, shared=shared)
+            if loading:
+                note_load(rel, code_files)
+            else:
+                note(rel, code_files)
         elif event == "subprocess.Popen":
-            # (executable, args, cwd, env)
-            note_subprocess(args[1], args[2])
+            note_process(code_files, args[1], args[2])  # (executable, args, cwd, env)
+        elif event in _SPAWN_EVENTS:
+            note_process(code_files)
         else:  # os.listdir / os.scandir
             target = args[0] if args and args[0] is not None else "."
             rel = relative(target, root)
             if rel is not None:
-                note(rel, directory=True, shared=shared)
+                note(rel, code_files, directory=True)
     except Exception:  # noqa: BLE001 - see above
-        pass
-
-
-_EVENTS = frozenset({"open", "os.listdir", "os.scandir", "subprocess.Popen"})
+        _STATE.global_wildcard = True
 
 
 def install(root: Path, out: Path) -> None:
@@ -261,16 +313,16 @@ def install(root: Path, out: Path) -> None:
 
 
 @contextmanager
-def in_module(module: str | None) -> Iterator[None]:
+def in_module(module: str | None, *, collecting: bool = False) -> Iterator[None]:
     """Attribute reads inside the block to test module `module` (a path like `tests/test_x.py`)."""
-    previous = _STATE.module
-    _STATE.module = module
+    previous = (_STATE.module, _STATE.collecting)
+    _STATE.module, _STATE.collecting = module, collecting
     if module is not None and recording():
         _entry(module)  # a module that reads nothing is still recorded as present
     try:
         yield
     finally:
-        _STATE.module = previous
+        _STATE.module, _STATE.collecting = previous
 
 
 @contextmanager
@@ -283,15 +335,56 @@ def global_scope() -> Iterator[None]:
         _STATE.global_depth -= 1
 
 
+def code_closure(start: types.ModuleType) -> set[str]:
+    """Tree code files outside `gdmutant/` that `start` reaches through its globals, transitively:
+    modules it imported, and the modules of the classes and functions it took from them."""
+    seen: set[str] = set()
+    todo = [start]
+    visited: set[int] = set()
+    while todo:
+        module = todo.pop()
+        if id(module) in visited:
+            continue
+        visited.add(id(module))
+        for value in list(vars(module).values()):
+            target = value if isinstance(value, types.ModuleType) else None
+            if target is None:
+                name = getattr(value, "__module__", None)
+                target = sys.modules.get(name) if isinstance(name, str) else None
+            filename = getattr(target, "__file__", None)
+            if target is None or not isinstance(filename, str):
+                continue
+            rel = _tree_rel(filename)
+            if rel is None or rel.startswith(SOURCE_DIR):
+                continue
+            seen.add(rel)
+            todo.append(target)
+    return seen
+
+
+def note_closure(module: str, obj: types.ModuleType) -> None:
+    """After collecting `module`, record the code it depends on."""
+    try:
+        if recording():
+            _entry(module)["closure"] |= code_closure(obj) - {module}
+    except Exception:  # noqa: BLE001 - see _hook
+        _STATE.global_wildcard = True
+
+
 def snapshot() -> dict[str, Any]:
     return {
         "version": FORMAT_VERSION,
         "global": sorted(_STATE.global_reads),
         "global_wildcard": _STATE.global_wildcard,
         "modules": {
-            name: {"reads": sorted(entry["reads"]), "wildcard": entry["wildcard"]}
+            name: {
+                "reads": sorted(entry["reads"]),
+                "wildcard": entry["wildcard"],
+                "closure": sorted(entry["closure"]),
+            }
             for name, entry in sorted(_STATE.modules.items())
         },
+        "files": {name: sorted(reads) for name, reads in sorted(_STATE.files.items())},
     }
 
 
@@ -301,12 +394,3 @@ def write() -> None:
         return
     _STATE.out.parent.mkdir(parents=True, exist_ok=True)
     _STATE.out.write_text(json.dumps(snapshot(), indent=1), encoding="utf-8")
-
-
-def reset() -> None:
-    """Forget everything (for tests of this module)."""
-    _STATE.module = None
-    _STATE.global_depth = 0
-    _STATE.modules.clear()
-    _STATE.global_reads.clear()
-    _STATE.global_wildcard = False

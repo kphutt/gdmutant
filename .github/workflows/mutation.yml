@@ -142,27 +142,50 @@ jobs:
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
       - name: Install deps (frozen lockfile)
+        id: deps
         run: uv sync --frozen
+
+      - name: Compute the results cache key
+        id: cachekey
+        if: github.event_name != 'pull_request'
+        run: uv run python scripts/mutmut_cache.py key
+
+      # Restores the newest saved results from this environment. On a branch, GitHub also offers the
+      # default branch's caches, so a dispatched run on a branch starts from main's results. A run
+      # can only ever save into its own branch's scope, so nothing on a branch can reach main's.
+      - name: Restore the results cache
+        id: restore
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-cache
+          key: mutmut-results-v2-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}
+          restore-keys: |
+            mutmut-results-v2-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-
+
+      - name: Find the commit the restored results were built at
+        id: cachecommit
+        if: github.event_name != 'pull_request'
+        run: uv run python scripts/mutmut_cache.py cache-commit
 
       - name: Determine whether the mutation score can have moved
         id: scope
-        # A pull_request never earns the full sweep (see the top-of-file comment): re-mutating the
-        # whole package on every review push costs about 65 minutes per push for a number that mostly
-        # doesn't move. Only a push to `main` — a change that already landed — can. When it can,
-        # this still checks the actual diff against the narrower score-relevant list (not the
-        # trigger's broad `paths:`), so a docs-only PR landing on main doesn't pay for a sweep
-        # either. If the base commit is missing or unreachable (a force-push, a shallow history
-        # gap, the branch's very first commit) this defaults to the full run — an unknown diff is
-        # treated as "could have changed," never as "skip it," so a gap here fails loud (a slow run)
-        # rather than silently (a score that never gets checked). GH_EVENT_NAME/GH_EVENT_BEFORE
-        # come in via `env:` rather than `${{ }}` interpolated straight into the script, so the
-        # values pass through the shell as plain data instead of expanded template text (zizmor's
-        # template-injection check) — no such payload could actually be attacker-controlled here,
-        # but the safe pattern costs nothing to use anyway.
+        # A pull_request never earns the full sweep (see the top-of-file comment): it would re-test
+        # mutants on every review push for a number that mostly doesn't move. Only a push to `main`
+        # (a change that already landed) can. When it can, this checks the actual diff against the
+        # narrower score-relevant list, not the trigger's broad `paths:`. The diff runs from the
+        # commit the restored results were built at, not from the previous push: a push that skipped
+        # its sweep left those results behind, and its changes still have to be judged. With no
+        # cache, it diffs from the previous push. If that base is missing or unreachable (a
+        # force-push, the branch's very first commit) this defaults to the full run: an unknown diff
+        # is treated as "could have changed," never as "skip it." The event values come in via
+        # `env:` rather than `${{ }}` in the script, so they pass through the shell as plain data
+        # (zizmor's template-injection check).
         env:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_EVENT_BEFORE: ${{ github.event.before }}
           GH_INPUT_CACHE: ${{ inputs.cache }}
+          CACHE_COMMIT: ${{ steps.cachecommit.outputs.commit }}
         run: |
           if [ "$GH_EVENT_NAME" = "pull_request" ]; then
             echo "Pull request — the full sweep only runs once a change lands on main."
@@ -181,42 +204,27 @@ jobs:
             echo "run_full=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          BASE="$GH_EVENT_BEFORE"
+          BASE="${CACHE_COMMIT:-$GH_EVENT_BEFORE}"
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE" 2>/dev/null; then
-            echo "No usable previous commit to diff against — running the full mutation sweep to be safe."
+            echo "No usable base commit to diff against — running the full mutation sweep to be safe."
             echo "run_full=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if git diff --name-only "$BASE" HEAD -- gdmutant tests corpus pyproject.toml uv.lock | grep -q .; then
-            echo "A score-relevant path changed — running the full mutation sweep."
+            echo "A score-relevant path changed since $BASE — running the mutation sweep."
             echo "run_full=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Nothing under gdmutant/, tests/, corpus/, pyproject.toml, or uv.lock changed — the score can't have moved."
+            echo "Nothing under gdmutant/, tests/, corpus/, pyproject.toml, or uv.lock changed since $BASE — the score can't have moved."
             echo "run_full=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run tests only (full mutation sweep skipped)
+        id: pytest_only
         if: steps.scope.outputs.run_full == 'false'
         run: uv run pytest
 
-      - name: Compute the results cache key
-        id: cachekey
-        if: steps.scope.outputs.run_full == 'true'
-        run: uv run python scripts/mutmut_cache.py key
-
-      # Restores the newest saved results from this environment. On a branch, GitHub also offers the
-      # default branch's caches, so a dispatched run on a branch starts from main's results. A run
-      # can only ever save into its own branch's scope, so nothing on a branch can reach main's.
-      - name: Restore the results cache
-        if: steps.scope.outputs.run_full == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .mutmut-cache
-          key: mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}
-          restore-keys: |
-            mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-
-
       - name: Decide which cached verdicts this run may reuse
+        id: prepare
         if: steps.scope.outputs.run_full == 'true'
         env:
           MODE: ${{ steps.scope.outputs.mode }}
@@ -229,7 +237,8 @@ jobs:
           fi
 
       - name: Run mutmut (report mode)
-        if: steps.scope.outputs.run_full == 'true'
+        id: mutmut
+        if: steps.scope.outputs.run_full == 'true' && steps.prepare.outputs.nothing != 'true'
         # Surviving mutants make `mutmut run` exit non-zero — expected here (documented equivalents),
         # so that alone must not fail the step. But a *baseline* failure (the suite doesn't run
         # cleanly unmutated) ALSO aborts mutmut with a non-zero exit, and a bare `|| true` would mask
@@ -250,29 +259,28 @@ jobs:
           # "failed to collect stats. runner returned ..." and "failed to collect stats, no active
           # tests found" match the first pattern below, and "Failed to run clean test" matches the
           # second. "Stopping early, because we could not find any test case..." matches neither.
-          # This grep is a cheap, best-effort catch for those three and is NOT a complete signal by
-          # itself — the "Summarize" step below is the authoritative, universal check
-          # (scripts/check_mutmut_stats.py counts the mutants that got an outcome, which is zero for
-          # every baseline-failure variant, regardless of message wording) and is what actually
-          # re-raises here for real.
+          # This grep is a cheap, best-effort catch; the "check-run" step below is the complete one.
           if grep -qiE "failed to collect stats|failed to run clean test" mutmut-run.log; then
             echo "::error::mutmut baseline failed — could not collect stats or run the clean test (the suite does not run cleanly unmutated); any advisory score would be meaningless."
             exit 1
           fi
 
       - name: Check the survivor count kept moving
-        if: steps.scope.outputs.run_full == 'true'
+        id: progress
+        if: steps.scope.outputs.run_full == 'true' && steps.prepare.outputs.nothing != 'true'
         # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
         # green. A flat stretch of 640 or more mutants (twice the clean run's longest, 320) fails
-        # here. The limit and its measurements are in scripts/check_mutmut_progress.py.
+        # here. The limit and its measurements are in scripts/check_mutmut_progress.py. A cached run
+        # that re-tests fewer than 640 mutants cannot trip it; check-run below says so in the log.
         run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
       - name: Re-test the mutants whose tests changed
+        id: reconcile
         # The first pass collected fresh stats for every test a change touched, so mutmut now knows
-        # which functions those tests reach. A cached verdict for a function they started or stopped
+        # which functions those tests reach. A reused verdict for a function they started or stopped
         # reaching was judged by a different set of tests; reconcile resets those, and this second,
         # short pass tests them. It does nothing when there are none (always, on an uncached run).
-        if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'cached'
+        if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'cached' && steps.prepare.outputs.nothing != 'true'
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -288,17 +296,21 @@ jobs:
           fi
           uv run python scripts/check_mutmut_progress.py mutmut-rerun.log
 
-      - name: Check that every mutmut pass got through its baseline and finished
+      - name: Check that every mutmut pass finished and tested what it had to
+        id: checkrun
         # A cached run starts with thousands of verdicts in place, so a run whose baseline failed
         # still exports a full set of outcomes and check_mutmut_stats.py below would count them.
-        # The logs are the only place that says whether this run itself tested anything.
-        if: steps.scope.outputs.run_full == 'true'
+        # This fails unless each pass got through its baseline and finished, every mutant has a
+        # verdict, and the first pass tested what the plan left it: no fewer (it skipped work) and
+        # no more (mutmut threw away verdicts the plan kept, so the cache silently missed).
+        if: steps.scope.outputs.run_full == 'true' && steps.prepare.outputs.nothing != 'true'
         run: |
           logs=(mutmut-run.log)
           if [ -f mutmut-rerun.log ]; then logs+=(mutmut-rerun.log); fi
           uv run python scripts/mutmut_cache.py check-run "${logs[@]}"
 
       - name: Summarize — full mutation sweep skipped
+        id: summary_skipped
         if: always() && steps.scope.outputs.run_full == 'false'
         run: |
           {
@@ -316,6 +328,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Summarize the mutation score
+        id: summary
         if: always() && steps.scope.outputs.run_full == 'true'
         run: |
           uv run mutmut export-cicd-stats || true
@@ -331,26 +344,57 @@ jobs:
           done
           uv run python scripts/mutmut_cache.py summary "${logs[@]}" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check the cached verdicts against this uncached sweep
+      # The reference check never fails these steps itself: the sweep's fresh results are saved
+      # first, whatever it finds, so a bad cache is replaced; the last step then fails the job.
+      - name: Compare the cached verdicts with this uncached sweep
+        id: compare_first
         if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'reference'
-        run: uv run python scripts/mutmut_cache.py compare >> "$GITHUB_STEP_SUMMARY"
+        run: uv run python scripts/mutmut_cache.py compare --first
+
+      - name: Re-test the disagreeing mutants once, to rule out flakes
+        id: recheck
+        if: steps.scope.outputs.mode == 'reference' && steps.compare_first.outputs.disagree != '0'
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mapfile -t names < .mutmut-work/rerun.txt
+          uv run mutmut run "${names[@]}" 2>&1 | tee mutmut-recheck.log || true
+          uv run python scripts/mutmut_cache.py check-run mutmut-run.log mutmut-recheck.log
+
+      - name: Report the reference check
+        id: compare
+        if: steps.scope.outputs.run_full == 'true' && steps.scope.outputs.mode == 'reference'
+        run: uv run python scripts/mutmut_cache.py compare --final >> "$GITHUB_STEP_SUMMARY"
 
       # Saved only when every check above passed: a run that miscounted would otherwise hand its
       # wrong verdicts to every later run. Each save gets its own key (a key can be written once).
+      # Not when there was nothing to test: the restored results are still the newest.
       - name: Stage the results for the cache
-        if: success() && steps.scope.outputs.run_full == 'true'
+        id: stage
+        if: success() && steps.scope.outputs.run_full == 'true' && steps.prepare.outputs.nothing != 'true'
         run: uv run python scripts/mutmut_cache.py stage
 
       - name: Save the results cache
-        if: success() && steps.scope.outputs.run_full == 'true'
+        id: save
+        if: success() && steps.scope.outputs.run_full == 'true' && steps.prepare.outputs.nothing != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-cache
-          key: mutmut-results-v1-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: mutmut-results-v2-${{ runner.os }}-${{ steps.cachekey.outputs.key }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Fail on a confirmed reference disagreement
+        id: reference_verdict
+        if: steps.compare.outputs.failed != ''
+        env:
+          FAILURE: ${{ steps.compare.outputs.failed }}
+        run: |
+          echo "::error::$FAILURE"
+          exit 1
 
       # Kept even when the run failed, timed out or was cancelled, so a sweep that never finished
       # still leaves its verdicts, timeouts and per-mutant durations for GM-51.
       - name: Upload the sweep's results
+        id: upload
         if: always() && steps.scope.outputs.run_full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -361,6 +405,8 @@ jobs:
             mutants/mutmut-cicd-stats.json
             mutmut-run.log
             mutmut-rerun.log
+            mutmut-recheck.log
             .mutmut-work/
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

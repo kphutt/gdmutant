@@ -34,8 +34,12 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_make_collect_report(collector: pytest.Collector) -> Any:
     """Reads made while a test module is collected (its import, its parametrize lists) are its."""
     if isinstance(collector, pytest.Module):
-        with read_recorder.in_module(collector.nodeid):
-            return (yield)
+        with read_recorder.in_module(collector.nodeid, collecting=True):
+            report = yield
+        module = getattr(collector, "_obj", None)  # set once pytest imported it without an error
+        if module is not None:
+            read_recorder.note_closure(collector.nodeid, module)
+        return report
     return (yield)
 
 
