@@ -185,8 +185,8 @@ select = ["E", "F", "I", "B", "C4", "UP", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 # scripts/check_backlog.py is copied byte for byte from the backlog kit and never edited here, so
 # a style finding in it is fixed upstream and copied in, not patched in this copy. The kit's copy
-# nests two ifs that ruff's simplify rules would merge, so those rules are off for this file only.
-"scripts/check_backlog.py" = ["SIM"]
+# nests two ifs that rule SIM102 would merge, so that one rule is off for this file only.
+"scripts/check_backlog.py" = ["SIM102"]
 
 [tool.mypy]
 python_version = "3.12"
