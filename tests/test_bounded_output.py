@@ -33,8 +33,10 @@ def _runs(script: str) -> list[str]:
 
 
 #: The most traced memory a flood test lets a run reach. Holding a bounded tail peaks far below it
-#: (about 0.6 MiB), however big the flood.
-_PEAK_BOUND = 4 * 1024 * 1024
+#: (about 0.6 MiB, and under 1 MiB under coverage), however big the flood. It is no bigger than
+#: that needs, because the short-line flood below prints the bound on each stream, and under
+#: coverage each MiB of short lines costs about a second in CI.
+_PEAK_BOUND = 2 * 1024 * 1024
 
 #: How much the two script-error flood tests print. They stay fast at this size: one has 1 MiB
 #: lines, and the other's lines are not split once its excerpt is complete.
@@ -479,7 +481,7 @@ def test_on_windows_a_child_left_behind_by_a_finished_command_is_stopped(tmp_pat
         assert runner_mod.run_bounded(_runs(script), str(tmp_path), 30.0).returncode == 0
         time.sleep(0.5)
         before = beats.stat().st_size
-        time.sleep(1.0)
+        time.sleep(0.5)  # ten beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)
@@ -506,11 +508,11 @@ def test_a_timed_out_commands_children_are_stopped_too(tmp_path: Path, parent: s
     ) + ("time.sleep(60)\n" if parent == "waits" else "")
     try:
         with pytest.raises(SuiteTimeout):
-            CommandRunner(_runs(script), timeout=5).run(str(tmp_path))
+            CommandRunner(_runs(script), timeout=2).run(str(tmp_path))
         assert beats.exists(), "the command's child never started"
         time.sleep(0.5)
         before = beats.stat().st_size
-        time.sleep(1.0)
+        time.sleep(0.5)  # ten beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)
