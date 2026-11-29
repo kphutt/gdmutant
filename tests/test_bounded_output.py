@@ -9,20 +9,18 @@ import subprocess
 import sys
 import threading
 import time
-import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from conftest import bounded_output
+from conftest import bounded_output, peak_traced_bytes
 
 import gdmutant.engine.runner as runner_mod
 from gdmutant.engine import process_tree
 from gdmutant.engine.runner import (
     CommandRunner,
-    SuiteResult,
     SuiteTimeout,
     script_error_excerpt,
 )
@@ -43,17 +41,6 @@ _PEAK_BOUND = 2 * 1024 * 1024
 _FLOOD_MB = 64
 
 
-def _peak_traced_bytes(run: Callable[[], SuiteResult]) -> tuple[SuiteResult, int]:
-    # tracemalloc sees every Python allocation, the reader threads' included, which is where
-    # holding the whole output would show up.
-    tracemalloc.start()
-    try:
-        result = run()
-        return result, tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-
-
 def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path) -> None:
     # A flooded output costs a fixed amount of memory, and the verdict and the end of the output
     # survive. Each stream prints the whole bound in short lines, so a run that held all of it
@@ -68,7 +55,7 @@ def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path)
         "sys.exit(1)\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (1, 0)
     assert result.detail.endswith("stderr flood line\nthe real reason")
     assert len(result.detail) == 2000
@@ -89,7 +76,7 @@ def test_command_runner_still_finds_a_script_error_after_a_flood(tmp_path: Path)
         "print('three')\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (0, 1)
     assert (
         result.runtime_error
@@ -111,7 +98,7 @@ def test_command_runner_keeps_the_first_script_error_through_a_runaway_error_loo
         "sys.stdout.buffer.write(b'the end')\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (0, 1)
     assert result.runtime_error == "SCRIPT ERROR: first\n   at: a.gd:1\none\ntwo"
     assert result.detail.endswith("SCRIPT ERROR: again\nthe end")

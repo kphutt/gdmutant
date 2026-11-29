@@ -3,11 +3,11 @@
 Each test stands a Python script in for Godot: it floods its output and writes the report."""
 
 import sys
-import tracemalloc
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import peak_traced_bytes
 
 import gdmutant.adapters.gdscript.runner as runner_mod
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
@@ -59,14 +59,6 @@ def _stand_in(monkeypatch: pytest.MonkeyPatch, runner: Any, script: str) -> None
     monkeypatch.setattr(runner, "command", lambda *a, **k: [sys.executable, "-c", script])
 
 
-def _peak(run: Any) -> tuple[Any, int]:
-    tracemalloc.start()
-    try:
-        return run(), tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-
-
 _RUNNERS = [
     pytest.param(GdUnit4Runner, runner_mod.DEFAULT_REPORT_PATH, id="gdunit4"),
     pytest.param(GutRunner, runner_mod.DEFAULT_GUT_REPORT_PATH, id="gut"),
@@ -79,7 +71,7 @@ def test_a_flooded_run_costs_a_bounded_amount_of_memory(
 ) -> None:
     runner = make()
     _stand_in(monkeypatch, runner, _script(report))
-    result, peak = _peak(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.tests, result.failures, result.errors) == (2, 0, 0)
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
 
@@ -91,7 +83,7 @@ def test_a_flooded_marker_run_still_finds_its_script_error(
     runner = make()
     error = "SCRIPT ERROR: Invalid call\n   at: res://player.gd:42\n"
     _stand_in(monkeypatch, runner, _script(report, after=error))
-    result, peak = _peak(lambda: runner.run_markers(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run_markers(str(tmp_path)))
     assert result.runtime_error.startswith("SCRIPT ERROR: Invalid call\n   at: res://player.gd:42")
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
 
