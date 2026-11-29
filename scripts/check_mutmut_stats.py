@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Summarize the mutmut sweep for the job summary, and fail when it tested no mutants at all.
+
+mutmut's `total` is every mutant it generated, tested or not. A mutant it never ran has exit code
+`None`, which mutmut files under "not checked" and still adds to `total`. So `total == 0` is
+never true after a sweep that generated mutants, even one whose baseline failed and tested none of
+them. That is how the sweep went green while testing nothing from 2026-11-14 on. The right
+question is how many mutants got an outcome, and the stats file spells those out one bucket at a
+time. "Not checked" is the part of `total` those buckets leave over.
+
+Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
+Prints the Markdown summary, and exits 1 when no mutant has an outcome or there is no stats file.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+#: The buckets in mutmut's stats file that mean "mutmut ran this mutant and recorded an outcome".
+OUTCOME_BUCKETS = (
+    "killed",
+    "survived",
+    "no_tests",
+    "skipped",
+    "suspicious",
+    "timeout",
+    "segfault",
+    "check_was_interrupted_by_user",
+)
+
+DEFAULT_STATS = Path("mutants/mutmut-cicd-stats.json")
+
+
+def summarize(stats: dict[str, int] | None) -> tuple[str, int]:
+    """The summary text and the exit code for one stats file's contents (None: no file)."""
+    stats = stats or {}
+    recorded = sum(stats.get(bucket, 0) for bucket in OUTCOME_BUCKETS)
+    if recorded == 0:
+        generated = stats.get("total", 0)
+        return (
+            "## Mutation testing (mutmut) \N{EM DASH} BASELINE FAILED\n\n"
+            f"mutmut tested **0 mutants** ({generated} generated, none run) \N{EM DASH} the suite "
+            "does not run cleanly unmutated, so no score exists. This job fails for real here, on "
+            "purpose: a baseline failure means the tool produced no signal at all, which is not "
+            "something to average away as an advisory score.\n",
+            1,
+        )
+    killed, survived = stats.get("killed", 0), stats.get("survived", 0)
+    scored = killed + survived
+    score = f"{100 * killed / scored:.1f}%" if scored else "n/a"
+    return (
+        "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
+        f"- **Score:** {score}  ({killed} killed / {scored} killable)\n"
+        f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
+        "`docs/mutation-testing.md`\n",
+        0,
+    )
+
+
+def main(argv: list[str]) -> int:
+    path = Path(argv[0]) if argv else DEFAULT_STATS
+    stats = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    text, code = summarize(stats)
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    sys.stdout.write(text)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

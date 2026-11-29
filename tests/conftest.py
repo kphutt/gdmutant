@@ -1,7 +1,6 @@
 """Shared test fakes + session-wide test isolation."""
 
 import os
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from template_cache import copy_of_template, start_template_session
 
 from gdmutant.engine.runner import (
     CAPTURE_ENCODING,
@@ -19,45 +19,13 @@ from gdmutant.engine.runner import (
     _StreamTail,
 )
 
-_TEMPLATES: dict[str, tuple[Path, Any]] = {}
-
-
-#: Where `copy_of_template` builds its templates: pytest's own temporary directory for this run.
-#: pytest prunes it on a later run, and a killed run's within about 3 days (its lock's timeout).
-_TEMPLATE_ROOT: list[Path] = []
-
-
-def start_template_session(root: Path) -> None:
-    """Build templates under `root` from now on. A second pytest session in one process (mutmut
-    runs several) gets a new directory, so the templates built for the last one are forgotten."""
-    _TEMPLATE_ROOT[:] = [root]
-    _TEMPLATES.clear()
-
 
 @pytest.fixture(scope="session", autouse=True)
 def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
     start_template_session(tmp_path_factory.mktemp("templates"))
 
 
-def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
-    """Fill `dest` with a copy of a directory built once per test run, and return what `build`
-    returned when it built it.
-
-    For fixtures that are slow to build and identical every time, like a git repository with a
-    commit in it: each git launch costs tens of milliseconds on Windows, and a mutation sweep runs
-    the whole suite once per surviving mutant. Every test still gets its own copy, so no test can
-    see another test's changes. Nothing writes to the template after `build` returns.
-
-    `build` gets an empty directory and must not return a path inside it, because the caller only
-    ever sees the copy. Anything that must point between the copied files, like a git remote, has to
-    be relative for the same reason."""
-    if key not in _TEMPLATES:
-        (root,) = _TEMPLATE_ROOT
-        template = Path(tempfile.mkdtemp(dir=root))
-        _TEMPLATES[key] = (template, build(template))
-    template, value = _TEMPLATES[key]
-    shutil.copytree(template, dest, dirs_exist_ok=True)
-    return value
+__all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
 
 
 def pytest_report_header() -> str:

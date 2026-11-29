@@ -183,14 +183,15 @@ jobs:
           # Verified against mutmut 3's own source (mutmut/__main__.py): a baseline that can't be
           # established prints one of several distinct messages depending on *how* it fails —
           # "failed to collect stats. runner returned ..." and "failed to collect stats, no active
-          # tests found" both contain this substring, but "Stopping early, because we could not find
-          # any test case..." and "Failed to run clean test" do not. This grep is a cheap, best-effort
-          # catch for the two common ones and is NOT a complete signal by itself — the "Summarize"
-          # step below is the authoritative, universal check (it looks at whether any mutant was
-          # actually evaluated, which is false for every baseline-failure variant, regardless of
-          # message wording) and is what actually re-raises here for real.
-          if grep -qiF "failed to collect stats" mutmut-run.log; then
-            echo "::error::mutmut baseline failed — could not collect stats (the suite does not run cleanly unmutated); any advisory score would be meaningless."
+          # tests found" match the first pattern below, and "Failed to run clean test" matches the
+          # second. "Stopping early, because we could not find any test case..." matches neither.
+          # This grep is a cheap, best-effort catch for those three and is NOT a complete signal by
+          # itself — the "Summarize" step below is the authoritative, universal check
+          # (scripts/check_mutmut_stats.py counts the mutants that got an outcome, which is zero for
+          # every baseline-failure variant, regardless of message wording) and is what actually
+          # re-raises here for real.
+          if grep -qiE "failed to collect stats|failed to run clean test" mutmut-run.log; then
+            echo "::error::mutmut baseline failed — could not collect stats or run the clean test (the suite does not run cleanly unmutated); any advisory score would be meaningless."
             exit 1
           fi
 
@@ -222,43 +223,7 @@ jobs:
         if: always() && steps.scope.outputs.run_full == 'true'
         run: |
           uv run mutmut export-cicd-stats || true
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, pathlib, sys
-          stats = pathlib.Path("mutants/mutmut-cicd-stats.json")
-          d = json.loads(stats.read_text()) if stats.exists() else {}
-          killed, survived = d.get("killed", 0), d.get("survived", 0)
-          total = d.get("total", 0)
-          # `total` is mutmut's OWN count of every mutant that got an exit code recorded at all —
-          # calculate_summary_stats in mutmut/__main__.py sums every bucket into it: killed,
-          # survived, no_tests, skipped, suspicious, timeout, segfault, and
-          # check_was_interrupted_by_user. That makes `total == 0` the right predicate for "did
-          # mutmut ever actually test a mutant" — not a hand-picked subset of buckets. An earlier
-          # version of this check summed only killed + survived + timeout + suspicious ("evaluated"),
-          # which is a strictly narrower set than `total` and was proven (in review, reproduced with a
-          # synthetic stats file: killed=0, survived=0, total=5, no_tests=5) to false-positive whenever
-          # every mutant lands in an excluded bucket like `no_tests` — a real, completed run with a
-          # real (if score-less) result, wrongly reported as a failed baseline.
-          # `stats.exists()` is False for every baseline-failure variant (export_cicd_stats requires
-          # at least one source file with a non-empty exit_code_by_key before it writes anything, and
-          # a failed baseline means no mutant ever reached that point — see mutmut/__main__.py's
-          # export_cicd_stats/run_stats_collection), so `d = {}` and `total` defaults to 0 exactly
-          # when no file was written. Conversely, whenever the file IS written, `total` is >= 1 by
-          # construction (export_cicd_stats only includes files with at least one recorded exit
-          # code), so `total == 0` cannot misfire on a real, completed run regardless of which
-          # buckets its mutants landed in. This job has no `continue-on-error`, so this exit really
-          # fails the job (and the run) — that's the point; see the top-of-file comment.
-          if total == 0:
-              print("## Mutation testing (mutmut) — BASELINE FAILED")
-              print()
-              print("mutmut evaluated **0 mutants** — the suite does not run cleanly unmutated, so "
-                    "no score exists. This job fails for real here, on purpose: a baseline failure "
-                    "means the tool produced no signal at all, which is not something to average "
-                    "away as an advisory score.")
-              sys.exit(1)
-          scored = killed + survived
-          score = f"{100 * killed / scored:.1f}%" if scored else "n/a"
-          print("## Mutation testing (mutmut) — advisory")
-          print()
-          print(f"- **Score:** {score}  ({killed} killed / {scored} killable)")
-          print(f"- **Survivors:** {survived} — documented equivalents in `docs/mutation-testing.md`")
-          PY
+          # check_mutmut_stats.py explains why `total == 0` is the wrong test (it counts every
+          # generated mutant) and fails when no mutant got an outcome. This job has no
+          # `continue-on-error`, so that exit really fails the job; see the top-of-file comment.
+          uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
