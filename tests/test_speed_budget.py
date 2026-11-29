@@ -60,9 +60,9 @@ REPO = TESTS.parent
 RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     (
         "2026-11-30",
-        {"posix": (470, 0, 26), "nt": (471, 0, 25)},
-        "First count of a whole run, measured in CI after #410. POSIX books the platform "
-        "module's one uname as once-per-process work, where Windows starts one more python.",
+        {"posix": (471, 0, 26), "nt": (471, 0, 25)},
+        "First count of a whole run, measured in CI after #410. POSIX has one more once-per-"
+        "process launch: the uname the platform module runs and caches.",
     ),
 )
 
@@ -179,17 +179,18 @@ def test_each_kind_of_launch_is_booked_on_its_own_line() -> None:
     counter.audit("subprocess.Popen", ("python", windows, None, None))  # Windows joins it first
     with counter.once_per_process("template repo"):
         _popen(counter, "git", "commit")
-    counter.audit("os.system", ("git log",))
+    counter.audit("os.system", (b"git log",))  # bytes, as POSIX raises it
+    counter.audit("subprocess.Popen", ())  # a shape it cannot read is still a launch, not a crash
     _popen(counter, "/usr/bin/uname", "-p")  # the platform module's own, cached once per process
     counter.audit("open", ("file", "r", 0))
     counter.count_gdmutant_run()
-    assert counter.launches == Counter({"tests/test_x.py::test_y": 2})
+    assert counter.launches == Counter({"tests/test_x.py::test_y": 3})
     assert counter.gdmutant_children == Counter({"tests/test_x.py::test_y": 2})
     assert counter.once == Counter(
         {launch_budget.OUTSIDE: 1, "template repo": 1, "the platform module's uname": 1}
     )
     assert counter.gdmutant_runs == Counter({"tests/test_x.py::test_y": 3})
-    assert counter.programs == Counter({"git": 4, "python": 2, "uname": 1})
+    assert counter.programs == Counter({"git": 4, "python": 2, "uname": 1, "?": 1})
 
 
 def test_launches_in_the_env_gated_files_are_left_out_of_the_snapshot() -> None:

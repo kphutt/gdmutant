@@ -113,7 +113,10 @@ class LaunchCounter:
         case, an event that is not a launch, costs one set lookup."""
         if event not in LAUNCH_EVENTS:
             return
-        argv = _argv(args) if event == "subprocess.Popen" else _split(args[0] if args else "")
+        try:
+            argv = _argv(args) if event == "subprocess.Popen" else _split(args[0] if args else "")
+        except Exception:  # an audit hook that raises stops the launch itself, so never raise
+            argv = []
         name = program(argv)
         self.programs[name] += 1
         if name == "uname":
@@ -163,10 +166,12 @@ class LaunchCounter:
         }
 
 
-def _split(command: str) -> list[str]:
+def _split(command: str | bytes) -> list[str]:
     """A command-line string's words, quotes taken off. A string shlex cannot split (a ``-c``
     script with quotes of its own) still gives its program, the first word, and its other words
-    split on spaces."""
+    split on spaces. ``os.system`` raises its audit event with the command as bytes on POSIX."""
+    if isinstance(command, bytes):
+        command = os.fsdecode(command)
     try:
         return [word.strip('"') for word in shlex.split(command, posix=False)]
     except ValueError:
