@@ -84,7 +84,9 @@ def check(text: str, limit: int = FLAT_STRETCH_LIMIT) -> str | None:
         return (
             f"the survivor count stayed flat for {stretch.length} mutants (mutants {stretch.start} "
             f"to {stretch.end}), at or over the limit of {limit}: mutmut is probably counting "
-            "surviving mutants as killed, so the score is not trustworthy"
+            "surviving mutants as killed, so the score is not trustworthy (or a jump in the "
+            "suite's kill rate made a long run of mutants all die: re-measure before raising "
+            "the limit)"
         )
     return None
 

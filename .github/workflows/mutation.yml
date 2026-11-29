@@ -90,7 +90,7 @@ jobs:
   # surviving mutant (or a low score) never blocks a merge — but a baseline that won't collect at
   # all now fails this job for real, on purpose. See docs/mutation-testing.md.
   mutation:
-    name: Mutation testing (mutmut) — baseline must succeed, score is advisory
+    name: Mutation testing (mutmut) — baseline and survivor count must hold, score is advisory
     runs-on: ubuntu-24.04
     # A full sweep took 64 minutes 25 seconds on 2026-11-03: about 36 seconds to generate the mutants,
     # 6 minutes to collect stats, 3.5 minutes for a clean test run, and 54 minutes to test the mutants,

@@ -54,7 +54,10 @@ surfaces the score on the run summary and never fails the build over survivors o
 a *baseline* failure (the suite not running cleanly unmutated, so mutmut evaluates zero mutants)
 is a different thing entirely: that's a real defect, not an advisory signal, so it fails the job (and
 the run) for real. See `.github/workflows/mutation.yml`'s header comment for why that split exists
-and why the job deliberately has no job-level `continue-on-error`. It complements the coverage gate:
+and why the job deliberately has no job-level `continue-on-error`. The job also fails when the
+survivor count stays flat for 640 or more mutants in a row, because that means mutmut counted
+surviving mutants as killed and the score is wrong (`scripts/check_mutmut_progress.py` has the
+measurement behind the limit). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
 A full mutmut sweep from a clean checkout takes about 65 minutes. mutmut does keep a hash of each
