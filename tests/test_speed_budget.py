@@ -436,6 +436,66 @@ def test_the_live_scripts_run_the_sessions_the_live_check_judges(
     assert [o for o in cmd[4:] if not _LIVE_OPTIONS.fullmatch(o)] == keyword, cmd
 
 
+#: Every CI step that runs the whole suite, and whether it names the log history check's base.
+#: A step that names it ("base") must check out full history, or the check fails on purpose; one
+#: that does not ("skip") must leave GDMUTANT_LOG_BASE unset, so a missing base skips. A rule that
+#: behaves differently under CI must hold on all of these, so a new one has to be added here.
+_WHOLE_SUITE_STEPS = {
+    ("ci.yml", "verify", "Tests + coverage"): "base",
+    ("mutation.yml", "mutation", "Run tests only (full mutation sweep skipped)"): "skip",
+    ("publish.yml", "verify-ubuntu", "Run ci.yml's verify job"): "skip",
+    ("publish.yml", "verify-windows", "Run ci.yml's verify job"): "skip",
+    ("rehearse-release.yml", "rehearse-release", "Rehearse the release"): "skip",
+}
+_WHOLE_SUITE = re.compile(
+    r"(?:\S+=\S+\s+)*uv run (?:--frozen )?"
+    r"(?:pytest(?P<options>(?:\s+(?!-[km]\b|--deselect\b)(?!\S*(?:\.py|/|::))\S+)*)\s*$"
+    r"|python scripts/verify_local\.py(?:\s+--job\s+verify)?\s*$"
+    r"|python scripts/rehearse_release\.py\b)"
+)
+
+
+def _whole_suite_steps() -> dict[tuple[str, str, str], tuple[Any, str, dict[str, Any]]]:
+    found = {}
+    for path in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        workflow = _yaml(path)
+        for job, body in workflow.get("jobs", {}).items():
+            for step in body.get("steps", []):
+                lines = (step.get("run") or "").splitlines()
+                if any(_WHOLE_SUITE.match(line.strip()) for line in lines):
+                    found[(path.name, job, step.get("name"))] = (workflow, job, step)
+    return found
+
+
+def test_every_whole_suite_ci_step_gives_the_log_check_a_base_or_lets_it_skip() -> None:
+    found = _whole_suite_steps()
+    assert set(found) == set(_WHOLE_SUITE_STEPS), (
+        "the CI steps that run the whole suite changed; classify each in _WHOLE_SUITE_STEPS"
+    )
+    for key, kind in _WHOLE_SUITE_STEPS.items():
+        workflow, job, step = found[key]
+        envs = [workflow.get("env"), workflow["jobs"][job].get("env"), step.get("env")]
+        named = any("GDMUTANT_LOG_BASE" in (env or {}) for env in envs)
+        checkouts = [s for s in workflow["jobs"][job]["steps"] if "checkout" in s.get("uses", "")]
+        full = bool(checkouts) and all(s.get("with", {}).get("fetch-depth") == 0 for s in checkouts)
+        if kind == "base":
+            assert named and full, f"{key} must name the base and check out full history"
+        else:
+            assert not named, f"{key} names a log base, so a missing one would fail there"
+
+
+def test_the_whole_suite_pattern_tells_whole_runs_from_narrowed_ones() -> None:
+    assert _WHOLE_SUITE.match("uv run pytest")
+    assert _WHOLE_SUITE.match("uv run pytest --durations=30")
+    assert _WHOLE_SUITE.match("uv run --frozen pytest -q -rfEw -p no:cacheprovider")
+    assert _WHOLE_SUITE.match("uv run python scripts/verify_local.py")
+    assert _WHOLE_SUITE.match("uv run python scripts/rehearse_release.py")
+    assert not _WHOLE_SUITE.match("uv run python scripts/verify_local.py --job license-check")
+    assert not _WHOLE_SUITE.match("GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py")
+    assert not _WHOLE_SUITE.match('echo "`uv run pytest` ran instead"')
+    assert not _WHOLE_SUITE.match("uv run pytest -k cli")
+
+
 def test_the_env_gated_files_are_the_ones_mutation_runs_leave_out() -> None:
     poodle = tomllib.loads((REPO / "poodle.toml").read_text(encoding="utf-8"))
     ignored = re.findall(r"--ignore=tests/(\S+)", poodle["poodle"]["runner_opts"]["command_line"])
@@ -633,13 +693,15 @@ def log_base() -> str:
     return base if base.strip("0") else "origin/main"
 
 
-def missing_base(base: str, ci: bool) -> tuple[str, str]:
-    """What the log history check does when git has no `base`: on CI it fails, because the Verify
-    job is meant to have fetched it and a skip there would check nothing; elsewhere it skips."""
-    if ci:
+def missing_base(base: str, named: bool) -> tuple[str, str]:
+    """What the log history check does when git has no `base`. It fails only when the base was
+    `named` (``GDMUTANT_LOG_BASE`` set, as ci.yml's Verify does with a full-history checkout): a
+    skip there would check nothing. Every other whole-suite run (publish.yml's verify jobs, the
+    release rehearsal, mutation.yml, a local run) may have no base, and skips, saying so."""
+    if named:
         return "fail", (
-            f"git has no {base} to compare the work-count logs with; on CI the Verify job's "
-            "checkout must fetch it (fetch-depth: 0) and set GDMUTANT_LOG_BASE"
+            f"GDMUTANT_LOG_BASE names {base}, but git cannot read it; the job that sets it must "
+            "check out full history (fetch-depth: 0)"
         )
     return "skip", f"this checkout has no {base} to compare with"
 
@@ -671,7 +733,7 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
         size = int(header.split()[2])
         found[name], out = out[:size].decode("utf-8", errors="replace"), out[size + 1 :]
     if base not in found:
-        outcome, why = missing_base(base, in_ci())
+        outcome, why = missing_base(base, bool(os.environ.get("GDMUTANT_LOG_BASE", "").strip("0 ")))
         if outcome == "fail":
             pytest.fail(why)
         pytest.skip(why)
@@ -682,11 +744,11 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
         )
 
 
-def test_a_missing_log_base_fails_on_ci_and_skips_elsewhere(
+def test_a_missing_log_base_fails_only_where_it_was_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert missing_base("origin/main", ci=True)[0] == "fail"
-    assert missing_base("origin/main", ci=False)[0] == "skip"
+    assert missing_base("a" * 40, named=True)[0] == "fail"
+    assert missing_base("origin/main", named=False)[0] == "skip"
     monkeypatch.setenv("GDMUTANT_LOG_BASE", "a" * 40)
     assert log_base() == "a" * 40
     monkeypatch.setenv("GDMUTANT_LOG_BASE", "0" * 40)  # a new branch's "before"

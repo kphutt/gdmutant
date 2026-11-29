@@ -163,6 +163,9 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   mutation baseline instead of skipping it). A test that reads the repository through git or a
   path has to expect that copy, and treat an empty answer there as the copy talking, not a bug to
   chase.
+- A rule that behaves differently under CI must be checked against every workflow that runs the
+  whole suite (ci.yml, publish.yml, mutation.yml, the release rehearsal).
+  `tests/test_speed_budget.py`'s `_WHOLE_SUITE_STEPS` lists them, and fails when a new one appears.
 - Sensitive paths (CI, scripts, toolchain, the mutation-operator catalog, and the GDScript
   adapter) are listed in `CODEOWNERS` for documentation only. It enforces no review (a sole
   maintainer can't approve their own PR). `main` requires a pull request and, alongside
