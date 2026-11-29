@@ -218,7 +218,7 @@ The unit is the test file (a suite), not the test case.
   loading of the selected files remain. Per-test selection could at best trim part of the 61%
   spent running tests inside those files, about 1.6x more at the very most, against a more
   complex map, a different command per mutant, and per-test filtering that is a name-substring
-  match in GUT. Infection's lesson is that the finer and more clever the map, the more ways it
+  match in GUT. One PHP tester's lesson is that the finer and more clever the map, the more ways it
   breaks quietly. Revisit only with a measured run showing the files themselves are the cost.
 
 A window opens when a test file starts (GdUnit4 `TESTSUITE_BEFORE`, GUT `start_script`) and
@@ -229,7 +229,7 @@ have missed. Test-case names may be recorded too, for diagnostics only.
 ### Load-time and out-of-window hits run everything
 A hit while no window is open means code that ran at load time, between files, or after the last
 file (a late timer, or deferred work after the summary). The spot is flagged run everything.
-This is Stryker's static-mutant rule. There is deliberately no option to skip these mutants.
+This is the static-mutant rule one JavaScript tester uses. There is deliberately no option to skip these mutants.
 
 Deferred code that crosses into a later file's window is not caught by the window alone: it is
 credited to the later file, and the file that started it is missing. The second marker pass
@@ -270,7 +270,7 @@ flakiness check and the order check in one.
   same answer. Any other disagreement fails the run with both verdicts shown. The run always
   states how many mutants the self-check compared, so an empty sample is visible, never a silent
   pass. A flag runs the self-check on every mutant. That is the two-sided equivalence check below,
-  kept as a feature. The sample is a tripwire, not proof. It exists because Infection's map broke
+  kept as a feature. The sample is a tripwire, not proof. It exists because one PHP tester's map broke
   quietly on a framework upgrade, and a broken hook is exactly what a green selected run cannot
   show.
 - Kills under selection are confirmed. Running fewer files can make a test fail that normally
@@ -317,7 +317,7 @@ from the whole-suite baseline, which is generous for a smaller run and never too
 A new verdict, `no coverage`, for a mutant whose spot no test reached in either marker pass. It
 maps to `NoCoverage` in the mutation-testing-elements JSON schema, which already defines it.
 
-It is scored the way Stryker scores it: as undetected, in the denominator, so
+It is scored the way one JavaScript tester scores it: as undetected, in the denominator, so
 score = detected / (detected + survived + no coverage). A score does not jump when markers are
 switched on. The console, the JSON report, the HTML report and the survivor explanations list
 "no coverage" mutants beside survivors under their own label, since "nothing runs this line" and
@@ -327,7 +327,7 @@ must agree, and the implementation PR says what each one does.
 
 ### How it is switched on
 One option, `--coverage-analysis`, with `off` (today's behaviour, the default), `all` ("no
-coverage" only) and `per-file` (selection too). The names follow Stryker's so they are familiar.
+coverage" only) and `per-file` (selection too). The names follow that tester's setting so they are familiar.
 The default changes only by a later decision, backed by the evidence below from more than one
 real project.
 
@@ -365,8 +365,8 @@ select simply does not implement them.
   frameworks' event channels do not fire in a CLI run.
 - Printing hits to stdout. Rejected: buffered, interleaved with framework output, and exposed to
   the Windows console code page.
-- Skipping load-time mutants (Stryker's `ignoreStatic`). Rejected: it hides mutants, and Stryker's
-  own version once mis-scored them.
+- Skipping load-time mutants (one JavaScript tester's `ignoreStatic`). Rejected: it hides mutants, and that
+  tester's own version once mis-scored them.
 - One marker pass instead of two. Rejected: it cannot see flakiness or deferred code that crosses
   files, and the second pass costs one suite run, trivial next to the mutants.
 

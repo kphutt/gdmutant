@@ -1,4 +1,4 @@
-"""Reporting: a console summary + the Stryker mutation-testing-elements JSON report (FG-5).
+"""Reporting: a console summary + the mutation-testing-elements JSON report (FG-5).
 
 The JSON follows the mutation-testing-elements report schema (v2), so it renders in that
 ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
@@ -147,7 +147,7 @@ def html_report(report: dict[str, Any], project_dir: str | None = None) -> str:
 
     Everything the page needs is inlined: styles, script, and the mascot. It opens with no network
     at all, which is what makes it usable as a CI artifact, an email attachment, or an offline read.
-    The full Stryker `report` dict rides along in a non-executable
+    The full `report` dict rides along in a non-executable
     ``<script type="application/json">`` block so the file stays machine-readable for other tooling.
 
     `project_dir` is the project root the run was made against. The page displays each file's path
@@ -381,7 +381,7 @@ def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[s
     fenced block with a plain note of the change, then the gap and the risk+start narrative, and the
     stable per-operator docs link. This is `render_survivor`'s content rendered as Markdown instead
     of box-drawing; the code slot drops out gracefully when the source is unreadable. The narrative
-    is `survivor_report_fields` — the exact copy the console block and the Stryker JSON carry, so
+    is `survivor_report_fields` — the exact copy the console block and the JSON report carry, so
     the three surfaces can never drift (including its assert handling: an assert survivor gets the
     assert explanation and the assert link here too, exactly as it does on the console).
 

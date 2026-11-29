@@ -36,7 +36,7 @@ from gdmutant.engine.runner import SuiteResult
 
 
 class CoverageAnalysis(Enum):
-    """The ``--coverage-analysis`` option. The names follow Stryker's ``coverageAnalysis``."""
+    """The ``--coverage-analysis`` option. The names follow one JavaScript tester's setting."""
 
     #: No markers. Every mutant runs the whole suite. The default, and what gdmutant always did.
     OFF = "off"
@@ -325,9 +325,9 @@ def build_map(forward: Hits, reverse: Hits) -> CoverageMap:
     A spot's file set is trusted only when both passes agree on it exactly. Three things make a
     spot `RUN_EVERYTHING` instead:
 
-    * It was reached while no test file was running. That is Stryker's static-mutant rule: code
-      that runs at load time, between files or after the summary belongs to no test, so every test
-      has to run. There is deliberately no option to skip such a mutant.
+    * It was reached while no test file was running. That is the static-mutant rule one JavaScript
+      tester uses: code that runs at load time, between files or after the summary belongs to no
+      test, so every test has to run. There is deliberately no option to skip such a mutant.
     * The two passes credit it to different files. Deferred work that fires after the test file that
       started it has ended lands in a *later* file, and running the files backwards makes "later" a
       different file (or no file at all), so the sets cannot match. The same disagreement is what a

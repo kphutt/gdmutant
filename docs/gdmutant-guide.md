@@ -28,7 +28,7 @@ gdmutant's own source, not how to run it.
   - [Project config (`.gdmutant.toml`)](#project-config-gdmutanttoml)
   - [Exit codes](#exit-codes-the-contract)
   - [How gdmutant writes to your files](#how-gdmutant-writes-to-your-files)
-  - [Output schema](#output-schema-stryker-mutation-testing-elements-v2)
+  - [Output schema](#output-schema-mutation-testing-elements-v2)
   - [The survivor → killing-test loop](#the-survivor--killing-test-loop)
   - [Worked example](#worked-example-the-bundled-corpus)
 - [Troubleshooting](#troubleshooting)
@@ -68,7 +68,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--command <cmd>` | *(none)* | The test command, for `--runner command`. |
 | `--godot <path>` | `godot` | The Godot executable. |
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
-| `--json [-\|path]` | off | Write the Stryker JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
+| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
 | `--report step-summary` | off | Also write survivors to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
@@ -206,8 +206,8 @@ suite reached it. A mutant whose statement no test reached gets the verdict `no 
 so no test could fail because of it. Every other mutant runs the whole suite exactly as with the
 option off. The default, `off`, is what gdmutant has always done.
 
-- The score does not move. A `no coverage` mutant counts as undetected, like a survivor (Stryker's
-  rule), so the option only splits the undetected mutants into "nothing runs this line" and
+- The score does not move. A `no coverage` mutant counts as undetected, like a survivor (the usual
+  convention for this schema), so the option only splits the undetected mutants into "nothing runs this line" and
   "something runs it but checks nothing", which call for different fixes.
 - Some mutants can never be `no coverage`: code that runs when a script loads (a class-level `var`,
   a `const`), a statement holding `await`, and a one-line lambda. No marker can say whether a test
@@ -501,7 +501,7 @@ The restore is byte-exact for a file whose lines all end the same way. gdmutant 
 with CRLF when the original holds any CRLF at all, and with LF otherwise, so a file that mixes the
 two comes back entirely CRLF.
 
-### Output schema (Stryker `mutation-testing-elements`, v2)
+### Output schema (`mutation-testing-elements`, v2)
 
 `--json -` emits one report object:
 
@@ -846,7 +846,7 @@ config](#project-config-gdmutanttoml) above.
 
 | Output | Description |
 |---|---|
-| `report-json` | Path to the Stryker-format JSON mutation report the run wrote. |
+| `report-json` | Path to the mutation-testing-elements JSON mutation report the run wrote. |
 
 Give the gdmutant step an `id` to reach its output from a later step:
 

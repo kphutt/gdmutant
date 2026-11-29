@@ -19,7 +19,7 @@ clean. Re-verify each license at the moment of use. Licenses and repos change.
 ## Interoperability / formats
 | Item | Use | License | Notes |
 |---|---|---|---|
-| `mutation-testing-elements` report schema (Stryker) | Report output format (renders in the shared HTML viewer) | Apache-2.0 | Adopting the schema *shape* is interoperability. If any schema files are ever vendored verbatim, add the Apache-2.0 NOTICE + attribution. |
+| `mutation-testing-elements` report schema | Report output format (renders in the shared HTML viewer) | Apache-2.0 | Adopting the schema *shape* is interoperability. If any schema files are ever vendored verbatim, add the Apache-2.0 NOTICE + attribution. |
 
 ## Build / dev tools (not shipped, recorded for completeness)
 
@@ -50,8 +50,8 @@ binaries and the `uvx` / `uv run --with` invocations are listed alongside the de
 ## Prior art (studied for ideas only, no code copied)
 - hanse7962/GodotMutationTesting: unlicensed (all rights reserved). Studied for
   ideas only, no code used or adapted.
-- mutmut (BSD-3), Stryker / PIT (Apache-2.0), infection (BSD-3),
-  cargo-mutants (MIT): architecture and patterns studied. Patterns aren't copyrightable,
+- mutmut (BSD-3), a JavaScript tester and a Java tester (Apache-2.0), a PHP tester (BSD-3),
+  a Rust tester (MIT): architecture and patterns studied. Patterns aren't copyrightable,
   and these licenses permit adaptation with attribution. None of their code is copied here.
 
   mutmut appears twice on purpose. It is listed here for the ideas studied, and in the

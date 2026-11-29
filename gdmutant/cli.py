@@ -82,7 +82,7 @@ _MISSING_GODOT_MACOS_COMMAND_HINT = (
 
 
 #: Env vars whose value is exactly ``"true"`` when a job is running under CI. The pair (and the
-#: exact-string test rather than mere presence) is Infection's, which is the closest thing this
+#: exact-string test rather than mere presence) is one PHP tester's, which is the closest thing this
 #: corner has to a convention.
 _CI_ENV_VARS = ("CI", "CONTINUOUS_INTEGRATION")
 
@@ -551,8 +551,8 @@ def _is_test_file(full_path: Path, relative: Path) -> bool:
     """True if the ``.gd`` at `full_path` (with path `relative` to the scanned directory) is a test
     suite — it lives under a ``test``/``tests`` directory, its name matches a test convention
     (`_has_test_name`), or its script ``extends GdUnitTestSuite``/``GutTest`` (`_TEST_BASE_RE`, the
-    signal that survives the frameworks' conflicting naming). Mirrors how StrykerJS/cargo-mutants
-    keep test code out of the mutation set by default."""
+    signal that survives the frameworks' conflicting naming). Mirrors how a JavaScript tester
+    and a Rust tester keep test code out of the mutation set by default."""
     if any(part in _TEST_DIRS for part in relative.parts[:-1]):
         return True
     if _has_test_name(relative.name):
@@ -872,7 +872,7 @@ def _stdout_contention_problem(json_path: str | None, step_summary: bool) -> str
     This is the one flag combination gdmutant cannot satisfy, and the reason it is refused rather
     than rerouted. Everywhere else two things want stdout, one of them is human text and can simply
     move: the ``Wrote HTML report to ...`` note does exactly that under ``--json -``. Here both are
-    payloads — the Stryker JSON a caller pipes into a parser, and the survivor Markdown a caller
+    payloads — the JSON report a caller pipes into a parser, and the survivor Markdown a caller
     redirects into a file with ``> summary.md``. Interleaved, the JSON stops parsing and the
     Markdown stops being a document. Moving either to stderr is no better: it lands in the middle of
     the progress lines and the console summary, which is not a place anything gets read from. There
@@ -1226,7 +1226,7 @@ def _write_reports(
     html_path: str | None,
     project_dir: str,
 ) -> int:
-    """Write the ``--json`` / ``--html`` reports (both rendered from the same Stryker dict). Returns
+    """Write the ``--json`` / ``--html`` reports (both rendered from the same report dict). Returns
     2 on a write error, else 0. ``--json -`` streams JSON to stdout; the caller has already routed
     the human summary appropriately. Shared by the single- and multi-file run paths.
 
@@ -1835,7 +1835,7 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         nargs="?",
         const=_DEFAULT_REPORT,
         default=None,
-        help="write the Stryker JSON report here (use - for stdout; bare --json defaults to a "
+        help="write the JSON report here (use - for stdout; bare --json defaults to a "
         "timestamped filename)",
     )
     run_parser.add_argument(

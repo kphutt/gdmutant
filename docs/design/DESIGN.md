@@ -107,16 +107,16 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
 - FG-4.1: Each mutant is classified as one of:
   - killed (a test failed)
   - survived (all tests passed)
-  - timeout (the mutation hung the suite, a detection counted as killed, Stryker's `Timeout` status)
+  - timeout (the mutation hung the suite, a detection counted as killed, the schema's `Timeout` status)
   - ignored (a `# gdmutant: ignore` annotation suppresses it, so it is generated for the report but
-    never run, Stryker's `Ignored` status, see
+    never run, the schema's `Ignored` status, see
     [ADR-0004](../decisions/0004-equivalent-mutant-ignore-annotation.md) and
     [ADR-0006](../decisions/0006-operator-scoped-ignore-and-ignored-status.md))
   - invalid (the mutant didn't parse, per NF-5, or, under GdUnit4 and GUT, Godot's output said
     its file did not compile)
   - error (the runner failed to execute it, e.g. a crash)
   - no coverage (only with `--coverage-analysis all` or `per-file`: a marker run showed no test reaches the
-    mutant's statement, so it is decided without running the suite, Stryker's `NoCoverage` status,
+    mutant's statement, so it is decided without running the suite, the schema's `NoCoverage` status,
     see [ADR-0017](../decisions/0017-markers-for-no-coverage-and-test-selection.md))
 
   Ignored, invalid and error mutants are excluded from the score. With coverage analysis off (the
@@ -128,7 +128,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   verdicts must match.
 - FG-4.2: The system shall compute the mutation score = (killed + timeout) /
   (killed + timeout + survived + no coverage), and totals. Timeouts count as detected, and no
-  coverage counts as undetected (both Stryker conventions), so turning coverage analysis on never
+  coverage counts as undetected (both conventions the schema's tools follow), so turning coverage analysis on never
   moves the score.
 
 ### FG-5: Reporting

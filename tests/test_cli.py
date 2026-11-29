@@ -1396,7 +1396,7 @@ def test_parser_help_text(
         "multiplying only the time its tests took, and re-checking any mutant that runs past "
         "it)",
         "refuse to run if the source file has uncommitted git changes (default: warn only)",
-        "write the Stryker JSON report here (use - for stdout; bare --json defaults to a "
+        "write the JSON report here (use - for stdout; bare --json defaults to a "
         "timestamped filename)",
         "list the mutants without running any tests (no Godot needed)",
     ):
@@ -3216,8 +3216,8 @@ def test_auto_drops_to_the_quiet_cadence_under_ci_even_on_a_tty(
 
 
 def test_ci_detection_wants_the_exact_string_true(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Infection's test, and the reason it is the right one: `CI=false` is set by real systems, and
-    # treating mere presence as truth would misread it.
+    # One PHP tester's test, and the reason it is the right one: `CI=false` is set by real
+    # systems, and treating mere presence as truth would misread it.
     monkeypatch.setattr(cli.sys, "stderr", _FakeStderr(tty=True))
     _no_ci(monkeypatch)
     monkeypatch.setenv("CI", "false")

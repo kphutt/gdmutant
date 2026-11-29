@@ -6,16 +6,17 @@ suite via a `Runner`, and classifies the outcome:
 * **killed** — the suite failed (a test caught the mutation),
 * **survived** — the suite passed (no test caught it),
 * **timeout** — the suite exceeded its time budget: a mutation-induced hang (infinite loop) *is* a
-  detection, so it counts as killed (Stryker's ``Timeout`` status),
+  detection, so it counts as killed (the schema's ``Timeout`` status),
 * **ignored** — a ``# gdmutant: ignore`` annotation suppresses it (an equivalent/unkillable mutant);
-  generated for the report but never run, and excluded from the score (Stryker's ``Ignored``),
+  generated for the report but never run, and excluded from the score (the schema's ``Ignored``),
 * **invalid** — the mutant didn't parse (NF-5), or the run's output said its file did not
   compile; never counted as killed,
 * **error** — the runner failed to execute the mutant (e.g. a Godot crash); tallied so one bad run
   doesn't discard the whole pass, and excluded from the score.
 * **no coverage**: only with coverage analysis on (``--coverage-analysis all``): the marker run
   showed that no test reaches the mutant's spot, so it is decided without running the suite and
-  scored like a survivor (Stryker's ``NoCoverage``). See `engine.coverage` and docs/decisions/0017.
+  scored like a survivor (the schema's ``NoCoverage``). See `engine.coverage` and
+  docs/decisions/0017.
 
 With coverage analysis off, a mutant on a line no test runs is simply *survived*. Each mutant is
 applied in isolation and the original restored in a ``finally`` — see docs/decisions/0003.
@@ -424,10 +425,10 @@ class MutationRun:
     def mutation_score(self) -> float | None:
         """``detected / (detected + survived + no coverage)``, where detected is killed plus
         timeouts, or ``None`` when there are no killable mutants. Timeouts count as detected
-        (Stryker convention): a mutation that hangs the suite was observably caught. No coverage
-        counts as undetected, also Stryker's rule, so turning coverage analysis on moves a mutant
-        from one undetected bucket to the other and never moves the score. invalid/error are
-        excluded."""
+        (the schema's convention): a mutation that hangs the suite was observably caught. No
+        coverage counts as undetected, also that convention, so turning coverage analysis on moves
+        a mutant from one undetected bucket to the other and never moves the score. invalid/error
+        are excluded."""
         scored = self.detected + self.survived + self.no_coverage
         return self.detected / scored if scored else None
 
@@ -462,7 +463,7 @@ class ProgressStyle(Enum):
 
 
 _HEARTBEAT_SECS = 3.0  # RICH: never more often than this, so the heartbeat can't become the noise
-_HEARTBEAT_SECS_PLAIN = 60.0  # PLAIN: Infection's CI cadence
+_HEARTBEAT_SECS_PLAIN = 60.0  # PLAIN: one PHP tester's CI cadence
 _HEARTBEAT_FRACTION_PLAIN = 0.10  # …and at least a tenth of the mutants, whichever is rarer
 #: gdmutant forecasts **no** finish time — not up front, and not from measured throughput either. A
 #: rate extrapolation was built and measured against a real Godot project before being dropped: on
@@ -470,8 +471,9 @@ _HEARTBEAT_FRACTION_PLAIN = 0.10  # …and at least a tenth of the mutants, whic
 #: — a cluster of hanging mutants arriving after the rate has settled on the fast ones — it read
 #: 3.2s at 25% done for a run that took 58.0s. That is a 95% under-read, and 18x worse than the up-
 #: front estimate it was meant to replace, because a mutant that hangs costs its whole timeout and
-#: by construction nothing before it hinted that it would. Stryker, the one peer that forecasts at
-#: all, has the same failure the other way round: stryker-js#4018 shows `remaining: ~12h 51m` on a
+#: by construction nothing before it hinted that it would. One JavaScript tester forecasts a
+#: finish time and has the same failure the other way round: its issue
+#: https://github.com/stryker-mutator/stryker-js/issues/4018 shows `remaining: ~12h 51m` on a
 #: run that finished in 10m 26s, off by 74x with 913 samples behind it. So the heartbeat reports
 #: only what has actually happened. Elapsed time, counts and the closing wall-clock are facts; a
 #: finish time is a guess this tool has no way to make honestly.
@@ -635,9 +637,11 @@ class _Progress:
 
         The forced beat is not decoration. Under `ProgressStyle.PLAIN` a whole file can finish
         inside one interval and emit nothing at all, leaving a log that never shows the work
-        reaching its end — stryker-js#5929 is that exact bug, still open. Forcing one guarantees a
-        line at n/n for every file. It is skipped when the file's last line already says exactly
-        that, so a file ends on its final count once, whichever path printed it first.
+        reaching its end — one JavaScript tester's issue
+        https://github.com/stryker-mutator/stryker-js/issues/5929 is that exact bug.
+        Forcing one guarantees a line at n/n for every file. It is skipped when the file's last line
+        already says exactly that, so a file ends on its final count once, whichever path printed it
+        first.
         """
         if self.emit is None or self.style is ProgressStyle.NONE:
             return
@@ -2011,7 +2015,7 @@ class CoverageSelfCheckFailed(CoverageRunFailed):
     original for every test, and it did not. Or a selected mutant whose chosen test files gave a
     different answer from the whole suite: a test that can tell the difference was left out of the
     map. Either way the map is wrong, and every verdict it decided in the run is suspect with it.
-    This is the tripwire Infection's silent per-test map breakage never had
+    This is the tripwire one PHP tester's silent per-test map breakage never had
     (docs/decisions/0017)."""
 
 
@@ -2729,7 +2733,7 @@ def _run_one(
                 result = runner.run_selected(project_dir, files, timeout=timeout)
         except SuiteTimeout:
             # The mutation hung the suite — a detection, not a crash. Count it as killed
-            # (Stryker's Timeout status), distinct from ERROR below.
+            # (the schema's Timeout status), distinct from ERROR below.
             return Verdict.TIMEOUT, None
         except Exception as failure:
             if isinstance(failure, CompileFailed) and _names(failure.files, target):
