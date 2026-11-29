@@ -9,20 +9,18 @@ import subprocess
 import sys
 import threading
 import time
-import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from conftest import bounded_output
+from conftest import bounded_output, peak_traced_bytes
 
 import gdmutant.engine.runner as runner_mod
 from gdmutant.engine import process_tree
 from gdmutant.engine.runner import (
     CommandRunner,
-    SuiteResult,
     SuiteTimeout,
     script_error_excerpt,
 )
@@ -33,23 +31,14 @@ def _runs(script: str) -> list[str]:
 
 
 #: The most traced memory a flood test lets a run reach. Holding a bounded tail peaks far below it
-#: (about 0.6 MiB), however big the flood.
-_PEAK_BOUND = 4 * 1024 * 1024
+#: (about 0.6 MiB), however big the flood. It is no bigger than that needs, because the short-line
+#: flood below prints the bound on each stream, and each MiB of short lines read under tracemalloc
+#: costs time.
+_PEAK_BOUND = 2 * 1024 * 1024
 
 #: How much the two script-error flood tests print. They stay fast at this size: one has 1 MiB
 #: lines, and the other's lines are not split once its excerpt is complete.
 _FLOOD_MB = 64
-
-
-def _peak_traced_bytes(run: Callable[[], SuiteResult]) -> tuple[SuiteResult, int]:
-    # tracemalloc sees every Python allocation, the reader threads' included, which is where
-    # holding the whole output would show up.
-    tracemalloc.start()
-    try:
-        result = run()
-        return result, tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
 
 
 def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path) -> None:
@@ -66,7 +55,7 @@ def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path)
         "sys.exit(1)\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (1, 0)
     assert result.detail.endswith("stderr flood line\nthe real reason")
     assert len(result.detail) == 2000
@@ -87,7 +76,7 @@ def test_command_runner_still_finds_a_script_error_after_a_flood(tmp_path: Path)
         "print('three')\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (0, 1)
     assert (
         result.runtime_error
@@ -109,7 +98,7 @@ def test_command_runner_keeps_the_first_script_error_through_a_runaway_error_loo
         "sys.stdout.buffer.write(b'the end')\n"
     )
     runner = CommandRunner(_runs(script))
-    result, peak = _peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.failures, result.errors) == (0, 1)
     assert result.runtime_error == "SCRIPT ERROR: first\n   at: a.gd:1\none\ntwo"
     assert result.detail.endswith("SCRIPT ERROR: again\nthe end")
@@ -479,7 +468,7 @@ def test_on_windows_a_child_left_behind_by_a_finished_command_is_stopped(tmp_pat
         assert runner_mod.run_bounded(_runs(script), str(tmp_path), 30.0).returncode == 0
         time.sleep(0.5)
         before = beats.stat().st_size
-        time.sleep(1.0)
+        time.sleep(0.5)  # ten beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)
@@ -506,11 +495,11 @@ def test_a_timed_out_commands_children_are_stopped_too(tmp_path: Path, parent: s
     ) + ("time.sleep(60)\n" if parent == "waits" else "")
     try:
         with pytest.raises(SuiteTimeout):
-            CommandRunner(_runs(script), timeout=5).run(str(tmp_path))
+            CommandRunner(_runs(script), timeout=2).run(str(tmp_path))
         assert beats.exists(), "the command's child never started"
         time.sleep(0.5)
         before = beats.stat().st_size
-        time.sleep(1.0)
+        time.sleep(0.5)  # ten beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)

@@ -245,8 +245,9 @@ jobs:
       - name: Typecheck (mypy)
         run: uv run mypy gdmutant
 
+      # --durations=30 prints the slowest tests, so a slow suite shows which tests own the time.
       - name: Tests + coverage
-        run: uv run pytest
+        run: uv run pytest --durations=30
 
       - name: Supply-chain audit (pip-audit)
         run: uv run pip-audit
