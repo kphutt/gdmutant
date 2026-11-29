@@ -265,6 +265,64 @@ def top(counts: Iterable[tuple[str, int]]) -> str:
     return "\n".join(f"  {count:5d}  {test}" for test, count in counts)
 
 
+def live_group(nodeid: str) -> str:
+    """Which committed number a live test's gdmutant runs count toward: ``gut`` for a test
+    ``-k gut`` selects (its name says gut), ``rest`` for every other."""
+    return "gut" if "gut" in nodeid.split("::")[-1].lower() else "rest"
+
+
+def live_verdict(
+    runs_by_test: Counter[str],
+    collected: Iterable[str],
+    selected: Iterable[str],
+    here: str,
+    addons: dict[str, bool],
+    committed: dict[str, int],
+    *,
+    ci: bool,
+    failed: bool,
+) -> tuple[str, list[str]]:
+    """The live suite's session-end check (`tests/test_selftest_live.py`): the line to print, and
+    what is wrong, if anything.
+
+    A group (``gut``, ``rest``) is judged only when its addon is installed and every one of its
+    tests in `here` was collected and kept, whatever narrowed the run, since a short run's count is
+    short. On CI the count must equal the committed number, and a session that judged no group
+    fails too; elsewhere, or after a failed test, only a count over it fails."""
+    kept = set(selected)
+    runs: Counter[str] = Counter()
+    by_test: dict[str, Counter[str]] = {"gut": Counter(), "rest": Counter()}
+    for test, n in runs_by_test.items():
+        if node_file(test) == here:  # another live file in the session has its own check
+            runs[live_group(test)] += n
+            by_test[live_group(test)][test] += n
+    names = {"gut": "GUT", "rest": "GdUnit4"}
+    groups = {}
+    for group, name in names.items():
+        tests = {t for t in collected if node_file(t) == here and live_group(t) == group}
+        if addons.get(group) and tests and tests <= kept:
+            groups[group] = f"the {name} addon is installed and all {len(tests)} of its tests ran"
+    exact = ci and not failed
+    problems = []
+    if not groups and ci:
+        problems.append(
+            "a live session on CI checked no group: an addon is missing, or the step no longer "
+            "runs every test of a group, so its gdmutant runs went unjudged"
+        )
+    for group, why in groups.items():
+        margin = 0 if exact else committed[group]
+        what = f"gdmutant runs by the {group} tests this session ({why})"
+        problem = over_or_stale(runs[group], committed[group], margin, what, "RUNS_LOG")
+        if problem:
+            most = top(by_test[group].most_common(8))
+            problems.append(f"{problem}.\nThe tests that ran gdmutant most:\n{most}")
+    line = (
+        f"gdmutant runs this session: {dict(runs)}; committed: {committed}; groups checked: "
+        f"{', '.join(groups) or 'none'} ({'exactly' if exact else 'upper side only'})"
+    )
+    return line, problems
+
+
 def in_ci() -> bool:
     """Whether this run is on a CI runner, which sets ``CI`` (GitHub Actions sets ``true``)."""
     return os.environ.get("CI", "").strip().lower() in ("true", "1", "yes")

@@ -34,6 +34,7 @@ pin that the gate's commands run the whole suite.
 from __future__ import annotations
 
 import ast
+import contextlib
 import os
 import re
 import subprocess
@@ -466,11 +467,11 @@ _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
 _WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|GutRunner)\(")
 
 
-def _literal_waits() -> tuple[float, float]:
+def _literal_waits(tests: Path) -> tuple[float, float]:
     """Seconds of literal ``sleep(...)`` calls, and of literal timeouts given to the runners, in
-    every test file the suite's ratchet counts."""
+    every test file under `tests` the suite's ratchet counts."""
     slept = timeouts = 0.0
-    for path in sorted(TESTS.glob("test_*.py")):
+    for path in sorted(tests.glob("test_*.py")):
         source = path.read_text(encoding="utf-8")
         if path.name in ENV_GATED or not _WAITS.search(source):
             continue
@@ -496,30 +497,58 @@ def _number(node: ast.expr) -> float:
     return 0.0
 
 
-def measured_work() -> dict[str, float]:
-    import test_bounded_output as command
-    import test_godot_runner_output as godot
+def _constants(path: Path) -> dict[str, float]:
+    """A test module's top-level number constants, read from its source rather than imported, so a
+    copy of the file can be measured too. Only ``+``, ``-`` and ``*`` of numbers are understood."""
 
-    slept, timeouts = _literal_waits()
+    def value(node: ast.expr) -> float:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult | ast.Add | ast.Sub):
+            left, right = value(node.left), value(node.right)
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            return left + right if isinstance(node.op, ast.Add) else left - right
+        raise ValueError(ast.dump(node))
+
+    found = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name):
+                with contextlib.suppress(ValueError):  # not a number: not a size
+                    found[target.id] = value(node.value)
+    return found
+
+
+def measured_work(tests: Path = TESTS) -> dict[str, float]:
+    """Each fixed-work measure `WORK_LOG` pins, read from the test sources under `tests`. A missing
+    constant fails loudly: a pin whose input vanished must not pass by reading nothing."""
+    command = _constants(tests / "test_bounded_output.py")
+    godot = _constants(tests / "test_godot_runner_output.py")
+    slept, timeouts = _literal_waits(tests)
     return {
-        "command-runner short-line flood, bytes per stream": command._PEAK_BOUND,
-        "command-runner long-line flood, MiB": command._FLOOD_MB,
-        "Godot-runner memory flood, lines per stream": godot._FLOOD_MB * godot._CHUNK_LINES,
-        "Godot-runner tail flood, lines per stream": godot._TAIL_FLOOD_LINES,
+        "command-runner short-line flood, bytes per stream": command["_PEAK_BOUND"],
+        "command-runner long-line flood, MiB": command["_FLOOD_MB"],
+        "Godot-runner memory flood, lines per stream": godot["_FLOOD_MB"] * godot["_CHUNK_LINES"],
+        "Godot-runner tail flood, lines per stream": godot["_TAIL_FLOOD_LINES"],
         "seconds slept by tests (literal time.sleep calls)": slept,
         "seconds of runner timeouts set by tests (literal timeout values)": timeouts,
     }
 
 
-def test_the_suite_does_the_fixed_work_its_log_says() -> None:
-    committed = WORK_LOG[-1][1]
-    measured = measured_work()
-    assert measured.keys() == committed.keys()
-    problems = [
+def work_problems(measured: dict[str, float], committed: dict[str, float]) -> list[str]:
+    """Each measure that differs from its committed value, as a line for the failure message."""
+    assert measured.keys() == committed.keys(), "a fixed-work measure was added or dropped"
+    return [
         f"{name}: {measured[name]}, committed {committed[name]}"
         for name in committed
         if measured[name] != committed[name]
     ]
+
+
+def test_the_suite_does_the_fixed_work_its_log_says() -> None:
+    problems = work_problems(measured_work(), WORK_LOG[-1][1])
     assert not problems, (
         "the suite's fixed work changed; if that is meant, add a WORK_LOG line in "
         "tests/test_speed_budget.py that says why:\n" + "\n".join(problems)
@@ -598,3 +627,163 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
         assert tuple(log[: len(old)]) == tuple(old), (
             f"{name} rewrites a line that is on main; add a new line instead"
         )
+
+
+# Each guard's own regression, kept as a test, so a change that stops a guard tripping fails here.
+
+
+def _whole_run_session(items: list[str]) -> Any:
+    config = SimpleNamespace(
+        rootpath=REPO,
+        args=["tests"],
+        args_source=pytest.Config.ArgsSource.TESTPATHS,
+        getoption=lambda name, default=None: default,
+    )
+    return SimpleNamespace(
+        config=config,
+        items=[SimpleNamespace(nodeid=n) for n in items],
+        exitstatus=pytest.ExitCode.OK,
+        testsfailed=0,
+    )
+
+
+def test_the_old_flood_tests_extra_launches_fail_the_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The suite leg's regression, through conftest's real session-end hook: a whole run that
+    starts the committed processes passes, and the same run plus eight flood cases that each start
+    one more python fails, by eight."""
+    import conftest
+
+    def counted(extra: int) -> LaunchCounter:
+        counter = LaunchCounter()
+        counter.collected = {"tests/test_cli.py::t"}
+        counter.current = "tests/test_cli.py::t"
+        for _ in range(RATCHET["tests"]):
+            counter.audit("subprocess.Popen", ("git", ["git", "status"], None, None))
+        for _ in range(RATCHET["gdmutant"]):
+            counter.audit("subprocess.Popen", ("py", ["py", "-m", "gdmutant.cli"], None, None))
+        with counter.once_per_process("a template"):
+            for _ in range(RATCHET["once"]):
+                counter.audit("subprocess.Popen", ("git", ["git", "init"], None, None))
+        for case in range(extra):
+            counter.current = f"tests/test_bounded_output.py::test_a_flooded_run[{case}]"
+            counter.audit("subprocess.Popen", ("py", ["python", "-c", "flood"], None, None))
+        return counter
+
+    monkeypatch.setenv("CI", "true")
+    for extra, status in ((0, pytest.ExitCode.OK), (8, pytest.ExitCode.TESTS_FAILED)):
+        monkeypatch.setattr(conftest, "COUNTER", counted(extra))
+        monkeypatch.setattr(conftest, "_VERDICT", [])
+        session = _whole_run_session(["tests/test_cli.py::t"])
+        conftest.pytest_sessionfinish(session)
+        assert session.exitstatus == status, conftest._VERDICT
+    over = f"processes the tests started on {_PLATFORM}: {RATCHET['tests'] + 8}, over the committed"
+    assert any(
+        line.startswith(f"FAILED: {over} {RATCHET['tests']} by 8.") for line in conftest._VERDICT
+    )
+
+
+#: Two fixture test files with #410's flood sizes, sleeps and timeout, before and after its cut.
+_BEFORE_410 = {
+    "test_bounded_output.py": (
+        "_PEAK_BOUND = 4 * 1024 * 1024\n_FLOOD_MB = 64\n"
+        "time.sleep(1.0)\ntime.sleep(1.0)\nCommandRunner(x, timeout=5)\n"
+    ),
+    "test_godot_runner_output.py": (
+        "_FLOOD_MB = 16\n_CHUNK_LINES = 58255\n_TAIL_FLOOD_LINES = 58255\n"
+    ),
+}
+_AFTER_410 = {
+    "test_bounded_output.py": (
+        "_PEAK_BOUND = 2 * 1024 * 1024\n_FLOOD_MB = 64\n"
+        "time.sleep(0.5)\ntime.sleep(0.5)\nCommandRunner(x, timeout=2)\n"
+    ),
+    "test_godot_runner_output.py": (
+        "_FLOOD_MB = 2\n_CHUNK_LINES = 58255\n_TAIL_FLOOD_LINES = 1000\n"
+    ),
+}
+
+
+def test_undoing_410s_flood_cut_fails_the_work_pins(tmp_path: Path) -> None:
+    """The regression the launch count cannot see: #410 cut flood sizes, sleeps and a timeout and
+    started no fewer processes. Putting them back changes five pins, each named."""
+    measured = {}
+    for name, files in (("after", _AFTER_410), ("before", _BEFORE_410)):
+        (tmp_path / name).mkdir()
+        for file, source in files.items():
+            (tmp_path / name / file).write_text(source, encoding="utf-8")
+        measured[name] = measured_work(tmp_path / name)
+    assert work_problems(measured["after"], measured["after"]) == []
+    assert work_problems(measured["before"], measured["after"]) == [
+        "command-runner short-line flood, bytes per stream: 4194304, committed 2097152",
+        "Godot-runner memory flood, lines per stream: 932080, committed 116510",
+        "Godot-runner tail flood, lines per stream: 58255, committed 1000",
+        "seconds slept by tests (literal time.sleep calls): 2.0, committed 1.0",
+        "seconds of runner timeouts set by tests (literal timeout values): 5.0, committed 2.0",
+    ]
+
+
+def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
+    (tmp_path / "test_bounded_output.py").write_text("_FLOOD_MB = 64\n", encoding="utf-8")
+    (tmp_path / "test_godot_runner_output.py").write_text("", encoding="utf-8")
+    with pytest.raises(KeyError, match="_PEAK_BOUND"):
+        measured_work(tmp_path)
+
+
+def _live_runs(gut: int, rest: int) -> tuple[Counter[str], set[str]]:
+    here = "tests/test_selftest_live.py"
+    tests = {f"{here}::test_a[gut]", f"{here}::test_b[gut]", f"{here}::test_c", f"{here}::test_d"}
+    runs = Counter(
+        {
+            f"{here}::test_a[gut]": gut - 2,
+            f"{here}::test_b[gut]": 2,
+            f"{here}::test_c": rest - 2,
+            f"{here}::test_d": 2,
+        }
+    )
+    return runs, tests
+
+
+def test_e4bb58fs_extra_corpus_runs_fail_the_live_session_check() -> None:
+    """The live legs' regression: one more off-and-on run per runner, as e4bb58f added, is two
+    gdmutant runs over in each group, and each session fails by two."""
+    committed = {"gut": 16, "rest": 27}
+    addons = {"gut": True, "rest": True}
+    live = "test_selftest_live.py"
+    runs, tests = _live_runs(16, 27)
+    line, problems = launch_budget.live_verdict(
+        runs, tests, tests, live, addons, committed, ci=True, failed=False
+    )
+    assert problems == [], line
+    runs, tests = _live_runs(18, 29)
+    line, problems = launch_budget.live_verdict(
+        runs, tests, tests, live, addons, committed, ci=True, failed=False
+    )
+    assert "gdmutant runs this session: {'gut': 18, 'rest': 29}" in line
+    assert [p.split(". Something")[0] for p in problems] == [
+        "gdmutant runs by the gut tests this session (the GUT addon is installed and all 2 of its "
+        "tests ran): 18, over the committed 16 by 2",
+        "gdmutant runs by the rest tests this session (the GdUnit4 addon is installed and all 2 of "
+        "its tests ran): 29, over the committed 27 by 2",
+    ]
+
+
+def test_a_live_session_that_ran_part_of_a_group_is_not_judged_but_on_ci_must_judge_one() -> None:
+    committed = {"gut": 16, "rest": 27}
+    runs, tests = _live_runs(18, 29)
+    one = {"tests/test_selftest_live.py::test_c"}  # one test, by its id
+    addons = {"gut": True, "rest": True}
+    live = "test_selftest_live.py"
+    _, off_ci = launch_budget.live_verdict(
+        runs, tests, one, live, addons, committed, ci=False, failed=False
+    )
+    assert off_ci == []
+    _, on_ci = launch_budget.live_verdict(
+        runs, tests, one, live, addons, committed, ci=True, failed=False
+    )
+    assert on_ci and "checked no group" in on_ci[0]
+    _, under = launch_budget.live_verdict(
+        *_live_runs(15, 27), tests, live, addons, committed, ci=True, failed=False
+    )
+    assert under and "under the committed 16 by 1" in under[0]
