@@ -60,7 +60,7 @@ REPO = TESTS.parent
 RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     (
         "2026-11-30",
-        {"posix": (471, 0, 26), "nt": (471, 0, 25)},
+        {"posix": (470, 0, 26), "nt": (470, 0, 25)},
         "First count of a whole run, measured in CI after #410. POSIX has one more once-per-"
         "process launch: the uname the platform module runs and caches.",
     ),
@@ -569,39 +569,32 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
         pytest.skip("a mutation tool's copy of the tree has no history to compare with")
     logs = _logs()
     paths = sorted({path.relative_to(REPO).as_posix() for path, _ in logs.values()})
+    # One git launch whatever the checkout holds, so the suite's launch count cannot depend on
+    # whether origin/main exists: the first object asked for is origin/main itself.
+    asked = ["origin/main", *(f"origin/main:{path}" for path in paths)]
     done = subprocess.run(
         ["git", "cat-file", "--batch"],
         cwd=REPO,
-        input="".join(f"origin/main:{path}\n" for path in paths).encode(),
+        input="".join(f"{name}\n" for name in asked).encode(),
         capture_output=True,
         timeout=60,
         check=False,
     )
     if done.returncode != 0:
         pytest.skip(f"git cannot read this checkout: {done.stderr.decode(errors='replace')}")
-    sources: dict[str, str] = {}
+    found: dict[str, str] = {}
     out = done.stdout
-    for path in paths:
+    for name in asked:
         header, _, out = out.partition(b"\n")
         if header.endswith(b" missing"):
-            continue  # new on this branch, or no origin/main at all: checked below
+            continue
         size = int(header.split()[2])
-        sources[path], out = out[:size].decode("utf-8"), out[size + 1 :]
-    if not sources and not _main_exists():
+        found[name], out = out[:size].decode("utf-8"), out[size + 1 :]
+    if "origin/main" not in found:
         pytest.skip("this checkout has no origin/main to compare with")
+    sources = {path: found.get(f"origin/main:{path}", "") for path in paths}
     for name, (path, log) in logs.items():
         old = _assigned(sources.get(path.relative_to(REPO).as_posix(), ""), name)
         assert tuple(log[: len(old)]) == tuple(old), (
             f"{name} rewrites a line that is on main; add a new line instead"
         )
-
-
-def _main_exists() -> bool:
-    done = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "origin/main"],
-        cwd=REPO,
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    return done.returncode == 0
