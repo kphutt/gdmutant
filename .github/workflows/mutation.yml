@@ -193,6 +193,13 @@ jobs:
             exit 1
           fi
 
+      - name: Check the survivor count kept moving
+        if: steps.scope.outputs.run_full == 'true'
+        # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
+        # green. A flat stretch of 640 or more mutants (twice the clean run's longest, 320) fails
+        # here. The limit and its measurements are in scripts/check_mutmut_progress.py.
+        run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
+
       - name: Summarize — full mutation sweep skipped
         if: always() && steps.scope.outputs.run_full == 'false'
         run: |
