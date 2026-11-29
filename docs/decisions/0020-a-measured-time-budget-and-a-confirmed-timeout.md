@@ -51,8 +51,9 @@ A timeout counts as a kill. So a budget set too low turns a slow survivor into a
 raises the mutation score and hides the survivor: gdmutant's worst failure mode, a report that is
 quietly wrong. Every instinct says to solve that by keeping the budget generous.
 
-That instinct is what this ADR rejects. Stryker, PIT, Infection and mutant all wait out one
-wall-clock budget and record a kill, with nothing verifying that the suite was really stuck. A
+That instinct is what this ADR rejects. At least one other mutation tester, a PHP one, counts a
+timeout as a kill by default, and nothing in its documented options verifies that the suite was
+really stuck (see the [Correction](#correction-2026-11-29) for what was checked). A
 loose budget does not make that safe. It makes the same unverified guess behind a bigger number,
 and it costs the whole run.
 
@@ -120,7 +121,7 @@ floored at 10 s, capped at 600 s, and taking no worker count at all.
 * The constant absorbs variance and contention.
 
 ### How the numbers were chosen
-Stryker uses factor 1.5 with a 5000 ms constant and PIT uses 1.25 with 4000 ms. Those were not
+One JavaScript tester uses factor 1.5 with a 5000 ms constant and one Java tester uses 1.25 with 4000 ms. Those were not
 copied. The decomposition transfers, the numbers do not, because Godot's startup variance on
 Windows is worse than either runtime's.
 
@@ -135,7 +136,7 @@ Constant 8 s. The constant carries the contention allowance, which is what the w
 multiplier used to do badly. Measured worst case: the fixed cost ran 1.12 s above its worst solo
 reading with eight suites at once. 8 s is about seven times that, which leaves room for a machine
 with fewer cores than this one, a cold asset cache, or a virus scanner arriving at the wrong
-moment. It is also close to Stryker's 5 s, arrived at from a different direction.
+moment. It is also close to the 5 s constant one JavaScript tester uses, arrived at from a different direction.
 
 Floor 10 s, cap 600 s. Both unchanged. On a suite fast enough that the floor is the whole
 budget, the floor is already many times the real run.
@@ -294,3 +295,27 @@ removed rather than narrowed, because a smaller version of it would need the sam
 sentence now stops at the mechanism it can show. The reasoning is unaffected: watching markers is
 ruled out by the two facts that follow it, that a hung recorder writes no file to watch and that a
 per-mutant run uses an unmarked copy, neither of which depends on what any other tool does.
+
+## Correction (2026-11-29)
+
+A check of this ADR's prior-art claims against the tools' own pages found one sentence that was
+stated without a source and is only partly true. The decision does not change.
+
+### "all wait out one wall-clock budget and record a kill"
+
+The Context section said that four named mutation testers all wait out one budget and record a kill.
+No source was given. The sentence now makes the narrower claim about the one tool that was checked. One that can be checked,
+[one PHP tester's command-line options](https://infection.github.io/guide/command-line-options.html), says
+timed-out mutants are counted as killed by default, and then offers two ways to stop doing that:
+`--with-timeouts` "treats timed-out mutants as escaped instead of killed", and `--max-timeouts` "fails
+the build if the number of timed-out mutants exceeds the specified threshold". Its stated reason is
+that timeouts can hide real test gaps. So the accurate claim is narrower: by default a timeout is a
+kill there, and that tool lets you opt out. The other three tools were not re-checked, so the text
+no longer says anything about them. The argument here does not depend on it: gdmutant confirms a
+timeout by re-running the mutant, and that stands.
+
+### Tool names
+
+Names replaced with the technique where this ADR named other mutation testers (the Context section
+and "How the numbers were chosen"). The same replacement was made in the comment above
+`_TIMEOUT_FACTOR` in `gdmutant/engine/loop.py`. The link above is kept as a source.

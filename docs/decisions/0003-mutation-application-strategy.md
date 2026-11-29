@@ -18,7 +18,7 @@ exercise it. Options:
 
 - (a) Write the mutated file → run the suite → restore the original.
 - (b) Mutant schemata, or "switching": bake all mutants into one instrumented copy and toggle
-  each via a runtime switch (the PIT optimization). Fast (parse and instrument once) but complex and
+  each via a runtime switch (a technique one Java tester uses). Fast (parse and instrument once) but complex and
   language-specific.
 - (c) Copy the whole project per mutant: safe isolation, but slow and wasteful.
 
@@ -93,3 +93,7 @@ is a gap between two writes, not a truncation inside either one, and it is exact
 `docs/gdmutant-guide.md#how-gdmutant-writes-to-your-files` already describes. Only the "truncates in place" /
 "zero-length state" mechanism was wrong. Read `_write_source`'s own docstring for the current
 mechanism rather than from this record, per the guidance the first correction already gave.
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers. Source links are unchanged. The decision stands.

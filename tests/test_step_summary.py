@@ -35,7 +35,7 @@ def _gd(tmp_path: Path) -> Path:
 
 def test_job_summary_markdown_renders_score_tally_and_the_survivor_explanation() -> None:
     # The differentiator: the summary carries each survivor's gap/risk/start EXPLANATION (reused
-    # from survivor_report_fields — the same copy the console block and Stryker JSON carry), not
+    # from survivor_report_fields — the same copy the console block and the JSON report carry), not
     # just a location. Plus the score, the per-verdict tally, and the stable per-operator docs link.
     run = MutationRun(
         (

@@ -34,7 +34,7 @@ Refine the annotation and surface suppressed mutants instead of dropping them.
 - Reason. Trailing text after the marker or brackets is the human reason:
   `# gdmutant: ignore[comparison] equivalent at the boundary`.
 - Surface, don't drop, reversing 0004's rejected option (c). A suppressed mutant is still
-  *generated* but never run. It is classified `Ignored` (Stryker's `Ignored` `MutantStatus`),
+  *generated* but never run. It is classified `Ignored` (the mutation-testing-elements `Ignored` `MutantStatus`),
   carries its reason as the schema's `statusReason`, and is excluded from the mutation score
   (numerator *and* denominator), so suppressing a proven equivalent never dents the score. It also
   covers the benign or brittle-to-kill case (a reasoned `Ignored`, distinct from a proven
@@ -49,3 +49,7 @@ Refine the annotation and surface suppressed mutants instead of dropping them.
 - Reports now *show* suppressions (with reasons), so a reader sees what was excluded and why.
 - 0004 stays as the origin record. This ADR supersedes its "no mutants generated" and line-only-scope
   points. Whole-statement scope remains future work.
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers. Source links are unchanged. The decision stands.

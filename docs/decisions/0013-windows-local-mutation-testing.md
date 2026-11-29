@@ -20,7 +20,7 @@ mutants inside `Mutant.apply`/`describe_change` while a class-method-aware tool 
 surviving (25%) against the real suite. Real, uncaught survivors, sitting in a method mutmut can't
 see.
 
-ADR-0008 tried to close this with a manual, on-demand `cosmic-ray` spot-check, not wired into any
+ADR-0008 tried to close this with a manual, on-demand spot-check with a second Python tester, not wired into any
 hook, just a documented recipe to run by hand. It was superseded four days later, removed as "unused
 clutter": a check nobody has to run is a check nobody runs. The gap it measured never went away. The
 mechanism for checking it did.
@@ -34,14 +34,14 @@ the same process, exactly what `fork()`-per-mutant was avoiding). So closing the
 locally (the maintainer's machine is Windows) was never going to be "run mutmut a second time." It
 needed a different tool regardless.
 
-`cosmic-ray` was tried as that tool first (real Windows support, actively maintained).
+That second tester was tried as that tool first (real Windows support, actively maintained).
 It works, but measured on this machine it's architecturally much slower than mutmut per mutant, since every
 mutant pays a fresh subprocess start, import, and test-collection cost that mutmut's fork model skips. Worse,
 its `local` distributor is sequential by design, and its `http` distributor requires provisioning a
-separate full code copy per worker ([its own tutorial][cr-dist] does this manually: `mkdir worker1; cp
+separate full code copy per worker ([its own tutorial][py-distributed] does this manually: `mkdir worker1; cp
 mod.py worker1; ...`). Running several workers against one shared tree, as first tried here, is a
 misconfiguration its own docs call out, and it is exactly what caused a real incident: an
-interrupted or backgrounded `cosmic-ray` run left a mutation applied and unreverted in
+interrupted or backgrounded run of it left a mutation applied and unreverted in
 `gdmutant/engine/spans.py`, on disk, in the real working tree, twice. Git Bash's process tools
 (`ps`/`jobs`/`kill`) couldn't even see the native Windows processes responsible, and `tasklist` plus
 `taskkill /F` was required to stop them.
@@ -60,7 +60,7 @@ reachable from a hook instead of a recipe.
 poodle copies each mutant into a temp folder (`.poodle-temp/run-<id>/`, see `poodle/run.py`) and runs
 the suite from *that* copy, so the real source tree is never the mutation target and a hard kill can't
 corrupt it by construction rather than by discipline. (This is also what makes it viable as a routine hook
-rather than a supervised one-off run, unlike ADR-0008's cosmic-ray recipe.) Verified directly on this
+rather than a supervised one-off run, unlike ADR-0008's spot-check recipe.) Verified directly on this
 machine: killed a live 6-worker poodle run mid-flight (`taskkill /F` on every python process) and
 confirmed (a) `git status` was clean immediately, no restore step needed, and (b) no orphaned
 pytest or python processes were left running.
@@ -81,8 +81,8 @@ Two real config traps found getting a valid baseline, left here so they aren't r
 file) rather than sweeping the whole package. A full `gdmutant/` sweep is ~2,600 mutants, which even
 at poodle's real measured rate (~2.3s/mutant with 6 workers) is well over an hour, wrong for a manual
 pre-push hook. Diff-scoping mutation testing is the mainstream answer to this exact tradeoff, used by
-Google (["State of Mutation Testing at Google"][google-mt], ICSE-SEIP 2018) and by Stryker
-([`--since`][stryker-since]).
+large-scale industrial practice ([a published study of one company's mutation testing][industry-study], ICSE-SEIP 2018) and by
+one JavaScript tester ([its `--since` option][incremental-since]).
 
 ## Consequences
 - Local mutation testing on Windows works again, at a real, sane score (spot-checked:
@@ -93,10 +93,10 @@ Google (["State of Mutation Testing at Google"][google-mt], ICSE-SEIP 2018) and 
   accepted: the local run's job is "did my change just break test coverage," not "match CI's number."
 - poodle is a small, single-maintainer project (~1,500 downloads/month), a real supply-chain tradeoff
   next to mutmut's much larger install base. Accepted for a dev-only, advisory tool, and worth
-  revisiting if it goes quiet the way `mutatest` did (evaluated and rejected here for exactly that
+  revisiting if it goes quiet the way a third Python mutation tester did (evaluated and rejected here for exactly that
   reason, since it was last released 2022-02 and is incompatible with 3.11+ bytecode).
-- `cosmic-ray` is removed entirely, not kept as a fallback. Its dependency, config file
-  (`cosmic-ray.toml`), and the transitive `aiohttp`/`sqlalchemy`/etc. tree it pulled in are gone.
+- The second tester is removed entirely, not kept as a fallback. Its dependency, config file
+  (its config file), and the transitive `aiohttp`/`sqlalchemy`/etc. tree it pulled in are gone.
 - The named risk this ADR carries: [ADR-0008][adr8] tried a manual method-body check on 2026-07-19
   and it was deleted four days later for being an unrun recipe. This hook is different in kind, not
   just in tool, because it's a named, invocable pre-commit hook (`gdmutant-mutation`) rather than a
@@ -128,8 +128,12 @@ mutmut cannot run on this machine whatever it would mutate if it could.
 
 [397]: https://github.com/boxed/mutmut/issues/397
 [404]: https://github.com/boxed/mutmut/pull/404
-[cr-dist]: https://cosmic-ray.readthedocs.io/en/latest/tutorials/distributed/
+[py-distributed]: https://cosmic-ray.readthedocs.io/en/latest/tutorials/distributed/
 [poodle]: https://github.com/WiredNerd/poodle
-[google-mt]: https://research.google/pubs/state-of-mutation-testing-at-google/
-[stryker-since]: https://github.com/stryker-mutator/stryker-js/blob/master/docs/incremental.md
+[industry-study]: https://research.google/pubs/state-of-mutation-testing-at-google/
+[incremental-since]: https://github.com/stryker-mutator/stryker-js/blob/master/docs/incremental.md
 [adr8]: 0008-method-body-mutation-manual-spotcheck.md
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers or a company (a paper link label is now a plain description). Source links are unchanged. The decision stands.
