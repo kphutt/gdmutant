@@ -191,13 +191,36 @@ def test_a_gdmutant_process_is_counted_as_a_launch_and_as_a_run() -> None:
 # carries its reason. These pin both.
 
 
+#: Options the gate's pytest command may carry that leave the run whole. Anything else, a path,
+#: ``-k`` or a flag not listed here, has to be judged and added on purpose.
+_WHOLE_RUN_OPTIONS = re.compile(r"--durations=\d+|-q|-v|-ra|-rs")
+
+
+def _whole_run(text: str, key: str) -> list[str]:
+    """Each ``<key>: uv run pytest ...`` line in `text` that runs the whole suite."""
+    found = []
+    for line in text.splitlines():
+        match = re.match(rf"\s+{key}: uv run pytest(?P<rest>(?:\s+\S+)*)\s*$", line)
+        if match and all(_WHOLE_RUN_OPTIONS.fullmatch(word) for word in match["rest"].split()):
+            found.append(line.strip())
+    return found
+
+
 def test_the_gate_runs_the_whole_suite_so_the_ratchet_is_checked() -> None:
-    """`ci.yml`'s Verify step and the manual pre-commit hook must run a plain ``uv run pytest``:
-    any path or ``-k`` after it would turn the ratchet into a skip in the gate itself."""
+    """`ci.yml`'s Verify step and the manual pre-commit hook must run the whole suite: a path or
+    ``-k`` after ``uv run pytest`` would turn the ratchet into a skip in the gate itself."""
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     hooks = (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    assert re.search(r"^\s+run: uv run pytest\s*$", ci, re.MULTILINE), "Verify's pytest step moved"
-    assert re.search(r"^\s+entry: uv run pytest\s*$", hooks, re.MULTILINE), "the pytest hook moved"
+    assert _whole_run(ci, "run"), "Verify no longer runs the whole suite"
+    assert _whole_run(hooks, "entry"), "the pytest hook no longer runs the whole suite"
+
+
+def test_a_narrowed_gate_command_is_not_taken_for_a_whole_run() -> None:
+    assert _whole_run("        run: uv run pytest --durations=30", "run")
+    assert _whole_run("        run: uv run pytest", "run")
+    assert not _whole_run("        run: uv run pytest tests/test_cli.py", "run")
+    assert not _whole_run("        run: uv run pytest -k cli", "run")
+    assert not _whole_run("        run: GDMUTANT_GODOT=godot uv run pytest", "run")
 
 
 def test_every_change_to_the_ratchet_says_why() -> None:
