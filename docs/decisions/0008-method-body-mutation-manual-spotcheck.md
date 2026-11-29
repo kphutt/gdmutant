@@ -4,11 +4,11 @@ status: superseded
 created: 2026-07-19
 ---
 
-# Method-body mutation coverage: a manual cosmic-ray spot-check, not a second CI job
+# Method-body mutation coverage: a manual spot-check with a second Python mutation tester, not a second CI job
 
 ## Status
-Accepted, then superseded 2026-07-23: the manual cosmic-ray spot-check and its committed
-`cosmic-ray.toml` were removed as unused clutter, leaving mutmut as the sole mutation check. The
+Accepted, then superseded 2026-07-23: the manual spot-check and its committed
+config file were removed as unused clutter, leaving mutmut as the sole mutation check. The
 analysis below is kept as history. Corrected 2026-07-31: the blind spot this record measured is
 still exactly as wide as recorded, but the reason given for it was never the real one. See
 [Correction](#correction-2026-07-31).
@@ -23,12 +23,12 @@ not *mutation-measured*. This is a known mutmut 3.x limitation, its own docs say
 mutate code outside of functions, you can try using mutmut 2", and it is reproduced below (0 mutants
 in any class method).
 
-The candidate fix is cosmic-ray, evaluated hands-on:
+The candidate fix is a second Python mutation tester, evaluated hands-on:
 - It closes the gap. On `engine/runner.py` (the evaluation vehicle, a copy with a trivial
-  suite), mutmut generated 64 mutants (all in the one module-level function) while cosmic-ray produced
+  suite), mutmut generated 64 mutants (all in the one module-level function) while the second tester produced
   95, including 71 *inside* the three class methods mutmut skipped (`CommandRunner.run`=55,
   `SuiteResult.failed`=15, `.passed`=1), surfacing real survivors there (`capture_output=True`→`False`,
-  `returncode == 0`→`<= 0`). And on the shipped config's target `engine/mutants.py`, cosmic-ray finds
+  `returncode == 0`→`<= 0`). And on the shipped config's target `engine/mutants.py`, that tester finds
   20 mutation points, 16 of them inside `Mutant.apply`/`describe_change` (mutmut: 0), 5 surviving
   (25%) against the real suite, the same gap on the module this ADR ships a config for.
 - It is far heavier. Roughly 30x slower per mutant (a fresh `pytest` subprocess per mutant against
@@ -40,15 +40,15 @@ The candidate fix is cosmic-ray, evaluated hands-on:
 Wiring a second, 30x-slower mutation job into per-commit CI, to measure 24 methods that are already
 unit-tested, is exactly the over-engineering gdmutant's "finishing beats features / minimal-but-real
 tooling" values warn against. But pure document-and-defer leaves the method bodies permanently
-*unmeasurable*, and the evaluation proved cosmic-ray both closes the gap and finds real survivors.
+*unmeasurable*, and the evaluation proved that tester both closes the gap and finds real survivors.
 
 ## Decision
-Do not add cosmic-ray to CI. Keep the honest scope disclosure in `docs/mutation-testing.md`, and
-add a manual, on-demand cosmic-ray spot-check for the method bodies: a committed scoped config
-(`cosmic-ray.toml`) plus a recipe. cosmic-ray stays a throwaway `uv run --with cosmic-ray`
+Do not add the second tester to CI. Keep the honest scope disclosure in `docs/mutation-testing.md`, and
+add a manual, on-demand spot-check for the method bodies: a committed scoped config
+plus a recipe. It stays a throwaway `uv run --with <that tester>`
 invocation (the project env, so gdmutant is importable), not a dev dependency, so the standing
 toolchain and lockfile stay lean. Run it by hand when the method-heavy
-modules change (commit first, because like mutmut and gdmutant itself, cosmic-ray mutates in place).
+modules change (commit first, because like mutmut and gdmutant itself, it mutates in place).
 
 ## Consequences
 - The method bodies become spot-checkable on demand without any per-commit CI cost or a second
@@ -106,3 +106,7 @@ CI and reached for an on-demand check instead, and that argument rests on the ga
 the cost of standing measurement, both of which hold at today's measurement. What changes is only
 the sentence a reader would otherwise carry away about mutmut: it is not module-level-only, it is
 decorator-shy.
+
+## Correction (2026-11-29)
+
+Names replaced with the technique where this ADR named other mutation testers. Source links are unchanged. The decision stands.

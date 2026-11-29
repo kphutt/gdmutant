@@ -839,9 +839,9 @@ def test_plain_beat_every_is_a_tenth_of_the_file_but_never_zero() -> None:
 
 
 def test_a_forced_heartbeat_always_closes_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    # stryker-js#5929: a progress reporter that never shows the work reaching its end. Under PLAIN a
-    # whole file can finish inside one interval and emit nothing at all, so the end of a file forces
-    # a line — that is the only guarantee a log gets one.
+    # One JavaScript tester's issue 5929: a progress reporter that never shows the work reaching
+    # its end. Under PLAIN a whole file can finish inside one interval and emit nothing at
+    # all, so the end of a file forces a line — that is the only guarantee a log gets one.
     from gdmutant.engine import loop as loop_mod
 
     monkeypatch.setattr(loop_mod.time, "monotonic", lambda: 1000.0)

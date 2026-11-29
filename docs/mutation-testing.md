@@ -61,9 +61,14 @@ rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py`
 measurement behind it). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
-A full mutmut sweep from a clean checkout takes about 65 minutes. mutmut does keep a hash of each
-function's source in `mutants/` and re-tests only the functions that changed, but a CI run starts
-without that folder, so every sweep there is a full one. A pull request never gets one, even when
+A full mutmut sweep from a clean checkout takes about 65 minutes. mutmut keeps what it has done in
+`mutants/`: a hash of each function's source and each mutant's result. Per its README (the version
+pinned in `uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source
+changed, and it skips mutants that already have a result. A changed dependency or build file does not
+re-test anything by default: mutmut warns and keeps the cached results, unless `on_dependency_change`
+is set to `rerun`. To benefit, a CI run has to persist `mutants/` from one run to the next; a run that
+starts without that folder is a full sweep, and today's CI does start without it, so every sweep there
+is a full one. A pull request never gets one, even when
 the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying
 that cost on every push for a number that mostly doesn't move isn't worth it. Only a push to `main`
 (a change that already landed) can trigger the full sweep, and even then only if that diff touches
