@@ -21,10 +21,9 @@ What git can't show: facts that are neither a design decision (those go in `docs
 Rules for every budget:
 
 - Timing uses the median of at least 3 runs and only warns.
-- A regression is accepted only with a ratchet change and a recorded justification.
 - A work-count check runs before the timing.
 - Each leg names its environment.
-- Accepting a regression needs a recorded justification.
+- Accepting a regression needs a ratchet change and a recorded justification.
 
 | Leg | Now | Any-design floor | Budget | Ratio (budget to floor's upper end) |
 |---|---|---|---|---|
