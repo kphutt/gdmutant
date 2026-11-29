@@ -53,6 +53,14 @@ uv run python scripts/dev.py build   # uv build
 It is not a replacement for `scripts/verify_local.py` below, which is the one command that mirrors
 the full CI `verify` job and is what you run before opening a pull request.
 
+A whole `uv run pytest` ends with a ratchet on the number of processes the suite started
+(`RATCHET_LOG` in `tests/test_speed_budget.py`, printed under "launch ratchet" on every run), and
+the live self-test ends each session by checking its gdmutant runs against a committed number
+(`RUNS_LOG` in `tests/test_selftest_live.py`). Both fail when the count goes up. On CI they also
+fail when it goes down, and name the lower number to commit. `WORK_LOG` pins the flood sizes,
+sleeps and timeouts the suite's tests use. Change any of these numbers only by adding a log line
+that says why.
+
 Three suites are env-gated and stay out of a plain `uv run pytest` (so `verify` stays
 Godot-free). Run them when touching the adapter, runners, parallelism, or CLI file-handling:
 
@@ -155,6 +163,9 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   mutation baseline instead of skipping it). A test that reads the repository through git or a
   path has to expect that copy, and treat an empty answer there as the copy talking, not a bug to
   chase.
+- A rule that behaves differently under CI must be checked against every workflow that runs the
+  whole suite (ci.yml, publish.yml, mutation.yml, the release rehearsal).
+  `tests/test_speed_budget.py`'s `_WHOLE_SUITE_STEPS` lists them, and fails when a new one appears.
 - Sensitive paths (CI, scripts, toolchain, the mutation-operator catalog, and the GDScript
   adapter) are listed in `CODEOWNERS` for documentation only. It enforces no review (a sole
   maintainer can't approve their own PR). `main` requires a pull request and, alongside
