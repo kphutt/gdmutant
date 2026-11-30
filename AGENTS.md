@@ -206,7 +206,8 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
 - `docs/mutation-testing.md`: the suite is mutation-tested against itself.
 - [`docs/benchmarking.md`](docs/benchmarking.md): timing gdmutant's own engine, and watching the trend.
 - [`docs/speed.md`](docs/speed.md): the speed work on gdmutant's own CI legs. Its charts are drawn
-  from `docs/data/` by `scripts/plot_speed_history.py`; rerun it after changing a CSV.
+  from `docs/data/` by `scripts/plot_speed_history.py`; `scripts/fetch_speed_history.py` re-collects
+  the CSVs (it needs `gh` and the network, so no test runs it).
 - `docs/decisions/NNNN-*.md`: append-only ADRs (`ls` is the index).
 - [`docs/releasing.md`](docs/releasing.md): the maintainer runbook for cutting a release to PyPI.
 - [`docs/credits.md`](docs/credits.md): third-party licenses.

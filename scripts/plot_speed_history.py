@@ -2,7 +2,7 @@
 
 Each chart shows one CI leg's time against the date, its budget as a dashed line, and the pull
 requests that changed it as labelled vertical lines. The left panel is the whole window. The right
-panel zooms in on the last day, when most of the speed work landed within a few hours.
+panel zooms in on 29 Nov 16:00 to 30 Nov 06:00 UTC, the 14 hours in which most of the fixes landed.
 
 The SVG is written by hand, with no plotting library, so the output depends only on the CSVs and
 this file. `tests/test_plot_speed_history.py` redraws every chart and compares it with the
@@ -10,11 +10,12 @@ committed file, so a chart cannot drift from its data.
 
     uv run python scripts/plot_speed_history.py            # rewrite the SVGs
     uv run python scripts/plot_speed_history.py --check    # exit 1 if any SVG is out of date
-    uv run python scripts/plot_speed_history.py --summary  # print each leg's before and now
+    uv run python scripts/plot_speed_history.py --summary  # print the figures the report quotes
 
 "Before" and "now" follow one rule for every main-branch leg: the median of the last 5 successful
 main runs before the pull request that fixed the leg, and the median of the successful main runs
-after the last one (up to 5). `docs/speed.md` quotes those figures.
+after the last one (up to 5). `docs/speed.md` quotes those figures, and the sweep figures from
+`sweep_facts`. `scripts/fetch_speed_history.py` re-collects the CSVs.
 """
 
 from __future__ import annotations
@@ -48,6 +49,10 @@ TOP, BOTTOM = 104, 304
 LEFT_X = (64, 478)
 RIGHT_X = (522, 800)
 WINDOW = (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 11, 30, 12, tzinfo=UTC))
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+# The sharded runs from this one on keep the known timeouts in shards of their own: the design the
+# pull request now proposes. Earlier runs tried other designs.
+CURRENT_SHARD_DESIGN = "2026-11-30T03:18:00Z"
 ZOOM = (datetime(2026, 11, 29, 16, tzinfo=UTC), datetime(2026, 11, 30, 6, tzinfo=UTC))
 
 
@@ -61,7 +66,8 @@ class Chart:
     budget: float
     unit: str  # "s" or "min": the y axis unit; the CSVs always hold seconds
     fixing_prs: tuple[int, ...] = ()  # the PRs that fixed the leg, for the before/now rule
-    notes: tuple[tuple[str, str], ...] = ()  # (run id, text) direct labels in the zoomed panel
+    # Direct labels in the zoomed panel: (run id, text, dx, dy, anchor) from that run's point.
+    notes: tuple[tuple[str, str, int, int, str], ...] = ()
 
 
 CHARTS = (
@@ -103,7 +109,10 @@ CHARTS = (
         "mutmut step on one runner, or start to score across shards; ubuntu-24.04",
         20 * 60,
         "min",
-        notes=(("46318750461", "one runner"), ("46354669228", "sharded")),
+        notes=(
+            ("46318750461", "one runner", -8, 4, "end"),
+            ("46342472675", "sharded", 0, -10, "middle"),
+        ),
     ),
 )
 
@@ -144,8 +153,9 @@ def _style(row: dict[str, str], chart: Chart) -> tuple[str, str]:
     if chart.name != "sweep":
         return "main", "full" if row["run_conclusion"] == "success" else "hollow"
     series = "main" if row["source"] == "main" else "branch"
-    if row["source"] == "branch-sharded":
-        # The merge job checks that every mutant got exactly one verdict, so a success is whole.
+    if series == "branch":
+        # A sharded run's merge job checks that every mutant got exactly one verdict, and a
+        # one-runner sweep fails its job when it does not reach N/N, so a success is whole.
         return series, "full" if row["run_conclusion"] == "success" else "hollow"
     if not row["mutants_tested"]:
         return series, "cross"
@@ -168,17 +178,22 @@ def _point(x: float, y: float, colour: str, shape: str, label: str) -> str:
     )
 
 
+def _day(moment: datetime) -> str:
+    """`30 Nov`, the same on every machine (`%b` follows the locale)."""
+    return f"{moment.day} {MONTHS[moment.month - 1]}"
+
+
 def _x_ticks(panel: str) -> list[tuple[datetime, str]]:
     if panel == "left":
         days = [datetime(2026, m, d, tzinfo=UTC) for m, d in ((10, 1), (10, 15), (11, 1), (11, 15))]
         days.append(datetime(2026, 11, 30, tzinfo=UTC))
-        return [(day, day.strftime("%d %b").lstrip("0")) for day in days]
+        return [(day, _day(day)) for day in days]
     ticks = []
     moment = ZOOM[0]
     while moment <= ZOOM[1]:
         text = moment.strftime("%H:%M")
         if moment.hour == 0:
-            text = moment.strftime("%d %b ").lstrip("0") + text
+            text = f"{_day(moment)} {text}"
         ticks.append((moment, text))
         moment += timedelta(hours=4)
     return ticks
@@ -229,7 +244,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
         f'fill="{GRID}" opacity="0.6"/>'
     )
     out.append(
-        f'<text x="{RIGHT_X[0]}" y="{BOTTOM + 52}" font-size="11" fill="{MUTED}">'
+        f'<text x="{RIGHT_X[0]}" y="{BOTTOM + 36}" font-size="11" fill="{MUTED}">'
         "Right: 29 Nov 16:00 to 30 Nov 06:00 (shaded at left)</text>"
     )
     # Y grid and labels, shared by both panels.
@@ -269,7 +284,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
                 f'text-anchor="{anchor}">{escape(text)}</text>'
             )
     out.append(
-        f'<text x="{LEFT_X[0]}" y="{BOTTOM + 52}" font-size="11" fill="{MUTED}">'
+        f'<text x="{LEFT_X[0]}" y="{BOTTOM + 36}" font-size="11" fill="{MUTED}">'
         "Dates and times are UTC</text>"
     )
     # PR markers, labels staggered so close ones do not overlap.
@@ -286,16 +301,21 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
             last_in_row[row] = x
             label_y = TOP - 8 - 12 * row
             out.append(
-                f'<line x1="{_f(x)}" y1="{label_y + 3}" x2="{_f(x)}" y2="{BOTTOM}" '
+                f'<line x1="{_f(x)}" y1="{TOP}" x2="{_f(x)}" y2="{BOTTOM}" '
                 f'stroke="{MUTED}" stroke-width="1" stroke-dasharray="2 3">'
                 f"<title>{escape('#' + marker['pr'] + ': ' + marker['what'])}</title></line>"
+            )
+            # A short solid tick joins a staggered label to the top of its line.
+            out.append(
+                f'<line x1="{_f(x)}" y1="{label_y + 3}" x2="{_f(x)}" y2="{TOP}" '
+                f'stroke="{MUTED}" stroke-width="1"/>'
             )
             out.append(
                 f'<text x="{_f(x + 3)}" y="{label_y}" font-size="11" fill="{INK_2}">'
                 f"#{escape(marker['pr'])}</text>"
             )
-    # Runs: a thin line through each source of runs (never joining two kinds of sweep), then the
-    # points.
+    # Runs: a thin line through each source of runs, never joining two kinds of sweep and, on the
+    # sweep chart, only through whole sweeps, then every point.
     colours = {"main": BLUE, "branch": ORANGE}
     sources = sorted({row.get("source", "main") for row in rows})
     for name in panels:
@@ -305,6 +325,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
                 (row, value)
                 for row, value in zip(rows, values, strict=True)
                 if row.get("source", "main") == source
+                and (chart.name != "sweep" or _style(row, chart)[1] == "full")
             ]
             coords = [
                 f"{_f(x_of(name, _when(row['date_utc'])))},{_f(y_of(value))}"
@@ -328,12 +349,11 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
     # A few direct labels, in the zoomed panel only.
     by_id = {row["run_id"]: value for row, value in zip(rows, values, strict=True)}
     by_when = {row["run_id"]: _when(row["date_utc"]) for row in rows}
-    for run_id, text in chart.notes:
+    for run_id, text, dx, dy, anchor in chart.notes:
         x, y = x_of("right", by_when[run_id]), y_of(by_id[run_id])
         out.append(
-            f'<text x="{_f(x + 4)}" y="{_f(y - 10)}" font-size="11" fill="{INK_2}" '
-            'text-anchor="end">'
-            f"{escape(text)}</text>"
+            f'<text x="{_f(x + dx)}" y="{_f(y + dy)}" font-size="11" fill="{INK_2}" '
+            f'text-anchor="{anchor}">{escape(text)}</text>'
         )
     # Budget line across both panels.
     yb = y_of(budget)
@@ -357,16 +377,23 @@ def _legend(chart: Chart) -> list[str]:
             (BLUE, "full", "main, every mutant tested"),
             (BLUE, "hollow", "main, stopped early"),
             (BLUE, "cross", "main, no mutant count in log"),
-            (ORANGE, "full", "branch run, finished"),
-            (ORANGE, "hollow", "branch run, failed"),
+            (ORANGE, "full", "branch, finished"),
+            (ORANGE, "hollow", "branch, failed or cancelled"),
         ]
     else:
         items = [(BLUE, "full", "run passed"), (BLUE, "hollow", "run failed or cancelled")]
-    out, x, y = [], 20.0, HEIGHT - 14
-    for colour, shape, text in items:
-        out.append(_point(x + 4, y - 4, colour, shape, text))
-        out.append(f'<text x="{_f(x + 14)}" y="{y}" font-size="11" fill="{INK_2}">{text}</text>')
-        x += 24 + 6.2 * len(text)
+    # Two rows: main runs, then branch runs (the suite charts need only the first).
+    out = []
+    for row, y in ((0, HEIGHT - 26), (1, HEIGHT - 10)):
+        x = 20.0
+        for colour, shape, text in items:
+            if (colour == ORANGE) != bool(row):
+                continue
+            out.append(_point(x + 4, y - 4, colour, shape, text))
+            out.append(
+                f'<text x="{_f(x + 14)}" y="{y}" font-size="11" fill="{INK_2}">{text}</text>'
+            )
+            x += 24 + 6.2 * len(text)
     return out
 
 
@@ -399,6 +426,49 @@ def summary() -> dict[str, tuple[float, int, float, int]]:
     return result
 
 
+def _minutes(seconds: str) -> str:
+    return f"{float(seconds) / 60:.1f}"
+
+
+def sweep_facts() -> dict[str, list[str]]:
+    """The sweep figures `docs/speed.md` quotes, in minutes to one decimal, oldest run first.
+
+    These are the columns the sweep chart does not draw (waits, mutant counts) and the medians the
+    report computes from it, so a test can check the report against the CSV.
+    """
+    rows = read_rows("sweep")
+    one = [r for r in rows if r["source"] == "branch-one-runner"]
+    sharded = [r for r in rows if r["source"] == "branch-sharded"]
+    done = [r for r in sharded if r["run_conclusion"] == "success"]
+    current = [r for r in done if r["date_utc"] >= CURRENT_SHARD_DESIGN]
+    stopped = [r for r in rows if r["source"] == "main" and r["timed_out"] == "yes"]
+    return {
+        "one-runner finished": [
+            _minutes(r["seconds"]) for r in one if r["run_conclusion"] == "success"
+        ],
+        "one-runner stopped": [
+            _minutes(r["seconds"]) for r in one if r["run_conclusion"] != "success"
+        ],
+        "sharded finished": [_minutes(r["seconds"]) for r in done],
+        "sharded finished median": [_minutes(str(_median([float(r["seconds"]) for r in done])))],
+        "sharded current design": [_minutes(r["seconds"]) for r in current],
+        "sharded current design median": [
+            _minutes(str(_median([float(r["seconds"]) for r in current])))
+        ],
+        "sharded failed": [
+            _minutes(r["seconds"]) for r in sharded if r["run_conclusion"] != "success"
+        ],
+        "sharded waits over 5 min": [
+            _minutes(r["wait_seconds"]) for r in sharded if float(r["wait_seconds"] or 0) > 300
+        ],
+        "main time limit hits": [
+            f"{int(r['mutants_tested']):,} of {int(r['mutants_total']):,}"
+            for r in stopped
+            if r["mutants_tested"]
+        ],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if any SVG is out of date")
@@ -407,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary:
         for name, (before, nb, now, nn) in summary().items():
             print(f"{name}: before {before:g} s (n={nb}), now {now:g} s (n={nn})")
+        for name, figures in sweep_facts().items():
+            print(f"sweep, {name}: {', '.join(figures)}")
         return 0
     stale = []
     for path, text in render_all().items():

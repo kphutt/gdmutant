@@ -61,8 +61,8 @@ rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py`
 measurement behind it). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
-A full mutmut sweep from a clean checkout took 58 and 84 minutes in two runs on one CI runner on
-2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before it finished.
+A full mutmut sweep from a clean checkout took 58 and 84 minutes in the two of five runs on one CI
+runner that finished, both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before it finished.
 Splitting the sweep across runners is in progress; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in
 `mutants/`: a hash of each function's source and each mutant's result. Per its README (the version
 pinned in `uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source
