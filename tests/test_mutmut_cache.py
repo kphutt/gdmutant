@@ -87,6 +87,7 @@ def _reads(**modules: Any) -> dict[str, Any]:
         "global_wildcard": False,
         "modules": entries,
         "files": {},
+        "wildcard_files": [],
     }
 
 
@@ -883,3 +884,21 @@ def test_the_reference_sweep_has_its_own_uncancelled_concurrency_group() -> None
     assert "schedule" in concurrency["group"] and "reference" in concurrency["group"]
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
     assert "schedule" in workflow[True]
+
+
+def test_a_read_through_a_tests_helper_counts_for_every_module(tmp_path: Path) -> None:
+    # conftest's fixtures and helpers serve modules that never import them.
+    reads = _reads()
+    reads["files"]["tests/conftest.py"] = ["docs/other.md"]
+    plan, _ = _plan(tmp_path, reads, _write("docs/other.md", "changed\n"))
+    assert set(MODULES) <= set(plan.affected_modules)
+
+
+def test_a_process_started_inside_imported_code_makes_its_importers_wildcards(
+    tmp_path: Path,
+) -> None:
+    entry = {"reads": [], "wildcard": False, "closure": ["scripts/lib.py"]}
+    reads = _reads(**{"tests/test_k.py": entry})
+    reads["wildcard_files"] = ["scripts/lib.py"]
+    plan, _ = _plan(tmp_path, reads, _write("docs/other.md", "changed\n"))
+    assert plan.affected_modules == ["tests/test_k.py"]

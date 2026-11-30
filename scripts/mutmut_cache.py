@@ -99,7 +99,7 @@ KEY_FILES = (
 #: mutmut's copy list reads `pyproject.toml`. A recorder that stopped working records nothing, and
 #: nothing recorded would otherwise mean "no test reads anything", the most dangerous answer.
 READS_SENTINEL = ("tests/test_mutation_baseline_inputs.py", "pyproject.toml")
-READS_FORMAT = 2
+READS_FORMAT = 3
 
 #: scripts/check_mutmut_progress.py's limit. A run that re-tests fewer mutants than this cannot
 #: produce a flat stretch that long, so that check cannot fire on it.
@@ -360,13 +360,18 @@ def module_footprint(module: str, reads: dict[str, Any]) -> tuple[set[str], set[
 
     A read is recorded against every code file on the stack when it happens, so a cache inside an
     imported helper that only its first caller fills still counts for every module that imports it.
+    The helpers under `tests/` (conftest and what it imports) serve every module, imported or not,
+    so their reads count for every module too. A process started inside imported code makes every
+    module that imports it read everything.
     """
     entry = reads["modules"][module]
     closure = set(entry.get("closure", ())) | {module}
+    helpers = {code for code in reads["files"] if is_test_helper(code)}
     footprint = set(entry["reads"])
-    for code in closure:
+    for code in closure | helpers:
         footprint |= set(reads["files"].get(code, ()))
-    return footprint, closure, bool(entry.get("wildcard"))
+    wildcard = bool(entry.get("wildcard")) or bool(closure & set(reads.get("wildcard_files", ())))
+    return footprint, closure, wildcard
 
 
 def affected_by_data(
@@ -375,7 +380,8 @@ def affected_by_data(
     """Test modules whose verdicts a changed file can move. Raises Cold when the file was read
     outside any one module, so every test may depend on it."""
     if reads.get("global_wildcard"):
-        raise Cold("the record says some code started a subprocess outside any one test module")
+        why = "; ".join(reads.get("global_reasons", [])[:3]) or "no reason recorded"
+        raise Cold(f"the record says some code read unknowably outside any one test module ({why})")
     footprints = {m: module_footprint(m, reads) for m in reads["modules"]}
     hit: set[str] = set()
     changed = list(changed)

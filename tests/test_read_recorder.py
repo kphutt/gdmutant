@@ -110,7 +110,7 @@ def test_reads_listings_and_processes_are_attributed_to_the_running_module(
     assert modules["tests/test_v.py"]["wildcard"] is True  # os.system: always a wildcard
 
 
-def test_reads_outside_a_module_in_a_shared_fixture_or_a_tests_helper_are_global(
+def test_reads_outside_a_module_or_in_a_shared_fixture_are_global(
     tmp_path: Path,
 ) -> None:
     root = _tree(tmp_path)
@@ -131,9 +131,12 @@ def test_reads_outside_a_module_in_a_shared_fixture_or_a_tests_helper_are_global
             list(shared.read(root))
         """,
     )
-    assert set(got["global"]) >= {"docs/a.md", "gdmutant/", "docs/"}
+    assert set(got["global"]) >= {"docs/a.md", "gdmutant/"}
     assert got["modules"]["tests/test_x.py"]["reads"] == []
-    assert got["modules"]["tests/test_y.py"]["reads"] == []
+    # A read through a tests/ helper belongs to the module and to the helper, whose reads the
+    # planner hands to every module.
+    assert got["modules"]["tests/test_y.py"]["reads"] == ["docs/"]
+    assert "docs/" in got["files"]["tests/shared.py"]
 
 
 def test_a_read_through_a_helper_is_recorded_against_the_helper_too(tmp_path: Path) -> None:
@@ -214,13 +217,6 @@ def test_nothing_is_recorded_or_written_while_a_mutant_runs(tmp_path: Path) -> N
 
 def test_every_phase_where_the_unmutated_suite_runs_is_recorded() -> None:
     assert {"", "stats", "list_all_tests"} == read_recorder.RECORDING_PHASES
-
-
-def test_shared_helpers_are_derived_from_the_path() -> None:
-    assert read_recorder.is_shared_helper("tests/conftest.py")
-    assert read_recorder.is_shared_helper("tests/template_cache.py")
-    assert not read_recorder.is_shared_helper("tests/test_cli.py")
-    assert not read_recorder.is_shared_helper("scripts/dev.py")
 
 
 def test_bookkeeping_and_bytecode_are_not_recorded() -> None:

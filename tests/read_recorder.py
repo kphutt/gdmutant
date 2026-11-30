@@ -20,13 +20,16 @@ What gets recorded:
   files outside `gdmutant/` it holds a reference to once collected, found by walking its globals.
 - per code file (`files`): every read made while that file had a frame on the stack. A cache inside
   an imported helper is filled by its first caller only, so the second caller never shows up as
-  reading anything; through `closure`, every module that imports the helper inherits its reads.
+  reading anything; through `closure`, every module that imports the helper inherits its reads,
+  and the planner gives every module the reads of the helpers under `tests/` (conftest and what
+  it imports), which serve every module whether imported or not. `wildcard_files` names the code
+  files a process was started from; every module importing one is a wildcard too.
 - `global`: reads that cannot be pinned to one module: anything outside a test or a module's
-  collection, inside a session- or package-scoped fixture, inside a helper under `tests/` that is
-  not a test module, or a code load of a file outside `gdmutant/` and `tests/` while a test runs
-  (a later importer would get it from `sys.modules` without a read). A change to a global read
-  invalidates the whole cache, and so does a process started outside any module, or any error
-  inside this hook (`global_wildcard`): a recorder that fails must not fail open.
+  collection, inside a session- or package-scoped fixture, or a code load of a file outside
+  `gdmutant/` and `tests/` while a test runs (a later importer would get it from `sys.modules`
+  without a read). A change to a global read invalidates the whole cache, and so does a process
+  started outside any module, or any error inside this hook (`global_wildcard`, with the first
+  reasons in `global_reasons`): a recorder that fails must not fail open.
 
 Not recorded: loading `gdmutant/` source as code (any change to a source file resets it and its
 importers anyway, and reading it as text still is recorded), a test module loading itself, calls
@@ -85,7 +88,7 @@ SOURCE_DIR = "gdmutant/"
 _SPAWN_EVENTS = frozenset({"os.system", "os.posix_spawn", "os.exec", "os.spawn", "os.startfile"})
 _EVENTS = frozenset({"open", "os.listdir", "os.scandir", "subprocess.Popen"}) | _SPAWN_EVENTS
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 
 class _State:
@@ -99,8 +102,10 @@ class _State:
         self.global_depth = 0  # >0 inside a session- or package-scoped fixture
         self.modules: dict[str, dict[str, Any]] = {}
         self.files: dict[str, set[str]] = {}
+        self.wildcard_files: set[str] = set()
         self.global_reads: set[str] = set()
         self.global_wildcard = False
+        self.global_reasons: list[str] = []  # why, for the first few times, so a run can say
 
 
 _STATE = _State()
@@ -148,12 +153,6 @@ def is_test_module(rel: str) -> bool:
     return rel.startswith("tests/") and name.startswith("test_") and name.endswith(".py")
 
 
-def is_shared_helper(rel: str) -> bool:
-    """Code under `tests/` that is not a test module (conftest, template_cache, ...): its state is
-    shared by every module, so what it reads is global. Derived from the path, not a list."""
-    return rel.startswith("tests/") and rel.endswith(".py") and not is_test_module(rel)
-
-
 def _tree_rel(filename: str) -> str | None:
     """A code file's path relative to the root when it is part of the tree (not a library, not
     this module), else None."""
@@ -187,11 +186,7 @@ def _entry(module: str) -> dict[str, Any]:
 
 
 def _is_global(code_files: set[str]) -> bool:
-    return (
-        _STATE.module is None
-        or bool(_STATE.global_depth)
-        or any(is_shared_helper(f) for f in code_files)
-    )
+    return _STATE.module is None or bool(_STATE.global_depth)
 
 
 def note(rel: str, code_files: set[str], *, directory: bool = False) -> None:
@@ -269,15 +264,26 @@ def _confined_outside(args: object, cwd: object) -> bool:
     return True
 
 
+def _mark_global(reason: str) -> None:
+    _STATE.global_wildcard = True
+    if len(_STATE.global_reasons) < 20:
+        _STATE.global_reasons.append(reason)
+
+
 def note_process(code_files: set[str], args: object = None, cwd: object = None) -> None:
     """A started process reads what it likes, unless it is provably confined outside the tree."""
     if args is not None and _confined_outside(args, cwd):
         return
     if _is_global(code_files):
-        _STATE.global_wildcard = True
+        _mark_global(f"process started by {sorted(code_files)} in {_STATE.module}: {args!r:.200}")
     else:
         assert _STATE.module is not None
         _entry(_STATE.module)["wildcard"] = True
+        # A process started inside shared code (a template build, say) may run once for several
+        # modules; every module that imports that code inherits the wildcard through `closure`.
+        for code in code_files:
+            if not code.startswith(SOURCE_DIR):
+                _STATE.wildcard_files.add(code)
 
 
 def _hook(event: str, args: tuple[Any, ...]) -> None:
@@ -309,8 +315,8 @@ def _hook(event: str, args: tuple[Any, ...]) -> None:
             rel = relative(target, root)
             if rel is not None:
                 note(rel, code_files, directory=True)
-    except Exception:  # noqa: BLE001 - see above
-        _STATE.global_wildcard = True
+    except Exception as exc:  # noqa: BLE001 - see above
+        _mark_global(f"recorder error on {event}: {exc!r:.200}")
 
 
 def install(root: Path, out: Path) -> None:
@@ -378,8 +384,8 @@ def note_closure(module: str, obj: types.ModuleType) -> None:
     try:
         if recording():
             _entry(module)["closure"] |= code_closure(obj) - {module}
-    except Exception:  # noqa: BLE001 - see _hook
-        _STATE.global_wildcard = True
+    except Exception as exc:  # noqa: BLE001 - see _hook
+        _mark_global(f"closure error for {module}: {exc!r:.200}")
 
 
 def snapshot() -> dict[str, Any]:
@@ -387,6 +393,7 @@ def snapshot() -> dict[str, Any]:
         "version": FORMAT_VERSION,
         "global": sorted(_STATE.global_reads),
         "global_wildcard": _STATE.global_wildcard,
+        "global_reasons": _STATE.global_reasons,
         "modules": {
             name: {
                 "reads": sorted(entry["reads"]),
@@ -396,6 +403,7 @@ def snapshot() -> dict[str, Any]:
             for name, entry in sorted(_STATE.modules.items())
         },
         "files": {name: sorted(reads) for name, reads in sorted(_STATE.files.items())},
+        "wildcard_files": sorted(_STATE.wildcard_files),
     }
 
 
