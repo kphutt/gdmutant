@@ -221,7 +221,7 @@ Every input and output, and how to pin a version, is in
 
 ## How changes are made
 
-Every change lands as a small reviewed pull request. The maintainer's own pull requests also get an
+Every change lands as a small reviewed pull request. The maintainer's own pull requests get an
 automated review, which checks each one against its stated intent, and against the backlog row it
 cites when it cites one. Each finding is fixed before merge, deferred to a follow-up, or declined,
 and the PR's thread says which. A few of the times review caught something real:
