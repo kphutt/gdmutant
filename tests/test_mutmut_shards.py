@@ -10,6 +10,7 @@ must still give a valid plan.
 
 from __future__ import annotations
 
+import importlib.machinery
 import importlib.util
 import json
 import re
@@ -306,15 +307,30 @@ def test_the_workflow_target_with_measured_plan_and_merge_times_picks_the_cap() 
             "MUTATION_SHARD_OVERHEAD_MINUTES",
         )
     )
-    # 148 core-minutes: cold sweep 46312995193's measured total.
-    count = shards.shard_count(
-        148 * 60,
-        cap=int(env["MUTATION_MAX_SHARDS"]),
-        target_min=float(env["MUTATION_TARGET_MINUTES"]),
-        overhead_min=fixed,
-        cores=int(env["MUTATION_CORES"]),
-    )
-    assert count == int(env["MUTATION_MAX_SHARDS"])
+    # 148 core-minutes: cold sweep 46312995193's measured total. 104: sweep 46379816778's normal
+    # shards, with the hang guard on and the timeouts on shards of their own.
+    for core_minutes in (148, 104):
+        count = shards.shard_count(
+            core_minutes * 60,
+            cap=int(env["MUTATION_MAX_SHARDS"]),
+            target_min=float(env["MUTATION_TARGET_MINUTES"]),
+            overhead_min=fixed,
+            cores=int(env["MUTATION_CORES"]),
+            spread=float(env["MUTATION_RUNNER_SPREAD"]),
+        )
+        assert count == int(env["MUTATION_MAX_SHARDS"]), core_minutes
+
+
+def test_the_runner_spread_shrinks_what_one_shard_may_take() -> None:
+    # 15 minutes less 6 leaves 9 on 4 cores: 2,160 core-seconds on a runner as fast as the costs,
+    # and half that on one twice as slow. With no time left there is no budget at all.
+    assert shards.shard_budget(target_min=15, overhead_min=6, cores=4, spread=1.0) == 2160
+    assert shards.shard_budget(target_min=15, overhead_min=6, cores=4, spread=2.0) == 1080
+    assert shards.shard_budget(target_min=15, overhead_min=6, cores=4, spread=0.5) == 2160
+    assert shards.shard_budget(target_min=6, overhead_min=6, cores=4, spread=1.0) is None
+    total = 9 * 60 * 4 * 3
+    assert shards.shard_count(total, cap=8, target_min=15, overhead_min=6, cores=4) == 3
+    assert shards.shard_count(total, cap=8, target_min=15, overhead_min=6, cores=4, spread=2) == 6
 
 
 def test_known_timeouts_get_shards_of_their_own_one_per_core_balanced_by_cost() -> None:
@@ -327,6 +343,25 @@ def test_known_timeouts_get_shards_of_their_own_one_per_core_balanced_by_cost() 
     capped, left = shards.split_timeouts(costs, classes, cores=4, cap=2)
     assert [len(x) for x in capped] == [4, 4] and len(left) == 2  # the rest go to normal shards
     assert shards.split_timeouts({"a": 1.0}, {"a": "killed"}, cores=4, cap=6) == ([], [])
+
+
+def test_with_a_budget_timeouts_share_the_fewest_shards_that_hold_their_cost() -> None:
+    # GM-72. Twenty timeouts of 45 s each, the shape of sweep 46379816778 once its hang guard
+    # stopped them: 900 core-seconds. A 600 core-second budget holds them in two shards, several
+    # per core, where one per core took five.
+    costs = {f"t{i:02}": 45.0 for i in range(20)} | {"a": 1.0}
+    classes = dict.fromkeys(costs, "timeout") | {"a": "killed"}
+    parts, left = shards.split_timeouts(costs, classes, cores=4, cap=6, budget=600)
+    assert sorted(len(x) for x in parts) == [10, 10] and left == []
+    assert sorted(n for x in parts for n in x) == sorted(n for n in costs if n != "a")
+    # The cap still holds: what fits no shard under the budget goes to the normal shards.
+    capped, left = shards.split_timeouts(costs, classes, cores=4, cap=1, budget=600)
+    assert [len(x) for x in capped] == [13] and len(left) == 7
+    # One timeout costlier than a whole budget still gets a shard, alone.
+    big = {"huge": 5000.0, "t": 45.0}
+    parts, left = shards.split_timeouts(big, dict.fromkeys(big, "timeout"), 4, 6, budget=600)
+    assert sorted(parts) == [["huge"], ["t"]] and left == []
+    assert shards.split_timeouts({"a": 1.0}, {"a": "killed"}, 4, 6, budget=600) == ([], [])
 
 
 def test_the_merge_job_runs_the_drift_check() -> None:
@@ -977,3 +1012,189 @@ def test_the_guard_step_fails_a_guard_that_ran_but_timed_nothing(
     _guard_log(shard, [{"mutant": n, "stopped": None, "closest": None} for n in ("a", "b")])
     assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 1
     assert "timed no call in any of them" in capsys.readouterr().out
+
+
+# --- the plan's mutated tree, kept by every shard ------------------------------------------------
+
+
+def _tree_root(tmp_path: Path, name: str = "root") -> Path:
+    """A checkout with mutmut's settings, two source files, and mutmut's copy of each."""
+    root = tmp_path / name
+    (root / "pkg").mkdir(parents=True)
+    (root / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["pkg"]\n')
+    (root / "pkg" / "m.py").write_text("def f():\n    return 1\n")
+    (root / "pkg" / "py.typed").write_text("")
+    (root / "mutants" / "pkg").mkdir(parents=True)
+    (root / "mutants" / "pkg" / "m.py").write_text("def f():\n    return 2  # mutated\n")
+    (root / "mutants" / "pkg" / "py.typed").write_text("")
+    return root
+
+
+def test_check_tree_keeps_a_tree_that_matches_and_dates_it_now(tmp_path: Path) -> None:
+    root = _tree_root(tmp_path)
+    plan = tmp_path / "plan"
+    assert shards.main(["tree", str(plan), str(root)]) == 0
+    tree = json.loads((plan / "tree.json").read_text())
+    assert sorted(tree["files"]) == ["pkg/m.py", "pkg/py.typed"]
+    mutated = root / "mutants" / "pkg" / "m.py"
+    old = 946684800  # 2000-01-01: older than the source, so mutmut would generate it again
+    shards.os.utime(mutated, (old, old))
+    assert shards.main(["check-tree", str(plan), str(root)]) == 0
+    # mutmut keeps a mutated copy only while it is newer than its source.
+    assert mutated.stat().st_mtime > (root / "pkg" / "m.py").stat().st_mtime
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        pytest.param(
+            lambda r: (r / "pkg" / "m.py").write_text("def f():\n    return 3\n"),
+            "differs from the source",
+            id="a-different-source",
+        ),
+        pytest.param(
+            lambda r: (r / "mutants" / "pkg" / "m.py").write_text("damaged"),
+            "is not the one the plan generated",
+            id="a-damaged-mutated-copy",
+        ),
+        pytest.param(
+            lambda r: (r / "mutants" / "pkg" / "py.typed").write_text("x"),
+            "is not the one the plan generated",
+            id="a-changed-copied-file",
+        ),
+        pytest.param(
+            lambda r: (r / "mutants" / "pkg" / "m.py").unlink(),
+            "did not arrive with the plan",
+            id="a-missing-mutated-copy",
+        ),
+        pytest.param(
+            lambda r: (r / "pkg" / "new.py").write_text(""),
+            "in this checkout but not in the plan's tree",
+            id="a-new-source-file",
+        ),
+        pytest.param(
+            lambda r: (r / "pkg" / "m.py").unlink(),
+            "not in this checkout",
+            id="a-removed-source-file",
+        ),
+        pytest.param(
+            lambda r: (r / "mutants" / "pkg" / "stale.py").write_text(""),
+            "no source file the plan recorded",
+            id="a-mutated-module-with-no-source",
+        ),
+    ],
+)
+def test_check_tree_fails_on_any_tree_it_cannot_vouch_for(
+    tmp_path: Path, change: Any, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _tree_root(tmp_path)
+    plan = tmp_path / "plan"
+    assert shards.main(["tree", str(plan), str(root)]) == 0
+    change(root)
+    capsys.readouterr()
+    assert shards.main(["check-tree", str(plan), str(root)]) == 1
+    assert expected in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param(None, id="no-record"),
+        pytest.param("{not json", id="unreadable"),
+        pytest.param(json.dumps({"format": 1, "source_paths": ["pkg"], "files": {}}), id="empty"),
+        pytest.param(json.dumps({"format": 99, "files": {"a": {}}}), id="another-format"),
+    ],
+)
+def test_check_tree_fails_without_a_record_to_check_against(
+    tmp_path: Path, record: str | None
+) -> None:
+    root = _tree_root(tmp_path)
+    plan = tmp_path / "plan"
+    plan.mkdir()
+    if record is not None:
+        (plan / "tree.json").write_text(record)
+    assert shards.main(["check-tree", str(plan), str(root)]) == 1
+
+
+def test_the_tree_record_fails_on_a_source_without_a_mutated_copy_or_no_source(
+    tmp_path: Path,
+) -> None:
+    root = _tree_root(tmp_path)
+    (root / "mutants" / "pkg" / "m.py").unlink()
+    assert shards.main(["tree", str(tmp_path / "plan"), str(root)]) == 1
+    empty = _tree_root(tmp_path, "empty")
+    for path in (empty / "pkg").iterdir():
+        path.unlink()
+    assert shards.main(["tree", str(tmp_path / "plan2"), str(empty)]) == 1
+
+
+def _timestamp_pyc(source: Path) -> Path:
+    import py_compile
+
+    stamp = py_compile.PycInvalidationMode.TIMESTAMP
+    return Path(py_compile.compile(str(source), doraise=True, invalidation_mode=stamp))
+
+
+def test_relabel_keeps_the_code_and_makes_the_pyc_hash_checked(tmp_path: Path) -> None:
+    source = tmp_path / "m.py"
+    source.write_text("VALUE = 41 + 1\n")
+    pyc = _timestamp_pyc(source)
+    before = pyc.read_bytes()
+    assert shards.relabel_pyc(source) is True
+    after = pyc.read_bytes()
+    assert after[:4] == before[:4] and after[16:] == before[16:]  # same magic, same code
+    assert int.from_bytes(after[4:8], "little") == 0b11  # hash-based and checked (PEP 552)
+    assert after[8:16] == importlib.util.source_hash(source.read_bytes())
+    # Python's own loader now takes it whatever the source's date, and refuses it once the
+    # source's bytes change: that is what lets a shard trust it after a download re-dates it.
+    shards.os.utime(source, (1, 1))
+    loader = importlib.machinery.SourceFileLoader("m", str(source))
+    namespace: dict[str, Any] = {}
+    exec(loader.get_code("m"), namespace)  # noqa: S102 - the module this test just wrote
+    assert namespace["VALUE"] == 42
+    assert pyc.read_bytes() == after  # read from the pyc, not compiled and written again
+    source.write_text("VALUE = 0\n")
+    namespace = {}
+    exec(loader.get_code("m"), namespace)  # noqa: S102
+    assert namespace["VALUE"] == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda s: s.write_text("VALUE = 43\n"), id="source-rewritten"),
+        pytest.param(lambda s: shards.os.utime(s, (5, 5)), id="source-redated"),
+    ],
+)
+def test_relabel_removes_a_pyc_python_would_not_trust(tmp_path: Path, change: Any) -> None:
+    source = tmp_path / "m.py"
+    source.write_text("VALUE = 42\n")
+    pyc = _timestamp_pyc(source)
+    change(source)
+    assert shards.relabel_pyc(source) is False
+    assert not pyc.exists()
+
+
+def test_relabel_without_a_pyc_does_nothing(tmp_path: Path) -> None:
+    source = tmp_path / "m.py"
+    source.write_text("VALUE = 42\n")
+    assert shards.relabel_pyc(source) is False
+
+
+def test_every_shard_and_the_retest_keep_the_plans_tree_and_check_it_first() -> None:
+    workflow = _workflow()
+    plan = workflow["jobs"]["plan"]["steps"]
+    runs = [s.get("run", "") for s in plan]
+    stats = next(i for i, r in enumerate(runs) if "mutmut run" in r)
+    tree = next(i for i, r in enumerate(runs) if "mutmut_shards.py tree shards ." in r)
+    assert stats < tree  # after the stats run, whose bytecode it hands on
+    upload = next(s for s in plan if s.get("name") == "Upload the plan")
+    assert "mutants/gdmutant/" in upload["with"]["path"]
+    shard = workflow["jobs"]["shard"]["steps"]
+    runs = [s.get("run", "") for s in shard]
+    check = next(i for i, r in enumerate(runs) if "mutmut_shards.py check-tree shards ." in r)
+    assert check < next(i for i, r in enumerate(runs) if "mutmut run" in r)
+    merge = workflow["jobs"]["merge"]["steps"]
+    retest = next(s for s in merge if s.get("name") == "Re-test them in a fresh process")["run"]
+    copy = retest.index("cp -r plan/mutants/gdmutant .recheck/mutants/")
+    assert copy < retest.index("check-tree plan/shards .recheck") < retest.index('mutmut" run')

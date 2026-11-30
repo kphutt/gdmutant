@@ -82,9 +82,11 @@ the same commit, and a merge job checks that every mutant got exactly one verdic
 was assigned to before it scores the whole. The only thing kept between runs is each mutant's
 measured cost, which decides where it runs and never what it is judged to be. The plan picks the
 fewest shards that should finish within a target wall time, capped at a runner limit, and balances
-them by cost. Known timeouts get shards of their own, so one sweep can use up to 14 runners;
-GitHub runs a limited number of an account's jobs at once (20 on the Free plan, 40 on Pro) and
-queues the rest. `scripts/mutmut_shards.py` has the details, including the classes and the pending
+them by cost. Known timeouts get shards of their own, as few as hold their measured cost, so one
+sweep can use up to 12 runners. GitHub runs a limited number of an account's jobs at once (20 on
+the Free plan, 40 on Pro) and queues the rest. The plan also hands its mutated copy of the source,
+and the bytecode compiled for it, to every shard, which checks each file against the plan's record
+and keeps it rather than generating and compiling it again. `scripts/mutmut_shards.py` has the details, including the classes and the pending
 state that later stages can use. A pull request never gets a sweep, even when
 the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying
 that cost on every push for a number that mostly doesn't move isn't worth it. Only a push to `main`
