@@ -602,9 +602,57 @@ def test_cmd_drift_lists_lost_survivors_and_says_what_it_compared(
     assert "lost=1" in (tmp_path / "out").read_text()
 
 
-def test_cmd_drift_fails_when_restored_costs_matched_no_survivor(tmp_path: Path) -> None:
-    plan_dir = _drift_tree(tmp_path, _drift_plan({NAMES[0]: "killed"}), {NAMES[0]: 1})
+def test_cmd_drift_warns_and_passes_when_restored_costs_matched_no_survivor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "killed"})
+    plan["costs"] |= {"entries": 6, "survivors_in_file": 3, "matched": 1, "matched_survivors": 0}
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 1})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    captured = capsys.readouterr()
+    assert "::warning::" in captured.err and "compared nothing" in captured.err
+    assert "No drift comparison this sweep" in captured.out
+
+
+def test_cmd_drift_fails_when_matched_survivors_never_reached_the_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "killed"})
+    plan["costs"] |= {"matched": 1, "matched_survivors": 2}  # broken: claimed, then none here
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 1})
     assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 1
+
+
+def test_an_all_stale_costs_file_warns_for_one_sweep_and_the_next_compares_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Every entry's function changed since (a refactor), so the plan matches nothing.
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    monkeypatch.setenv("GITHUB_SHA", "sweep1")
+    stale = {n: {"seconds": 1.0, "class": "survived", "hash": "old"} for n in NAMES}
+    results, stats, costs, root = _plan_inputs(tmp_path, _costs_file(stale))
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
+    plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
+    assert plan["costs"]["matched"] == 0 and plan["costs"]["dropped_changed"] == len(NAMES)
+    # Sweep 1: some survive, some do not; with nothing matched, drift warns and passes.
+    swept = {
+        "gdmutant/m.py.meta": _meta({n: 0 for n in NAMES if n.startswith(F)}),
+        "gdmutant/n.py.meta": _meta({f"{G}__mutmut_1": 1}),
+    }
+    sweep1 = tmp_path / "sweep1"
+    _write_tree(sweep1, swept)
+    assert shards.cmd_drift(tmp_path / "plan", sweep1, tmp_path / "lost1.txt") == 0
+    assert "compared nothing" in capsys.readouterr().err
+    # Its costs are saved as usual...
+    assert shards.cmd_costs(sweep1, costs) == 0
+    # ...so the next plan matches again and its drift check really compares.
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan2") == 0
+    plan2 = json.loads((tmp_path / "plan2" / "plan.json").read_text())
+    assert plan2["costs"]["matched"] == len(NAMES)
+    assert shards.cmd_drift(tmp_path / "plan2", sweep1, tmp_path / "lost2.txt") == 0
+    assert "compared 5 last-run survivors" in capsys.readouterr().out
 
 
 def test_cmd_drift_allows_a_first_sweep_and_needs_a_plan(

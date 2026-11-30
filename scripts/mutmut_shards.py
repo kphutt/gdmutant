@@ -196,7 +196,10 @@ def costs_for(
     info = {
         "restored": last is not None,
         "commit": (last or {}).get("commit"),
+        "entries": len(known),
+        "survivors_in_file": sum(1 for e in known.values() if e.get("class") == "survived"),
         "matched": matched,
+        "matched_survivors": sum(1 for n in names if classes[n] == "survived"),
         "dropped_changed": changed,
         "source": (
             f"last run's durations for {matched} of {len(names)} mutants "
@@ -647,17 +650,36 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
         f"{len(lost)} no longer survive and are re-tested in a fresh process. {new_killed} mutants "
         "with no last verdict were killed; they have nothing to compare with."
     )
-    if plan.get("costs", {}).get("restored") and compared == 0:
+    info = plan.get("costs", {})
+    _set_output("lost", str(len(lost)))
+    if info.get("restored") and compared == 0:
+        if info.get("matched_survivors", 0) > 0:
+            # The plan matched survivors in unchanged functions, yet none reached the comparison:
+            # the matching between the plan and this check is broken, and that stays broken.
+            print(
+                f"::error::the plan matched {info['matched_survivors']} last-run survivor(s) in "
+                "unchanged functions, but the drift check compared none; the matching is broken",
+                file=sys.stderr,
+            )
+            return 1
+        # Loud for one sweep, never red for good: every restored entry is stale (a refactor, a
+        # mutmut bump that renames mutants) or the last sweep had no survivor in an unchanged
+        # function. This sweep's costs are saved as usual, so the next one compares again.
         print(
-            "::error::a costs file was restored but matched no last-run survivor, so the drift "
-            "check would compare nothing; the costs or the plan's matching is broken",
+            f"::warning::the restored costs file ({info.get('entries', 0)} entries, "
+            f"{info.get('survivors_in_file', 0)} survivors) matched {info.get('matched', 0)} "
+            "mutant(s) and no survivor in an unchanged function, so this sweep's drift check "
+            "compared nothing; the next sweep compares against this one's verdicts",
             file=sys.stderr,
         )
-        return 1
-    if not plan.get("costs", {}).get("restored"):
+        print(
+            "- **No drift comparison this sweep:** no last-run survivor is in an unchanged "
+            "function (all stale, or none survived)."
+        )
+        return 0
+    if not info.get("restored"):
         # Allowed-empty, on purpose: a first sweep has no last verdicts to compare with.
         print("- No costs from a last sweep, so there were no survivors to compare with.")
-    _set_output("lost", str(len(lost)))
     return 0
 
 
