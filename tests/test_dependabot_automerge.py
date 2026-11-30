@@ -1,6 +1,6 @@
-"""scripts/dependabot_automerge.py: merge a Dependabot uv patch or minor update only after Litmus
-reviewed its exact head and the lockfile changes only what the commit says, and refuse on any
-doubt (GM-20)."""
+"""scripts/dependabot_automerge.py: merge a Dependabot uv patch or minor update only after an
+automated review covered its exact head and the lockfile changes only what the commit says, and
+refuse on any doubt (GM-20)."""
 
 from __future__ import annotations
 
@@ -27,10 +27,23 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 REPO_NAME = "kphutt/gdmutant"
 REQUIRED = [("Verify (ubuntu-24.04)", "github-actions"), ("Socket Security: Project Report", "s")]
 
-LITMUS_BODY = (
-    "> [!NOTE]\n> Automated review. An AI wrote this, not a project maintainer.\n\n"
-    f"Head {SHA[:7]}.\n\n**Verdict: safe-looking patch bump, 5/5.**\n\n"
-    "Counts: P1 0, P2 0, P3 0 (grounded 0, opinion 0).\nRound: 1/3\n"
+#: The summary shape the automated reviewer posts on this repository today, modelled on review
+#: 6121506467 on #453 with every count at zero and a 5/5 verdict. It writes its counts twice: a
+#: "Counts:" line and a "Round N of M:" line.
+REVIEW_BODY = (
+    "> [!NOTE]\n> Automated review. An AI wrote this, not a project maintainer. It's advisory only"
+    " and never blocks or approves the merge.\n\n"
+    f"Head {SHA[:7]}.\n\n"
+    "## Operator review brief\n"
+    "- Required checks at this head (read, not re-run): all passed.\n"
+    "- Findings: none.\n"
+    "- Hunks that need human eyes: the `ruff` block in `uv.lock`.\n\n"
+    "## Summary\n"
+    "Verdict: lockfile-only patch bump to a dev tool, consistent and clean; 5/5.\n\n"
+    "Counts: P1 0, P2 0, P3 0 (grounded 0, opinion 0).\n"
+    "Round 1 of 6: P1 0, P2 0, P3 0\n"
+    "Self-check: suspected 0, proved 0, killed 0, demoted 0.\n"
+    "Round: 1/6\n"
 )
 
 PYPI = {"registry": "https://pypi.org/simple"}
@@ -127,7 +140,7 @@ def _snap(
                 "state": "COMMENTED",
                 "user": {"login": "kphutt"},
                 "commit_id": SHA,
-                "body": LITMUS_BODY,
+                "body": REVIEW_BODY,
             }
         ],
         threads={
@@ -408,7 +421,7 @@ def test_candidates_are_dependabot_uv_branches_only() -> None:
     assert not am.is_candidate({})
 
 
-# --- Litmus -------------------------------------------------------------------------------------
+# --- the automated review -----------------------------------------------------------------------
 
 
 def _review(snap: Any, **over: Any) -> Any:
@@ -423,54 +436,95 @@ def _review(snap: Any, **over: Any) -> Any:
         {"user": None},
         {"commit_id": "f" * 40},
         {"commit_id": SHA[:7]},
-        {"body": LITMUS_BODY.replace("Automated review", "Review")},
-        {"body": LITMUS_BODY.replace(f"Head {SHA[:7]}", "Head fffffff")},
-        {"body": LITMUS_BODY.replace(f"Head {SHA[:7]}.", "Head is the latest.")},
-        {"body": LITMUS_BODY + f"\nHead {SHA[:8]}.\n"},
-        {"body": LITMUS_BODY.replace(f"Head {SHA[:7]}.", f"Old head was {SHA[:7]}.")},
+        {"body": REVIEW_BODY.replace("Automated review", "Review")},
+        {"body": REVIEW_BODY.replace(f"Head {SHA[:7]}", "Head fffffff")},
+        {"body": REVIEW_BODY.replace(f"Head {SHA[:7]}.", "Head is the latest.")},
+        {"body": REVIEW_BODY + f"\nHead {SHA[:8]}.\n"},
+        {"body": REVIEW_BODY.replace(f"Head {SHA[:7]}.", f"Old head was {SHA[:7]}.")},
         {"body": None},
     ],
 )
-def test_a_review_that_does_not_name_this_head_from_litmus_does_not_count(
+def test_a_review_that_does_not_name_this_head_from_the_reviewer_does_not_count(
     over: dict[str, Any],
 ) -> None:
     verdict, reason = _decide(_review(_snap(), **over))
-    assert verdict == am.REFUSE and "no Litmus review" in reason
+    assert verdict == am.REFUSE and "no automated review" in reason
 
 
 def test_the_full_head_sha_in_the_body_counts() -> None:
-    body = LITMUS_BODY.replace(f"Head {SHA[:7]}.", f"Head {SHA}.")
+    body = REVIEW_BODY.replace(f"Head {SHA[:7]}.", f"Head {SHA}.")
     assert _decide(_review(_snap(), body=body))[0] == am.MERGE
 
 
 @pytest.mark.parametrize(
     ("body", "words"),
     [
-        (LITMUS_BODY.replace("5/5", "4/5"), "scores 4/5"),
-        (LITMUS_BODY.replace("5/5", "4.5/5"), "scores 4.5/5"),
-        (LITMUS_BODY.replace("5/5", "five out of five"), "0 scores"),
-        (LITMUS_BODY + "\nAn earlier round was 5/5.\n", "2 scores"),
-        (LITMUS_BODY.replace("P3 0", "P3 1"), "lists findings"),
-        (LITMUS_BODY.replace("P1 0", "P1 2"), "lists findings"),
-        (LITMUS_BODY.replace("Counts: P1 0, P2 0, P3 0", "Counts: none"), "0 finding counts"),
-        (LITMUS_BODY + "Counts: P1 0, P2 0, P3 0\n", "2 finding counts"),
+        (REVIEW_BODY.replace("5/5", "4/5"), "scores 4/5"),
+        (REVIEW_BODY.replace("5/5", "4.5/5"), "scores 4.5/5"),
+        (REVIEW_BODY.replace("5/5", "five out of five"), "0 scores"),
+        (REVIEW_BODY + "\nAn earlier round was 5/5.\n", "2 scores"),
+        (REVIEW_BODY.replace("P3 0", "P3 1"), "lists findings"),
+        (REVIEW_BODY.replace("P1 0", "P1 2"), "lists findings"),
+        (
+            REVIEW_BODY.replace("Round 1 of 6: P1 0, P2 0, P3 0", "Round 1 of 6: P1 0, P2 0, P3 1"),
+            "lists findings (P1 0, P2 0, P3 1)",
+        ),
+        (
+            REVIEW_BODY.replace("Counts: P1 0, P2 0, P3 0", "Counts: P1 0, P2 1, P3 0"),
+            "lists findings (P1 0, P2 1, P3 0)",
+        ),
     ],
 )
-def test_a_litmus_review_without_exactly_one_clean_5_of_5_refuses(body: str, words: str) -> None:
+def test_a_review_without_exactly_one_clean_5_of_5_refuses(body: str, words: str) -> None:
     verdict, reason = _decide(_review(_snap(), body=body))
     assert verdict == am.REFUSE and words in reason
 
 
-def test_every_litmus_review_on_the_head_has_to_pass_not_just_the_newest() -> None:
+def _without_counts(body: str) -> str:
+    return "\n".join(line for line in body.splitlines() if "P1 0, P2 0, P3 0" not in line)
+
+
+def test_the_current_summary_shape_with_two_zero_counts_lines_merges() -> None:
+    assert REVIEW_BODY.count("P1 0, P2 0, P3 0") == 2
+    assert _decide(_review(_snap(), body=REVIEW_BODY)) == (am.MERGE, "")
+
+
+@pytest.mark.parametrize(
+    ("counts", "words"),
+    [
+        ("", "has no finding counts line"),
+        ("Counts: none.", "has no finding counts line"),
+        ("Counts: `P1 n, P2 n, P3 n`", "has no finding counts line"),
+        ("Counts: xP1 0, P2 0, P3 0", "has no finding counts line"),
+        ("Counts: P10 0, P2 0, P3 0", "has no finding counts line"),
+        ("Counts: P10, P2 0, P3 0", "has no finding counts line"),
+        ("Counts: P1 0 / P2 0 / P3 1", "lists findings (P1 0, P2 0, P3 1)"),
+        ("Counts: **P1** 0, **P2** 0, **P3** 1", "lists findings (P1 0, P2 0, P3 1)"),
+        ("Counts: P1: 0; P2: 2; P3: 0", "lists findings (P1 0, P2 2, P3 0)"),
+    ],
+)
+def test_a_missing_or_nonzero_counts_line_in_any_spelling_refuses(counts: str, words: str) -> None:
+    body = _without_counts(REVIEW_BODY) + "\n" + counts + "\n"
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and words in reason
+
+
+def test_a_nonzero_count_beside_zero_lines_still_refuses() -> None:
+    body = REVIEW_BODY + "Also: **P1** 0, **P2** 0, **P3** 1\n"
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and "P3 1" in reason
+
+
+def test_every_automated_review_on_the_head_has_to_pass_not_just_the_newest() -> None:
     snap = _snap()
-    older = dict(snap.reviews[0], id=3, body=LITMUS_BODY.replace("5/5", "3/5"))
+    older = dict(snap.reviews[0], id=3, body=REVIEW_BODY.replace("5/5", "3/5"))
     snap.reviews.insert(0, older)
     assert _decide(snap)[0] == am.REFUSE
 
 
 def test_a_low_score_on_an_older_head_does_not_block_the_new_one() -> None:
     snap = _snap()
-    old = dict(snap.reviews[0], id=3, commit_id="f" * 40, body=LITMUS_BODY.replace("5/5", "2/5"))
+    old = dict(snap.reviews[0], id=3, commit_id="f" * 40, body=REVIEW_BODY.replace("5/5", "2/5"))
     snap.reviews.insert(0, old)
     assert _decide(snap)[0] == am.MERGE
 

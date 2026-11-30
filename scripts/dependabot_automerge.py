@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge Dependabot uv lockfile patch and minor updates once Litmus has reviewed their exact head.
+"""Merge Dependabot uv lockfile patch and minor updates once an automated review covers their head.
 
 `.github/workflows/dependabot-automerge.yml` runs this on a schedule, from `main`'s copy of this
 file (GM-20). Each run looks once at every open pull request on a `dependabot/uv/` branch and merges
@@ -16,11 +16,11 @@ and the next run looks again.
   comparison of plain release versions (anything else, a pre-release included, refuses). No
   package's `source` changed, no download URL moved to a different host, and nothing outside the
   package list changed.
-- Litmus has reviewed the current head: a review by `LITMUS_LOGIN` whose `commit_id` is the head
-  SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line that is a
-  prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and exactly one
-  `P1 n, P2 n, P3 n` line (all zero). Every such review on the head has to pass, not just the
-  newest. No review on the pull request may be requesting changes.
+- An automated review covers the current head: a review by `REVIEW_LOGIN` whose `commit_id` is
+  the head SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line
+  that is a prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and at least one
+  `P1 n, P2 n, P3 n` line, every one of them all zero. Every such review on the head has to pass,
+  not just the newest. No review on the pull request may be requesting changes.
 - Every review thread is resolved, read through GraphQL, which refuses past one page.
 - Every required check, derived from the workflow files by `scripts/harden_github.py` (the script
   that sets branch protection), has a successful newest run from the expected app on the head, and
@@ -28,7 +28,7 @@ and the next run looks again.
 
 It merges with `gh pr merge --squash --match-head-commit <sha>`, so GitHub refuses the merge if the
 head moved after the look. It never passes `--admin` and never enables auto-merge, which would merge
-whatever head the pull request has when its checks pass, possibly a commit Litmus never saw.
+whatever head the pull request has when its checks pass, possibly a commit no review saw.
 
 A pull request that is not ready yet, or never will be, is reported and left alone. The run exits 1
 only when an answer could not be read or a merge failed.
@@ -62,12 +62,12 @@ import harden_github  # noqa: E402  (a sibling script, found through the line ab
 ALLOWED_BUMPS = frozenset({"patch", "minor"})
 BRANCH_PREFIX = "dependabot/uv/"  # the ecosystem: Dependabot names each branch after it
 ALLOWED_FILES = frozenset({"uv.lock"})
-LITMUS_LOGIN = "kphutt"
+REVIEW_LOGIN = "kphutt"
 REQUIRED_SCORE = 5.0
 
 DEPENDABOT_LOGIN = "dependabot[bot]"
 BASE_BRANCH = "main"
-LITMUS_BANNER = "Automated review"
+REVIEW_BANNER = "Automated review"
 LOCKFILE = "uv.lock"
 
 ACTIONS_APP = "github-actions"
@@ -82,7 +82,10 @@ MERGE, WAIT, REFUSE = "merge", "wait", "refuse"
 
 _HEAD_LINE = re.compile(r"^Head ([0-9a-f]{7,40})\.?\s*$", re.MULTILINE)
 _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
-_COUNTS = re.compile(r"P1 (\d+), P2 (\d+), P3 (\d+)")
+#: A findings-count line: "P1 0, P2 0, P3 0", and the looser spellings a reviewer may drift to
+#: ("P1 0 / P2 0 / P3 1", "**P1** 0, **P2** 0, **P3** 1", "P1: 0; P2: 0; P3: 0"), so a nonzero
+#: count written another way is still read as one rather than skipped.
+_COUNTS = re.compile(r"\bP1\b[\s*:]*(\d+)[\s*,/;|]+P2\b[\s*:]*(\d+)[\s*,/;|]+P3\b[\s*:]*(\d+)")
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -268,39 +271,47 @@ def _score_reason(body: str) -> str | None:
         return f"has {len(scores)} scores, not exactly 1"
     if float(scores[0]) < REQUIRED_SCORE:
         return f"scores {scores[0]}/5"
-    counts = _COUNTS.findall(body)
-    if len(counts) != 1:
-        return f"has {len(counts)} finding counts lines, not exactly 1"
-    if any(int(n) for n in counts[0]):
-        p1, p2, p3 = counts[0]
-        return f"lists findings (P1 {p1}, P2 {p2}, P3 {p3})"
+    # The reviewer writes its counts more than once (a "Counts:" line and a "Round N of M:" line).
+    # At least one is required, and every one must say zero findings, so two that disagree refuse.
+    counts = [tuple(int(n) for n in found) for found in _COUNTS.findall(body)]
+    if not counts:
+        return "has no finding counts line"
+    for p1, p2, p3 in counts:
+        if p1 or p2 or p3:
+            return f"lists findings (P1 {p1}, P2 {p2}, P3 {p3})"
     return None
 
 
 def check_reviews(reviews: list[dict[str, Any]], head_sha: str) -> str | None:
-    """Why Litmus has not cleared `head_sha`, or None when it has."""
+    """Why no automated review has cleared `head_sha`, or None when one has.
+
+    A review counts only when GitHub's own `commit_id` for it is exactly `head_sha`. A review that
+    was posted on an older commit and later edited in place to name the new head keeps its old
+    `commit_id`, so it never counts: the edit is text the reviewer wrote, while `commit_id` is data
+    GitHub recorded, and a fresh review on the new head is what clears it.
+    """
     if len(reviews) >= PAGE:
         return "the pull request has too many reviews to read in one page"
     for review in reviews:
         if review.get("state") == "CHANGES_REQUESTED":
             return f"{(review.get('user') or {}).get('login')!r} requested changes"
-    litmus = []
+    reviewed = []
     for review in reviews:
         body = review.get("body") or ""
-        if (review.get("user") or {}).get("login") != LITMUS_LOGIN or LITMUS_BANNER not in body:
+        if (review.get("user") or {}).get("login") != REVIEW_LOGIN or REVIEW_BANNER not in body:
             continue
         if review.get("commit_id") != head_sha:
             continue
         named = _HEAD_LINE.findall(body)
         if len(named) != 1 or not head_sha.startswith(named[0]):
             continue
-        litmus.append(review)
-    if not litmus:
-        return f"no Litmus review names the current head {head_sha}"
-    for review in litmus:
+        reviewed.append(review)
+    if not reviewed:
+        return f"no automated review names the current head {head_sha}"
+    for review in reviewed:
         reason = _score_reason(review.get("body") or "")
         if reason:
-            return f"Litmus review {review.get('id')} on {head_sha[:7]} {reason}"
+            return f"automated review {review.get('id')} on {head_sha[:7]} {reason}"
     return None
 
 
@@ -344,11 +355,11 @@ def check_checks(
             return REFUSE, f"check {key[0]!r} ended {run.get('conclusion')!r}"
     waiting = []
     for name, app in required:
-        run = newest.get((name, app))
-        if run is None or run.get("status") != "completed":
+        req = newest.get((name, app))
+        if req is None or req.get("status") != "completed":
             waiting.append(name)
-        elif run.get("conclusion") != "success":
-            return REFUSE, f"required check {name!r} ended {run.get('conclusion')!r}"
+        elif req.get("conclusion") != "success":
+            return REFUSE, f"required check {name!r} ended {req.get('conclusion')!r}"
     waiting += [key[0] for key, run in newest.items() if run.get("status") != "completed"]
     for item in statuses:
         state = item.get("state")
@@ -465,7 +476,7 @@ def fetch(repo: str, number: int) -> Snapshot:
 
 def merge(repo: str, number: int, sha: str) -> None:
     body = (
-        f"Merged automatically after Litmus reviewed head {sha} and every check passed "
+        f"Merged automatically after an automated review of head {sha} and every check passed "
         "(scripts/dependabot_automerge.py, GM-20).\n\nRelease-note: none\nCloses: none\n"
     )
     subprocess.run(

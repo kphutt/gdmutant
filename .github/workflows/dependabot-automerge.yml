@@ -1,7 +1,7 @@
 name: Dependabot auto-merge
 
-# Merges a Dependabot uv lockfile update that is a semver patch or minor bump, once Litmus has
-# reviewed its exact head and every check is green (GM-20). GitHub Actions updates are never merged
+# Merges a Dependabot uv lockfile update that is a semver patch or minor bump, once an automated
+# review has covered its exact head and every check is green (GM-20). GitHub Actions updates are never merged
 # here: they edit .github/**, and they stay a person's merge.
 #
 # WHY A SCHEDULE. The job holds a token that can merge, so the file that defines it must never come
@@ -16,7 +16,7 @@ name: Dependabot auto-merge
 # WHAT RUNS. No action runs in this job. The first step fetches main's commit with plain git and no
 # credentials (the repository is public); the second runs scripts/dependabot_automerge.py, which
 # reads every open pull request on a `dependabot/uv/` branch through the API, judges each from data
-# (the commit, the parsed lockfiles at the merge base and the head, Litmus's review, the threads
+# (the commit, the parsed lockfiles at the merge base and the head, the automated review, the threads
 # and the checks), and merges one only with `--match-head-commit`. It never enables auto-merge and
 # never passes `--admin`. It never checks out or runs a pull request's code.
 #
