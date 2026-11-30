@@ -3083,6 +3083,46 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
     assert counted == [jobs + 2 * jobs + 1]
 
 
+def test_a_poll_that_times_out_loses_no_mutant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The feeder's put and each worker's get wait in slices, so a stop is seen; a slice that runs
+    # out is retried, never taken as the end of the work. Each worker's first get and the feeder's
+    # first put here end as a timed-out slice would, at once, so the retry runs every time.
+    root = tmp_path / "p"
+    root.mkdir()
+    sources = {_write(root, name, _MANY): _MANY for name in ("a.gd", "b.gd")}
+    catalog = (TableOperator("gt", {">": (">=",)}),)
+    lock = threading.Lock()
+    timed_out: set[object] = set()
+
+    class OnceTimedOut(queue.Queue[Any]):
+        def put(self, item: Any, block: bool = True, timeout: float | None = None) -> None:
+            with lock:
+                first = "put" not in timed_out
+                timed_out.add("put")
+            if first:
+                raise queue.Full
+            super().put(item, block, timeout)
+
+        def get(self, block: bool = True, timeout: float | None = None) -> Any:
+            with lock:
+                first = threading.get_ident() not in timed_out
+                timed_out.add(threading.get_ident())
+            if first:
+                raise queue.Empty
+            return super().get(block, timeout)
+
+    monkeypatch.setattr(
+        loop_mod, "queue", SimpleNamespace(Queue=OnceTimedOut, Empty=queue.Empty, Full=queue.Full)
+    )
+    runner = ProjectDirRecordingRunner()
+    result = _run_paths(str(root), sources, runner, ADAPTER, catalog=catalog, jobs=2)
+    assert len(timed_out) == 3  # the feeder's put and both workers' gets
+    assert len(runner.seen) == 21  # the baseline and every mutant, each once
+    assert sum(len(run.outcomes) for run in result.values()) == 20
+
+
 def test_the_pool_line_counts_only_files_with_mutants_to_run(tmp_path: Path) -> None:
     sources = _pool_project(tmp_path / "p")  # c.gd has no ">" for this catalog to change
     lines: list[str] = []
