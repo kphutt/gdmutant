@@ -120,6 +120,9 @@ READABLE_COSTS_FORMATS = (2, 3)
 #: The one stage version 1 has. A later stage would get its own name and its own shards.
 COLD = "cold"
 
+#: How many pending mutants the job summary names beside the pending count (ADR-0024).
+PENDING_NAMES_SHOWN = 10
+
 #: GM-10's whole-sweep limit (scripts/check_mutmut_progress.py), which every shard also applies.
 FLAT_STRETCH_LIMIT = 640
 
@@ -629,7 +632,11 @@ def cmd_check_run(log: Path, plan_dir: Path) -> int:
 
 def _metas(root: Path) -> dict[str, dict]:
     """Relative `.meta` path -> contents, under `root/mutants/`."""
-    base = root / "mutants"
+    return _metas_in(root / "mutants")
+
+
+def _metas_in(base: Path) -> dict[str, dict]:
+    """Relative `.meta` path -> contents, under `base` (a `mutants/` directory)."""
     return {
         p.relative_to(base).as_posix(): json.loads(p.read_text(encoding="utf-8"))
         for p in sorted(base.rglob("*.meta"))
@@ -637,7 +644,30 @@ def _metas(root: Path) -> dict[str, dict]:
 
 
 def _codes(root: Path) -> dict[str, int | None]:
-    return {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
+    return mutant_codes(root / "mutants")
+
+
+def mutant_codes(mutants_dir: Path) -> dict[str, int | None]:
+    """Each mutant's exit code (None: no verdict), from the `.meta` files under `mutants_dir`."""
+    return {
+        n: c
+        for meta in _metas_in(mutants_dir).values()
+        for n, c in meta["exit_code_by_key"].items()
+    }
+
+
+def pending_mutants(root: Path) -> list[str]:
+    """The mutants under `root/mutants/` with no verdict (see `pending_of`)."""
+    return pending_of(_codes(root))
+
+
+def pending_of(codes: dict[str, int | None]) -> list[str]:
+    """The mutants with no verdict: exit code None in their `.meta` file, which mutmut calls "not
+    checked" (ADR-0024's pending). The one definition of pending, used by this script's summary
+    and by `check_mutmut_stats.py`'s score. It is read from the exit codes, not from mutmut's stats
+    file, whose `total` also counts verdicts it writes no bucket for (a mutant its type check
+    caught, exit 37, in mutmut 3.8.1)."""
+    return sorted(n for n, c in codes.items() if c is None)
 
 
 def _plan_sha(plan_dir: Path) -> str:
@@ -1367,13 +1397,12 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
     if plan is None:
         print("::error::no readable plan to summarize")
         return 1
-    codes = _codes(root)
     classes: dict[str, dict[str, float]] = {}
     for entry in plan["mutants"].values():
         row = classes.setdefault(entry["class"], {"mutants": 0, "cost": 0.0})
         row["mutants"] += 1
         row["cost"] += entry["cost"]
-    pending = sorted(n for n in plan["mutants"] if codes.get(n) is None)
+    pending = pending_mutants(root)
     lines = ["### Sweep plan", ""]
     lines.append(
         f"- **{len(plan['shards'])} shard(s)**, stage `{plan['stage']}`; "
@@ -1391,6 +1420,11 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
         f"- **Pending: {len(pending)}** mutant(s) have no verdict from this run, and none is shown "
         "from an earlier one."
     )
+    if pending:
+        # ADR-0024: a pending mutant is listed as pending, by name, never with a verdict.
+        shown = ", ".join(f"`{n}`" for n in pending[:PENDING_NAMES_SHOWN])
+        more = len(pending) - PENDING_NAMES_SHOWN
+        lines.append(f"  First pending: {shown}" + (f", and {more} more." if more > 0 else "."))
     lines.append("")
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print("\n".join(lines))
