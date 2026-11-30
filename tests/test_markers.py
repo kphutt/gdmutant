@@ -44,6 +44,10 @@ def _godot_grammar_parser() -> Lark:
     exactly that rule, so everything else a marked source contains is still held to gdtoolkit's
     grammar. If gdtoolkit changes the rule this edits, the assert fails here instead of the check
     going quiet.
+
+    Kept for the whole process, unlike the suite's other caches, which last one pytest session
+    (AGENTS.md): it holds only gdtoolkit's grammar, which no gdmutant mutant can change, so a later
+    session reading it tests nothing stale, and building it again costs seconds per session.
     """
     import gdtoolkit.parser as package
     from gdtoolkit.parser.gdscript_indenter import GDScriptIndenter

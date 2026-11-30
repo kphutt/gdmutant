@@ -764,10 +764,10 @@ def _tracked_files() -> list[Path]:
 
     An answer is kept for the rest of the pytest session, per root: a dozen checks read the same
     list, and nothing in the suite commits a file. It is kept per session, not per process, as every
-    test cache here is (`template_cache.session_root`). A refusal is never kept, so each check that
-    meets one meets it from git itself. The one launch for this repository is booked as work done
-    once per process (`tests/launch_budget.py`), not against whichever check happened to ask first,
-    so the suite's launch count does not depend on which tests a process runs.
+    test cache of a result is (`template_cache.session_root`). A refusal is never kept, so each
+    check that meets one meets it from git itself. The one launch for this repository is booked as
+    work done once per process (`tests/launch_budget.py`), not against whichever check happened to
+    ask first, so the suite's launch count does not depend on which tests a process runs.
     """
     key = (session_root(), REPO_ROOT)
     if key in _TRACKED:

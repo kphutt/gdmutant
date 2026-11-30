@@ -71,12 +71,12 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     ),
     (
         "2026-11-30",
-        {"posix": (277, 0, 41), "nt": (277, 0, 41)},
-        "GM-54, counted in CI. 193 fewer by tests: gdmutant's pre-run git status outside any "
+        {"posix": (278, 0, 41), "nt": (278, 0, 41)},
+        "GM-54, counted in CI. 192 fewer by tests: gdmutant's pre-run git status outside any "
         "repository is answered from one real answer per process (conftest.py), the rehearsal "
         "tests copy one repository per version and write their tags as ref files, and the "
-        "public-readiness scan lists the tracked files once; three new tests start one on "
-        "purpose (two real git calls, one python running two pytest sessions). 16 more once "
+        "public-readiness scan lists the tracked files once; four new tests start one on "
+        "purpose (two real git calls, two pythons each running two pytest sessions). 16 more once "
         "per process: those three templates (12), git's recorded "
         "answer, the tracked-file list, the page harness's one node run, and one test's empty "
         "repository template. Under pytest-xdist the once count is the union of the workers' "

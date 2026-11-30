@@ -16,12 +16,12 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import two_sessions
 from launch_budget import COUNTER
 from template_cache import scratch_dir, session_root
 
@@ -712,44 +712,23 @@ def test_every_mark_is_a_real_button_so_tab_reaches_it() -> None:
     assert '<button type="button" class="mark ' in page.split("function paintSource", 1)[1]
 
 
-#: Two pytest sessions in one process, as mutmut runs them, on one test of this file. Between the
-#: two, `report_view` is replaced by a mutant that raises, the way a mutant in it would break the
-#: page. Each session's code is printed, so the test can tell which one noticed.
-_TWO_SESSIONS = textwrap.dedent(
-    """
-    import pytest
-    from gdmutant.engine import htmlreport
-
-    test = "tests/test_htmlreport_behaviour.py::" + {test!r}
-    args = ["--no-cov", "-p", "no:cacheprovider", "-q", test]
-    first = int(pytest.main(args))
-
-    def mutant(*args, **kwargs):
-        raise RuntimeError("a mutant in report_view")
-
-    htmlreport.report_view = mutant
-    second = int(pytest.main(args))
-    print("CODES", first, second)
-    """
-)
-
-
 def test_a_second_session_in_one_process_renders_the_page_again() -> None:
     """mutmut runs several pytest sessions in one process. A page kept for the whole process
     would be the first session's, so a mutant in `render_html` or `report_view` would never reach
-    these tests in a later one, and they would pass whatever it broke."""
-    script = _TWO_SESSIONS.format(
-        test=test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel.__name__
+    these tests in a later one, and they would pass whatever it broke. Between the two sessions,
+    `report_view` is replaced by a mutant that raises, so only a page rendered again fails."""
+    test = test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel.__name__
+    codes = two_sessions(
+        f"tests/test_htmlreport_behaviour.py::{test}",
+        textwrap.dedent(
+            """
+            from gdmutant.engine import htmlreport
+
+            def mutant(*args, **kwargs):
+                raise RuntimeError("a mutant in report_view")
+
+            htmlreport.report_view = mutant
+            """
+        ),
     )
-    done = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=HARNESS.parent.parent.parent,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-        check=False,
-    )
-    codes = [line for line in done.stdout.splitlines() if line.startswith("CODES ")]
-    assert codes == ["CODES 0 1"], done.stdout[-3000:] + done.stderr[-3000:]
+    assert codes == (0, 1)

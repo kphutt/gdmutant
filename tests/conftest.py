@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 import tempfile
 import tracemalloc
 from collections.abc import Callable, Sequence
@@ -259,6 +260,41 @@ def _git_status_outside_a_repo(monkeypatch: pytest.MonkeyPatch) -> None:
         return _with_run(cli, run, lambda: real(source_path))
 
     monkeypatch.setattr(cli, "_git_backup", backup)
+
+
+_TWO_SESSIONS = """
+import sys
+import pytest
+
+args = ["--no-cov", "-p", "no:cacheprovider", "-q", sys.argv[1]]
+first = int(pytest.main(args))
+exec(sys.argv[2])
+second = int(pytest.main(args))
+print("CODES", first, second)
+"""
+
+
+def two_sessions(test: str, between: str) -> tuple[int, int]:
+    """The exit codes of two pytest sessions run on `test` in one new Python process, the way
+    mutmut runs the suite, with the Python statements `between` run between them.
+
+    A test cache that outlived the first session (AGENTS.md) would hand the second what the first
+    computed. So `between` plants a mutant, and a second session that still passes never ran
+    the mutated code. Run in a child process so neither session disturbs this one."""
+    done = subprocess.run(
+        [sys.executable, "-c", _TWO_SESSIONS, test, between],
+        cwd=Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    codes = [line.split()[1:] for line in done.stdout.splitlines() if line.startswith("CODES ")]
+    assert len(codes) == 1, done.stdout[-3000:] + done.stderr[-3000:]
+    first, second = (int(code) for code in codes[0])
+    return first, second
 
 
 def shares_nothing(_copy_dir: str, _token: str) -> None:
