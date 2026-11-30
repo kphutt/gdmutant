@@ -11,6 +11,7 @@ from typing import Any
 
 import coverage
 import pytest
+from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, start_template_session
 
 from gdmutant.engine.runner import (
@@ -28,6 +29,68 @@ def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
 
 
 __all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Start this session's launch count from zero (`tests/launch_budget.py`)."""
+    COUNTER.start_session()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> object:
+    """Book every process started during a test's setup, call and teardown against that test."""
+    COUNTER.current = item.nodeid
+    try:
+        return (yield)
+    finally:
+        COUNTER.current = OUTSIDE
+
+
+def pytest_collectreport(report: pytest.CollectReport) -> None:
+    """Note every test collection produces, so a run that dropped some after collection (``-k``,
+    ``-m``, ``--deselect``, ``--lf``) can be told from a whole one."""
+    if report.passed:
+        COUNTER.collected.update(n.nodeid for n in report.result if isinstance(n, pytest.Item))
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    """Under pytest-xdist, take what a worker counted back to the controller."""
+    counted = getattr(node, "workeroutput", {}).get("launch_budget")
+    if counted is not None:
+        COUNTER.workers.append(counted)
+
+
+_VERDICT: list[str] = []
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """The suite's launch ratchet (`tests/test_speed_budget.py`), checked once the session is over.
+
+    A pytest-xdist worker only sends its counts to the controller, which adds them up and judges
+    the whole run. The verdict is printed on every run, and a broken ratchet fails the session."""
+    from test_speed_budget import check_session
+
+    selected = [item.nodeid for item in session.items]
+    reason = narrowed(session.config, COUNTER.collected, selected, Path(__file__).parent)
+    snapshot = COUNTER.snapshot(reason)
+    workeroutput = getattr(session.config, "workeroutput", None)
+    if workeroutput is not None:
+        workeroutput["launch_budget"] = snapshot
+        return
+    lines, failed = check_session(session, [snapshot, *COUNTER.workers])
+    _VERDICT[:] = lines
+    if failed and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    if _VERDICT:
+        failed = any(line.startswith("FAILED") for line in _VERDICT)
+        terminalreporter.write_sep("=", "launch ratchet", red=failed, green=not failed)
+        for line in _VERDICT:
+            terminalreporter.write_line(line)
 
 
 def pytest_report_header() -> str:
