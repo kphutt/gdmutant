@@ -64,4 +64,4 @@ Rules for every budget:
 
 ## Features done
 
-- 2026-11-30 — Editor dock: GM-13, archived as not planned with its reason, since the decision was the feature's Done when.
+- 2026-11-30 — Editor dock: GM-13, archived as not planned with its reason, since the decision was the feature's Done when; decided 2026-11-30 (see the GM-13 Decisions line) and archived in #451.
