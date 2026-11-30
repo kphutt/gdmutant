@@ -222,10 +222,12 @@ Every input and output, and how to pin a version, is in
 ## How changes are made
 
 Every change lands as a small reviewed pull request. An automated reviewer checks each one against
-the backlog row it cites. Its findings are fixed before merge, or deferred to a follow-up with the
-reason written on the PR. A few of the times review caught something real:
+its stated intent, and against the backlog row it cites when it cites one. Its findings are fixed
+before merge, or deferred to a follow-up with the reason written on the PR. A few of the times
+review caught something real:
 
-- [#417](https://github.com/kphutt/gdmutant/pull/417): the suite's work-count check missed a new
+- [#417](https://github.com/kphutt/gdmutant/pull/417) (merged as
+  [#421](https://github.com/kphutt/gdmutant/pull/421)): the suite's work-count check missed a new
   test's sleep hidden in a conditional expression. The test now uses a fake clock and never sleeps.
 - [#423](https://github.com/kphutt/gdmutant/pull/423): a failed drift check also skipped saving the
   costs file, so every later sweep would fail. A stale costs file now warns for one sweep.
@@ -233,8 +235,8 @@ reason written on the PR. A few of the times review caught something real:
   ran but timed no test call. That case now fails the check.
 - [#431](https://github.com/kphutt/gdmutant/pull/431): replacing a timing test left two retry
   branches in the worker pool untested. A new test forces each timeout path at once.
-- [#440](https://github.com/kphutt/gdmutant/pull/440): a mutant caught by the type check was
-  counted as pending, so two summaries disagreed. Both now use one shared definition of pending.
+- [#440](https://github.com/kphutt/gdmutant/pull/440): a mutant caught by the type check would
+  be counted as pending, so two summaries would disagree. Both now share one definition of pending.
 
 ## Documentation
 
