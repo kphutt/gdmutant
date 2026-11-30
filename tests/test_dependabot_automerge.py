@@ -509,6 +509,29 @@ def test_a_missing_or_nonzero_counts_line_in_any_spelling_refuses(counts: str, w
     assert verdict == am.REFUSE and words in reason
 
 
+#: The middle dot (U+00B7) the reviewer has used between counts, kept as an escape so this
+#: file stays ASCII.
+DOT = "\u00b7"
+
+
+def test_a_nonzero_middle_dot_counts_line_beside_a_zero_round_line_refuses() -> None:
+    body = _without_counts(REVIEW_BODY) + (
+        f"\nCounts: P1 0 {DOT} P2 0 {DOT} P3 1 (grounded 1, opinion 0).\n"
+        "Round 3 of 6: P1 0, P2 0, P3 0\n"
+    )
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and "lists findings (P1 0, P2 0, P3 1)" in reason
+
+
+def test_an_all_zero_middle_dot_review_merges() -> None:
+    body = _without_counts(REVIEW_BODY) + (
+        f"\nCounts: P1 0 {DOT} P2 0 {DOT} P3 0 (grounded 0, opinion 0).\n"
+        f"Round 3 of 6: P1 0 {DOT} P2 0 {DOT} P3 0\n"
+    )
+    assert len(am._COUNTS.findall(body)) == 2
+    assert _decide(_review(_snap(), body=body)) == (am.MERGE, "")
+
+
 def test_a_nonzero_count_beside_zero_lines_still_refuses() -> None:
     body = REVIEW_BODY + "Also: **P1** 0, **P2** 0, **P3** 1\n"
     verdict, reason = _decide(_review(_snap(), body=body))

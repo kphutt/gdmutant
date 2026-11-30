@@ -83,9 +83,12 @@ MERGE, WAIT, REFUSE = "merge", "wait", "refuse"
 _HEAD_LINE = re.compile(r"^Head ([0-9a-f]{7,40})\.?\s*$", re.MULTILINE)
 _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 #: A findings-count line: "P1 0, P2 0, P3 0", and the looser spellings a reviewer may drift to
-#: ("P1 0 / P2 0 / P3 1", "**P1** 0, **P2** 0, **P3** 1", "P1: 0; P2: 0; P3: 0"), so a nonzero
-#: count written another way is still read as one rather than skipped.
-_COUNTS = re.compile(r"\bP1\b[\s*:]*(\d+)[\s*,/;|]+P2\b[\s*:]*(\d+)[\s*,/;|]+P3\b[\s*:]*(\d+)")
+#: ("P1 0 / P2 0 / P3 1", "**P1** 0, **P2** 0, **P3** 1", "P1: 0; P2: 0; P3: 0", and the
+#: middle dot, U+00B7, as in "P1 0 U+00B7 P2 0 U+00B7 P3 1"), so a nonzero count written another
+#: way is still read as one rather than skipped.
+_COUNTS = re.compile(
+    r"\bP1\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P2\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P3\b[\s*:]*(\d+)"
+)
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
