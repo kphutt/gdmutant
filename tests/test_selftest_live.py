@@ -62,6 +62,22 @@ from gdmutant.engine.loop import (
 from gdmutant.engine.runner import CommandRunner, Runner, SuiteResult
 
 _GODOT = os.environ.get("GDMUTANT_GODOT")
+# TEMPORARY probe, GM-50: log every Godot process's CPU and arguments.
+_PROBE_LOG = Path("/tmp/gm50-godot.log")
+if _GODOT and sys.platform == "linux":
+    _real = shutil.which(_GODOT) or _GODOT
+    _wrapper = Path("/tmp/gm50-godot")
+    _wrapper.write_text(
+        "#!" + sys.executable + "\n"
+        "import json, resource, subprocess, sys\n"
+        f"done = subprocess.run([{_real!r}, *sys.argv[1:]])\n"
+        "r = resource.getrusage(resource.RUSAGE_CHILDREN)\n"
+        f"with open({str(_PROBE_LOG)!r}, 'a') as log:\n"
+        "    log.write(json.dumps([r.ru_utime + r.ru_stime, sys.argv[1:]]) + '\\n')\n"
+        "sys.exit(done.returncode)\n"
+    )
+    _wrapper.chmod(0o755)
+    _GODOT = str(_wrapper)
 
 pytestmark = pytest.mark.skipif(
     not _GODOT, reason="set GDMUTANT_GODOT=<godot path> to run the live self-test"
@@ -299,6 +315,32 @@ def _gdmutant_runs_per_session(
             )
         except ImportError:
             pass
+        if _PROBE_LOG.is_file():
+            import json as _json
+            from collections import defaultdict
+
+            cpu: dict[str, float] = defaultdict(float)
+            count: Counter[str] = Counter()
+            for raw in _PROBE_LOG.read_text().splitlines():
+                seconds, argv = _json.loads(raw)
+                text = " ".join(argv)
+                kind = (
+                    "import"
+                    if "--import" in argv
+                    else "gdunit"
+                    if "GdUnitCmdTool" in text
+                    else "gut"
+                    if "gut_cmdln" in text
+                    else "check-only"
+                    if "--check-only" in argv
+                    else "harness"
+                    if "run_tests.gd" in text
+                    else "other:" + text[-60:]
+                )
+                cpu[kind] += seconds
+                count[kind] += 1
+            for kind in sorted(cpu, key=cpu.get, reverse=True)[:12]:
+                reporter.write_line(f"PROBE {kind}: {count[kind]} runs, {cpu[kind]:.1f}s cpu")
     if problems:
         pytest.fail("\n\n".join(problems))
 
@@ -2055,8 +2097,9 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
 
 def _split_baseline(runner: str, tmp_path: Path) -> tuple[SuiteResult, dict[str, str]]:
     """One real, prepared run of the split fixture's whole suite, and the test files it ran. Made
-    once a session per runner (`_once`) for the two tests below, which read different parts of the
-    same report."""
+    once a session per runner (`_once`) for the tests that read it: the two right below, which
+    read different parts of the same report, and, for GdUnit4, the excluded-suite test's run with
+    nothing excluded."""
 
     def make() -> tuple[SuiteResult, dict[str, str]]:
         tests = _split_tests(runner)
@@ -2136,9 +2179,10 @@ def test_an_excluded_suite_never_runs_in_the_whole_suite(tmp_path: Path, entry: 
     project = _coverage_project(
         tmp_path, "exclude", {"split.gd": _SPLIT, **_split_tests("gdunit4")}
     )
-    whole = GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE)
+    # The same suite with nothing left out is the split fixture's shared whole-suite run.
+    whole, _ = _split_baseline("gdunit4", tmp_path)
+    assert whole.tests == 3
     excluded = GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=(entry,))
-    assert whole.run(str(project)).tests == 3
     result = excluded.run(str(project))
     assert result.tests == 2
     assert "test_tripled" not in {suite.name for suite in result.suites}
