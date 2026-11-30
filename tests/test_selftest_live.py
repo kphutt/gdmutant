@@ -254,6 +254,7 @@ def _gdmutant_runs_per_session(
     """
     _STARTED.clear()
     _MADE.clear()
+    _TEMPLATES[:] = [tmp_path_factory.mktemp("templates")]
     with pytest.MonkeyPatch.context() as patch:
         for module in (loop, cli):  # the CLI holds its own references to both
             patch.setattr(module, "run", _counted(module.run))
@@ -308,28 +309,46 @@ EXPECTED_SURVIVORS: set[tuple[int, int, str]] = {
 }
 
 
-def _corpus_copy(tmp_path: Path) -> Path:
-    """Copy the corpus into a tmp dir and warm Godot's import cache; the repo copy is never touched.
+#: Where `_imported_copy` keeps the one imported project each kind of copy is made from.
+_TEMPLATES: list[Path] = []
 
-    ``.godot`` / ``reports`` from earlier local runs are excluded so each run starts clean.
+
+def _imported_copy(dst: Path, key: tuple[Any, ...], build: Callable[[Path], None]) -> Path:
+    """`dst`: a copy of the corpus that `build` has changed and Godot has imported.
+
+    The import scan is what writes each ``class_name`` into
+    ``.godot/global_script_class_cache.cfg``, and it is the slowest part of making a project. So it
+    runs once a session per `key`, which must name everything `build` writes, on a template that
+    `dst` is then copied from, ``.godot`` and all; the repo copy is never touched. ``.godot`` and
+    ``reports`` from earlier local runs are left out, so every template starts clean.
     """
-    dst = tmp_path / "corpus"
-    shutil.copytree(CORPUS, dst, ignore=shutil.ignore_patterns(".godot", "reports"))
-    _isolated(dst)
-    # Warm-up: GdUnit4 references TurnOrder by class_name, which only the import scan writes into
-    # .godot/global_script_class_cache.cfg. Give it its own timeout and IGNORE its exit code
-    # (--import returns non-zero on benign addon/import chatter across versions); assert the
-    # artifact we actually need instead.
-    subprocess.run(
-        [_GODOT, "--headless", "--path", str(dst), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=180,
-        check=False,
-    )
-    assert (dst / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return dst
+
+    def template() -> Path:
+        made = _TEMPLATES[0] / uuid.uuid4().hex[:12]
+        shutil.copytree(CORPUS, made, ignore=shutil.ignore_patterns(".godot", "reports"))
+        _isolated(made)  # importing runs Godot too, beside other tests' runs
+        build(made)
+        # Its exit code is ignored (--import returns non-zero on benign addon/import chatter across
+        # versions); the artifact actually needed is asserted instead.
+        subprocess.run(
+            [_GODOT_EXE, "--headless", "--path", str(made), "--import"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+            check=False,
+        )
+        assert (made / ".godot").is_dir(), "Godot --import did not create the .godot cache"
+        return made
+
+    shutil.copytree(_once(("imported", *key), template), dst)
+    return _isolated(dst)  # a user:// of its own, not the template's
+
+
+def _corpus_copy(tmp_path: Path) -> Path:
+    """An imported copy of the corpus as it is (`_imported_copy`). GdUnit4 references TurnOrder by
+    class_name, which only the import scan registers."""
+    return _imported_copy(tmp_path / "corpus", ("corpus",), lambda _: None)
 
 
 def _run_gdmutant(project: Path, extra: list[str], out: Path) -> dict:
@@ -982,37 +1001,28 @@ def _marker_project(tmp_path: Path, name: str, extra: dict[str, str], marked: bo
     """A copy of the corpus with `extra` files added, the recorder installed, and, if `marked`,
     every .gd file that has mutants replaced by its marked source. The unmarked copy gets the same
     recorder so the markers are the only difference between the two."""
-    project = tmp_path / name
-    shutil.copytree(CORPUS, project, ignore=shutil.ignore_patterns(".godot", "reports"))
-    _isolated(project)
-    for relative, text in extra.items():
-        (project / relative).write_text(text, encoding="utf-8", newline="\n")
-    (project / "_gdm_marks.gd").write_text(_RECORDER, encoding="utf-8", newline="\n")
-    (project / "_gdm_writer.gd").write_text(_WRITER, encoding="utf-8", newline="\n")
-    settings = project / "project.godot"
-    settings.write_text(
-        settings.read_text(encoding="utf-8")
-        + '\n[autoload]\n\n_GdmHitsWriter="*res://_gdm_writer.gd"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    if marked:
-        for target in ["turn_order.gd", *extra]:
-            path = project / target
-            source = path.read_text(encoding="utf-8")
-            result = place_markers(source, generate_mutants(target, source))
-            path.write_text(result.source, encoding="utf-8", newline="\n")
-    assert _GODOT is not None
-    subprocess.run(
-        [_GODOT, "--headless", "--path", str(project), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        check=False,
-    )
-    assert (project / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return project
+
+    def build(project: Path) -> None:
+        for relative, text in extra.items():
+            (project / relative).write_text(text, encoding="utf-8", newline="\n")
+        (project / "_gdm_marks.gd").write_text(_RECORDER, encoding="utf-8", newline="\n")
+        (project / "_gdm_writer.gd").write_text(_WRITER, encoding="utf-8", newline="\n")
+        settings = project / "project.godot"
+        settings.write_text(
+            settings.read_text(encoding="utf-8")
+            + '\n[autoload]\n\n_GdmHitsWriter="*res://_gdm_writer.gd"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        if marked:
+            for target in ["turn_order.gd", *extra]:
+                path = project / target
+                source = path.read_text(encoding="utf-8")
+                result = place_markers(source, generate_mutants(target, source))
+                path.write_text(result.source, encoding="utf-8", newline="\n")
+
+    key = ("marker", tuple(sorted(extra.items())), marked)
+    return _imported_copy(tmp_path / name, key, build)
 
 
 def _marked_corpus_file(relative: str) -> MarkedSource:
@@ -1149,30 +1159,22 @@ def _coverage_project(
     tmp_path: Path, name: str, extra: dict[str, str], autoloads: str = ""
 ) -> Path:
     """A corpus copy with `extra` files and any `autoloads` lines added, then imported."""
-    project = tmp_path / name
-    shutil.copytree(CORPUS, project, ignore=shutil.ignore_patterns(".godot", "reports"))
-    _isolated(project)
-    for relative, text in extra.items():
-        path = project / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
-    if autoloads:
-        settings = project / "project.godot"
-        settings.write_text(
-            settings.read_text(encoding="utf-8") + f"\n[autoload]\n\n{autoloads}\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-    subprocess.run(
-        [_GODOT_EXE, "--headless", "--path", str(project), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        check=False,
-    )
-    assert (project / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return project
+
+    def build(project: Path) -> None:
+        for relative, text in extra.items():
+            path = project / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        if autoloads:
+            settings = project / "project.godot"
+            settings.write_text(
+                settings.read_text(encoding="utf-8") + f"\n[autoload]\n\n{autoloads}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+    key = ("coverage", tuple(sorted(extra.items())), autoloads)
+    return _imported_copy(tmp_path / name, key, build)
 
 
 def _runner_args(runner: str, tests: str | None = None) -> list[str]:
