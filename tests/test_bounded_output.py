@@ -659,7 +659,9 @@ def test_a_command_a_stop_overtakes_while_it_starts_is_stopped_at_once(
             runner_mod.run_bounded(_runs("import time; time.sleep(60)"), str(tmp_path), 5.0)
     finally:
         runner_mod.allow_commands()
-    assert time.monotonic() - begun < 30
+    # Below the command's 5 s timeout, so a refusal that only came after waiting it out fails too.
+    # A refused command is stopped at once: its whole run is a start, a kill and a reap.
+    assert time.monotonic() - begun < 4
     (process,) = started
     assert process.returncode is not None, "the command is still running"
     assert process.stdout is not None and process.stdout.closed
