@@ -1,11 +1,12 @@
 """Each mutant's own elapsed time is recorded, and the summary splits it by verdict."""
 
-import time
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+import gdmutant.engine.loop as loop_mod
 from gdmutant.adapters.gdscript import ADAPTER
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.loop import run as _run
@@ -15,8 +16,8 @@ from gdmutant.engine.report import console_summary
 from gdmutant.engine.runner import SuiteResult
 from gdmutant.engine.spans import Span
 
-_KILL_SLEEP = 0.05
-_SURVIVE_SLEEP = 0.15
+_KILL_COST = 0.05
+_SURVIVE_COST = 0.15
 
 # `and` -> `or` is the one mutant the fake suite kills; the others survive. A `>` -> `))` is
 # unparseable, so it is invalid, and the commented comparison is ignored.
@@ -28,21 +29,34 @@ _SRC = (
 )
 
 
+_clock = threading.local()
+
+
+def _now() -> float:
+    return getattr(_clock, "now", 0.0)
+
+
 @dataclass
-class SleepingRunner:
-    """Passes the baseline at once, then sleeps a known time per mutant: shorter for a kill."""
+class CostedRunner:
+    """Passes the baseline at once, then "takes" a known time per mutant: shorter for a kill.
+
+    The time is added to the calling thread's own fake clock, so nothing really sleeps and two
+    `--jobs` workers cannot add to each other's measurement."""
 
     def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
         text = (Path(project_dir) / "f.gd").read_text(encoding="utf-8")
         if text == _SRC:
             return SuiteResult(tests=1, failures=0, errors=0)
         killed = " or " in text
-        time.sleep(_KILL_SLEEP if killed else _SURVIVE_SLEEP)
+        _clock.now = _now() + (_KILL_COST if killed else _SURVIVE_COST)
         return SuiteResult(tests=1, failures=1 if killed else 0, errors=0)
 
 
 @pytest.mark.parametrize("jobs", [1, 2])
-def test_every_mutant_that_ran_has_its_own_elapsed_time(tmp_path: Path, jobs: int) -> None:
+def test_every_mutant_that_ran_has_its_own_elapsed_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
+) -> None:
+    monkeypatch.setattr(loop_mod.time, "monotonic", _now)
     path = tmp_path / "f.gd"
     path.write_text(_SRC, encoding="utf-8")
     bad = TableOperator("bad", {"<": ("))",)})
@@ -50,7 +64,7 @@ def test_every_mutant_that_ran_has_its_own_elapsed_time(tmp_path: Path, jobs: in
         str(tmp_path),
         str(path),
         _SRC,
-        SleepingRunner(),
+        CostedRunner(),
         adapter=ADAPTER,
         catalog=(*CATALOG, bad),
         jobs=jobs,
@@ -62,11 +76,13 @@ def test_every_mutant_that_ran_has_its_own_elapsed_time(tmp_path: Path, jobs: in
     # Not run in this run: no time, not zero.
     assert by_verdict[Verdict.IGNORED] == [None] * len(by_verdict[Verdict.IGNORED])
     assert by_verdict[Verdict.INVALID] == [None] * len(by_verdict[Verdict.INVALID])
-    killed, survived = by_verdict[Verdict.KILLED], by_verdict[Verdict.SURVIVED]
-    assert all(t is not None and t >= _KILL_SLEEP for t in killed)
-    assert all(t is not None and t >= _SURVIVE_SLEEP for t in survived)
-    # The split is real: a kill took its own, shorter time, not the run's or a survivor's.
-    assert max(t for t in killed if t is not None) < _SURVIVE_SLEEP + _KILL_SLEEP
+    # Each mutant has exactly its own cost: a kill's shorter one, a survivor's longer one.
+    assert by_verdict[Verdict.KILLED] == [pytest.approx(_KILL_COST)] * len(
+        by_verdict[Verdict.KILLED]
+    )
+    assert by_verdict[Verdict.SURVIVED] == [pytest.approx(_SURVIVE_COST)] * len(
+        by_verdict[Verdict.SURVIVED]
+    )
 
 
 def _outcome(verdict: Verdict, secs: float | None) -> MutantOutcome:
