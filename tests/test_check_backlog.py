@@ -43,7 +43,7 @@ BLOCKED_HEAD = (
 ARCHIVE_HEAD = (
     "| # | Closed | Item | What wrapped up | Shipped in | Release |\n|---|---|---|---|---|---|\n"
 )
-MARKER = "<!-- backlog-format: 3 -->\n"
+MARKER = "<!-- backlog-format: 4 -->\n"
 NOTES = MARKER + "- **One fact.** The reason.\n"
 
 
@@ -1287,7 +1287,7 @@ def test_a_project_name_that_is_not_a_plain_name_exits_two(
     assert "project must be" in capsys.readouterr().out
 
 
-# --- backlog format 3: no Effort column, the format marker, the row bar, no PR in Item ---------
+# --- backlog format 4: every open row in a feature, the format marker, the row bar --------------
 
 
 def _marker_case(
@@ -1326,17 +1326,60 @@ def test_a_missing_format_marker_is_a_finding(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     out = _marker_case(tmp_path, capsys, kind, None)
-    assert f"p-{kind}.md: backlog-format marker missing: add `<!-- backlog-format: 3 -->`" in out
+    assert f"p-{kind}.md: backlog-format marker missing: add `<!-- backlog-format: 4 -->`" in out
     assert "1 finding(s)" in out
 
 
 @pytest.mark.parametrize("kind", ["backlog", "archive", "notes"])
-@pytest.mark.parametrize("version", ["1", "2", "4", "20"])
+@pytest.mark.parametrize("version", ["5", "20"])
 def test_an_unknown_format_version_is_a_finding(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, version: str
 ) -> None:
     out = _marker_case(tmp_path, capsys, kind, f"<!-- backlog-format: {version} -->")
     assert f"p-{kind}.md: unknown backlog format {version}" in out
+
+
+@pytest.mark.parametrize("kind", ["backlog", "archive", "notes"])
+@pytest.mark.parametrize("version", ["1", "2"])
+def test_a_much_older_format_says_to_upgrade_one_step_at_a_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, version: str
+) -> None:
+    out = _marker_case(tmp_path, capsys, kind, f"<!-- backlog-format: {version} -->")
+    assert (
+        f"p-{kind}.md: backlog format {version} is older than this script's format 4. "
+        "To upgrade, upgrade one format at a time, oldest first"
+    ) in out
+    assert "1 finding(s)" in out
+
+
+@pytest.mark.parametrize("kind", ["backlog", "archive", "notes"])
+def test_a_format_3_file_names_every_upgrade_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    out = _marker_case(tmp_path, capsys, kind, "<!-- backlog-format: 3 -->")
+    assert (
+        f"p-{kind}.md: backlog format 3 is older than this script's format 4. To upgrade, set "
+        "the marker to `<!-- backlog-format: 4 -->` in all three files and, if the backlog has a "
+        "Features table, list every open row under exactly one feature, and drop archived IDs "
+        "from the Rows cells, then copy the rules-block bullets, the notes opening line and an "
+        "optional Decisions section, and the AGENTS.md step, per HOW-TO-START Format versions"
+    ) in out
+    assert "1 finding(s)" in out
+
+
+def test_a_whole_format_3_backlog_gets_findings_not_a_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = "<!-- backlog-format: 3 -->\n"
+    rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-1, GM-2")
+    text = backlog(next_id="GM-4", ready=orow(2) + orow(3), features=features(rows))
+    text = text.replace(MARKER, old)
+    assert run(tmp_path, text, ARCHIVE_ONE.replace(MARKER, old), old + "- **One fact.** r.\n") == 1
+    out = capsys.readouterr().out
+    assert out.count("backlog format 3 is older") == 3, out
+    assert "feature 'Search' lists GM-1, which is archived" in out
+    assert "GM-3 is an open row that no feature lists" in out
+    assert "Traceback" not in out
 
 
 @pytest.mark.parametrize(
@@ -1347,11 +1390,11 @@ def test_an_unknown_format_version_is_a_finding(
         "<!-- backlog-format: 2.0 -->",
         "<!-- backlog-format: 02 -->",
         "<!-- backlog-format: 0 -->",
-        "<!--backlog-format: 3-->",
-        "<!-- backlog-format 3 -->",
-        "<!-- Backlog-Format: 3 -->",
-        "<!--  backlog-format: 3 -->",
-        "<!-- backlog-format: 3 --> trailing",
+        "<!--backlog-format: 4-->",
+        "<!-- backlog-format 4 -->",
+        "<!-- Backlog-Format: 4 -->",
+        "<!--  backlog-format: 4 -->",
+        "<!-- backlog-format: 4 --> trailing",
     ],
 )
 def test_a_malformed_format_marker_is_a_finding(
@@ -1382,7 +1425,7 @@ def test_a_bom_before_the_format_marker_is_clean(tmp_path: Path) -> None:
 
 
 def test_a_marker_shown_in_a_code_span_is_not_a_second_marker(tmp_path: Path) -> None:
-    notes = NOTES + "\nWrite `<!-- backlog-format: 3 -->` first.\n"
+    notes = NOTES + "\nWrite `<!-- backlog-format: 4 -->` first.\n"
     assert run(tmp_path, notes=notes) == 0
 
 
@@ -1395,7 +1438,7 @@ def test_a_marker_only_inside_a_code_span_is_missing(
 
 def test_help_prints_the_kit_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert check_backlog.main(["check_backlog.py", "--help"]) == 0
-    assert capsys.readouterr().out.startswith("backlogs kit, backlog format 3")
+    assert capsys.readouterr().out.startswith("backlogs kit, backlog format 4")
 
 
 _LEAD = "A long lead-in that keeps this row over the length gate " + "word " * 40
@@ -1584,7 +1627,7 @@ def test_a_dashed_line_that_is_not_the_first_line_is_not_frontmatter(tmp_path: P
 FEATURE_HEAD = "| Feature | Outcome | Done when | Rows |\n|---|---|---|---|\n"
 FEATURE_ONE = (
     "| Search | A visitor finds a page by typing a word | Typing a word lists pages "
-    "| GM-1, GM-2 |\n"
+    "| GM-2, GM-3 |\n"
 )
 PLACEMENT = "section 'Features' must sit after the Next ID line and before In progress"
 
@@ -1617,36 +1660,103 @@ def test_absent_features_section_is_clean(tmp_path: Path) -> None:
 
 
 def test_valid_features_section_is_clean(tmp_path: Path) -> None:
-    rows = FEATURE_ONE.replace("GM-1, GM-2", "GM-2") + (
+    rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-2") + (
         "| Export | A user saves a file | The file opens | GM-3 |\n"
     )
     assert with_features(tmp_path, features(rows)) == 0
 
 
-def test_feature_with_every_row_archived_is_a_finding(
+ARCHIVED_ROW = (
+    "feature 'Search' lists GM-1, which is archived: a Rows cell lists only open rows, "
+    "so drop it, and archive the feature if no open row is left"
+)
+
+
+def test_feature_listing_an_archived_row_beside_open_ones_is_a_finding(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-1"))) == 1
-    only_finding(
-        capsys,
-        "feature 'Search': every listed row is archived "
-        + chr(0x2014)
-        + " archive the feature if its Done when holds, or add the missing rows",
+    rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-1, GM-2, GM-3")
+    assert with_features(tmp_path, features(rows)) == 1
+    only_finding(capsys, ARCHIVED_ROW)
+
+
+def test_feature_listing_only_archived_rows_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-1") + (
+        "| Export | A user saves a file | The file opens | GM-2, GM-3 |\n"
     )
-
-
-def test_feature_with_archived_and_open_rows_is_clean(tmp_path: Path) -> None:
-    assert with_features(tmp_path, features()) == 0
+    assert with_features(tmp_path, features(rows)) == 1
+    only_finding(capsys, ARCHIVED_ROW)
 
 
 def test_feature_with_every_row_open_is_clean(tmp_path: Path) -> None:
-    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-3"))) == 0
+    assert with_features(tmp_path, features()) == 0
+
+
+def test_feature_with_an_empty_rows_cell_says_to_archive_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = "| Done | An outcome | A check | |\n| Rest | An outcome | A check | GM-2, GM-3 |\n"
+    assert with_features(tmp_path, features(rows)) == 1
+    only_finding(
+        capsys,
+        "feature 'Done' has an empty Rows cell: archive the feature once the maintainer "
+        "confirms its Done when held, or list its open rows",
+    )
+
+
+def test_open_row_that_no_feature_lists_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-2, GM-3", "GM-2"))) == 1
+    only_finding(capsys, "GM-3 is an open row that no feature lists: add it to one feature")
+
+
+def _unlisted_row_in(section: str) -> str:
+    """A valid backlog whose features list GM-2 and GM-3, plus a GM-4 in `section`."""
+    text = backlog(next_id="GM-5", ready=orow(2) + orow(3), features=features())
+    if section == "On hold":
+        row = "| GM-4 | d | maintainer | d | Ready: go | ok | 2026-11-01 |\n"
+        return text + "\n## On hold\n\n" + ON_HOLD_HEAD + row
+    head = BLOCKED_HEAD if section == "Blocked" else HEAD
+    row = "| GM-4 | d | maintainer | d | Missing: the choice | ok | 2026-11-01 |\n"
+    if section != "Blocked":
+        row = "| GM-4 | d | maintainer | d | Missing: the choice | ok |\n"
+    title = f"## {section}\n\n{head}"
+    return text.replace(title, title + row, 1)
+
+
+@pytest.mark.parametrize("section", ["In progress", "Blocked", "Needs definition", "On hold"])
+def test_every_open_section_needs_its_rows_in_a_feature(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], section: str
+) -> None:
+    assert run(tmp_path, _unlisted_row_in(section)) == 1
+    only_finding(capsys, "GM-4 is an open row that no feature lists")
+
+
+def test_rows_cell_order_is_free(tmp_path: Path) -> None:
+    reversed_rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-3, GM-2")
+    assert with_features(tmp_path, features(reversed_rows)) == 0
+    rows = "| Search | An outcome | A check | GM-3 |\n| Export | Another | Another check | GM-2 |\n"
+    assert with_features(tmp_path, features(rows)) == 0
+
+
+def test_research_row_that_no_feature_lists_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    research = "\n## Research\n\n" + HEAD + "| GM-4 | d | agent | d | n | a written result |\n"
+    text = backlog(next_id="GM-5", ready=orow(2) + orow(3), features=features()) + research
+    assert run(tmp_path, text) == 1
+    only_finding(capsys, "GM-4 is an open row that no feature lists")
+    listed = text.replace("| GM-2, GM-3 |", "| GM-2, GM-3, GM-4 |", 1)
+    assert run(tmp_path, listed) == 0
 
 
 def test_features_blank_name_is_named_by_its_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert with_features(tmp_path, features("| | An outcome | A check | GM-2 |\n")) == 1
+    assert with_features(tmp_path, features("| | An outcome | A check | GM-2, GM-3 |\n")) == 1
     only_finding(capsys, "the feature at line")
 
 
@@ -1711,9 +1821,12 @@ def test_features_row_with_wrong_cell_count(
 def test_features_cell_must_be_filled_in(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], column: int, blank: str
 ) -> None:
-    cells = ["Search", "A visitor finds a page", "Typing a word lists pages", "GM-2"]
+    cells = ["Search", "A visitor finds a page", "Typing a word lists pages", "GM-2, GM-3"]
     cells[column] = blank
-    assert with_features(tmp_path, features("| " + " | ".join(cells) + " |\n")) == 1
+    rows = "| " + " | ".join(cells) + " |\n"
+    if column == 3:  # another feature holds the rows, so the empty cell is the only fault
+        rows += "| Export | A user saves a file | The file opens | GM-2, GM-3 |\n"
+    assert with_features(tmp_path, features(rows)) == 1
     only_finding(capsys, "has an empty ")
 
 
@@ -1734,35 +1847,39 @@ def test_features_cell_must_be_filled_in(
 def test_features_rows_must_be_ids_with_the_prefix(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], rows: str
 ) -> None:
-    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", rows))) == 1
+    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-2, GM-3", rows))) == 1
     only_finding(capsys, "is not an ID with the prefix GM")
 
 
 def test_features_rows_name_an_existing_row(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-7"))) == 1
+    row = FEATURE_ONE.replace("GM-2, GM-3", "GM-2, GM-3, GM-7")
+    assert with_features(tmp_path, features(row)) == 1
     only_finding(capsys, "feature 'Search' lists GM-7, which is in neither the backlog nor")
 
 
 def test_features_id_under_two_features(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rows = FEATURE_ONE + "| Export | A user saves a file | The file opens | GM-2 |\n"
     assert with_features(tmp_path, features(rows)) == 1
-    only_finding(capsys, "GM-2 is listed under more than one feature")
+    only_finding(
+        capsys, "GM-2 is listed 2 times, but each open row belongs to exactly one feature, once"
+    )
 
 
 def test_features_id_twice_in_one_feature(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert with_features(tmp_path, features(FEATURE_ONE.replace("GM-1, GM-2", "GM-2, GM-2"))) == 1
-    only_finding(capsys, "GM-2 is listed under more than one feature")
+    row = FEATURE_ONE.replace("GM-2, GM-3", "GM-2, GM-2, GM-3")
+    assert with_features(tmp_path, features(row)) == 1
+    only_finding(capsys, "GM-2 is listed 2 times")
 
 
 @pytest.mark.parametrize("second", ["Search", "search", " SEARCH "])
 def test_features_name_repeated(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], second: str
 ) -> None:
-    rows = FEATURE_ONE.replace("GM-1, GM-2", "GM-2") + (
+    rows = FEATURE_ONE.replace("GM-2, GM-3", "GM-2") + (
         f"| {second} | Another outcome | Another check | GM-3 |\n"
     )
     assert with_features(tmp_path, features(rows)) == 1
@@ -1774,17 +1891,20 @@ def test_features_section_twice(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert "section 'Features' appears 2 times" in capsys.readouterr().out
 
 
+ONLY_TWO = "| Search | An outcome | A check | GM-2 |\n"
+
+
 def test_features_section_after_in_progress(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(tmp_path, backlog() + "\n" + features()) == 1
+    assert run(tmp_path, backlog() + "\n" + features(ONLY_TWO)) == 1
     only_finding(capsys, PLACEMENT)
 
 
 def test_features_section_before_next_id(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    text = backlog().replace("Next ID: GM-3\n\n", features() + "Next ID: GM-3\n\n")
+    text = backlog().replace("Next ID: GM-3\n\n", features(ONLY_TWO) + "Next ID: GM-3\n\n")
     assert run(tmp_path, text) == 1
     only_finding(capsys, PLACEMENT)
 
@@ -1799,7 +1919,7 @@ def test_a_table_under_another_name_is_still_outside(
 def test_features_findings_do_not_hide_other_problems(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    row = FEATURE_ONE.replace("GM-1, GM-2", "GM-7")
+    row = FEATURE_ONE.replace("GM-2, GM-3", "GM-2, GM-7")
     out = findings(tmp_path, capsys, backlog(next_id="GM-2", features=features(row)))
     assert len(out.strip().split("\n")[:-1]) == 2, out
 
@@ -2003,28 +2123,35 @@ def test_on_hold_description_cap_applies(
 
 
 def test_held_feature_is_not_flagged(tmp_path: Path) -> None:
-    rows = "| Parked | Nothing for now | A check | GM-3 |\n"
+    rows = ONLY_TWO + "| Parked | Nothing for now | A check | GM-3 |\n"
     assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 0
 
 
-def test_on_hold_id_counts_for_the_feature_rows_check(tmp_path: Path) -> None:
-    # GM-1 is archived and GM-3 is on hold: the feature still has an open row.
-    rows = "| Mixed | An outcome | A check | GM-1, GM-3 |\n"
+def test_on_hold_row_is_an_open_row_for_the_features_check(tmp_path: Path) -> None:
+    # GM-3 is on hold, after GM-2 in Ready to build: it is open, and it comes second.
+    rows = "| Mixed | An outcome | A check | GM-2, GM-3 |\n"
     assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 0
 
 
 def test_feature_of_only_archived_rows_is_still_flagged_with_on_hold(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rows = "| Done | An outcome | A check | GM-1 |\n"
+    rows = "| Done | An outcome | A check | GM-1 |\n| Rest | An outcome | A check | GM-2, GM-3 |\n"
     assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 1
-    only_finding(capsys, "feature 'Done': every listed row is archived")
+    only_finding(capsys, "feature 'Done' lists GM-1, which is archived")
+
+
+def test_on_hold_row_that_no_feature_lists_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(ONLY_TWO)) == 1
+    only_finding(capsys, "GM-3 is an open row that no feature lists")
 
 
 def test_on_hold_id_is_a_known_id_for_features(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rows = "| Parked | An outcome | A check | GM-3, GM-8 |\n"
+    rows = "| Parked | An outcome | A check | GM-2, GM-3, GM-8 |\n"
     assert with_on_hold(tmp_path, ON_HOLD_HEAD + HELD, features(rows)) == 1
     only_finding(capsys, "lists GM-8, which is in neither the backlog nor")
 
@@ -2066,6 +2193,16 @@ def test_this_repos_rules_block_is_self_contained() -> None:
     rules = _rules_block()
     for needle in ("HOW-TO", "SKILL.md", "the kit", "this kit", "check_backlog", "backlogs/"):
         assert needle not in rules, needle
+
+
+def test_this_repos_rules_block_states_the_format_4_rules() -> None:
+    rules = _rules_block()
+    for needle in (
+        "Next step starts `Missing: `",
+        "is listed under exactly one feature",
+        "A Rows cell lists only open rows, never archived ones.",
+    ):
+        assert needle in rules, needle
 
 
 def test_this_repos_rules_block_states_the_on_hold_rules() -> None:
