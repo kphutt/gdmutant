@@ -568,7 +568,8 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
         if s["kind"] == "normal" and s["mutants"] < 2 * FLAT_STRETCH_LIMIT
     ]
     # Only when it matters: with last-run verdicts, the merge job's drift re-test guards every
-    # shard; without them (a first sweep), the flat-stretch check is all a shard has.
+    # shard that holds a last-run survivor (cmd_drift names the normal shards that hold none);
+    # without them (a first sweep), the flat-stretch check is all a shard has.
     if small and not info["restored"]:
         print(
             f"::warning::{len(small)} normal shard(s) hold fewer than {2 * FLAT_STRETCH_LIMIT} "

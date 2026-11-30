@@ -858,6 +858,9 @@ def test_cmd_drift_warns_and_passes_when_restored_costs_matched_no_survivor(
     captured = capsys.readouterr()
     assert "::warning::" in captured.err and "compared nothing" in captured.err
     assert "No drift comparison this sweep" in captured.out
+    # One warning, not a second per-shard one, and the one normal shard is still listed.
+    assert captured.err.count("::warning::") == 1
+    assert "Normal shards that compared no survivor:** 0." in captured.out
 
 
 def test_cmd_drift_warns_and_passes_when_every_matched_survivor_is_deferred(
@@ -968,6 +971,20 @@ def test_cmd_drift_lists_and_warns_about_a_normal_shard_that_compared_no_survivo
     assert "::warning::" in captured.err and "normal shard(s) 1 compared no" in captured.err
     assert "::error::" not in captured.err
     assert "compared 1 last-run survivors across 1 shard(s)" in captured.out
+
+
+def test_cmd_drift_compared_nothing_warns_once_not_per_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "killed", NAMES[1]: "killed"})
+    plan["mutants"][NAMES[1]]["shard"] = 1
+    _shard_kinds(plan, ["normal", "normal"])
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 1, NAMES[1]: 1})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    captured = capsys.readouterr()
+    assert "Normal shards that compared no survivor:** 0, 1." in captured.out
+    assert captured.err.count("::warning::") == 1 and "compared nothing" in captured.err
 
 
 def test_cmd_drift_counts_a_shard_with_no_kind_as_normal(
