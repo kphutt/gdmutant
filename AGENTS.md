@@ -61,10 +61,11 @@ fail when it goes down, and name the lower number to commit. `WORK_LOG` pins the
 sleeps and timeouts the suite's tests use. Change any of these numbers only by adding a log line
 that says why.
 
-The live self-test runs its tests side by side on worker threads (`_ahead` in that file), because
-its time is almost all Godot starting. A new test there that starts Godot takes `_ahead`, and makes
-its projects with that file's helpers, which import each kind of project once and give every copy
-a `user://` of its own. Two tests that share a `user://` can break each other.
+The live self-test runs its tests side by side on worker threads (`_ahead` in that file,
+`tests/live_ahead.py`), because its time is almost all Godot starting. A new test there that starts
+Godot takes `_ahead`, and makes its projects with that file's helpers, which import each kind of
+project once and give every copy a `user://` of its own. Two tests that share a `user://` can break
+each other. `GDMUTANT_LIVE_WORKERS=1` runs them one at a time instead.
 
 Three suites are env-gated and stay out of a plain `uv run pytest` (so `verify` stays
 Godot-free). Run them when touching the adapter, runners, parallelism, or CLI file-handling:

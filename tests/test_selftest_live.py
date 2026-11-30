@@ -24,8 +24,6 @@ real Godot — the three outcome classes the fixture is designed to show:
 
 from __future__ import annotations
 
-import functools
-import inspect
 import json
 import os
 import re
@@ -37,13 +35,13 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 from gdtoolkit.parser import parser as gdscript_parser
-from launch_budget import COUNTER, in_ci, live_verdict, node_file
+from launch_budget import COUNTER, in_ci, live_group, live_verdict
+from live_ahead import Ahead
 
 from gdmutant import cli
 from gdmutant.adapters.gdscript import ADAPTER, generate_mutants
@@ -109,18 +107,13 @@ def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
     return loop.run(*args, **kwargs)
 
 
-# Running ahead. Almost all of this file's time is Godot starting, one process at a time, while the
-# runner's other cores sit idle. So a test marked `_ahead` is started on a worker thread as soon as
-# the session begins, with a tmp_path of its own, and at its turn it only reports what that run
-# returned or raised: its body, its assertions and the gdmutant runs it makes are the same, only
-# when they happen changes. Everything a test starts is still booked against that test
-# (`launch_budget.LaunchCounter.booked_to`), so the session-end check below counts the same runs.
-# Each project copy gets a ``user://`` of its own (`_isolated`), the way gdmutant's own ``--jobs``
-# workers do, because tests that overlap must not share one.
-
-#: Tests running ahead at once: two per core, so a core is not left idle while a Godot run waits on
-#: process start, on disk, or on a timer a fixture awaits.
-_AHEAD_WORKERS = 2 * (os.cpu_count() or 4)
+# Running ahead (`tests/live_ahead.py`). A test marked `_ahead` runs on a worker thread from the
+# start of the session, with a tmp_path of its own, and its turn reports what it raised and prints
+# what it said through `AHEAD.say`. Each project copy gets a ``user://`` of its own (`_isolated`),
+# the way gdmutant's own ``--jobs`` workers do, because tests that overlap must not share one.
+AHEAD = Ahead(COUNTER, live_group)
+_ahead = AHEAD
+_once = AHEAD.once
 
 #: The slowest tests, slowest first, which start before the rest (which start in file order), so
 #: that no long test starts last and runs on alone. Measured on CI on 2026-11-29. Where two tests
@@ -143,78 +136,6 @@ _SLOWEST = (
     "test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly",
 )
 
-#: The run each test marked `_ahead` was started as, by node id, until its turn takes it.
-_STARTED: dict[str, Future[Any]] = {}
-
-
-def _ahead[T: Callable[..., None]](test: T) -> T:
-    """Mark `test` to run ahead of its turn. It may take only `tmp_path` and its parameters."""
-
-    @functools.wraps(test)
-    def at_its_turn(*args: Any, **kwargs: Any) -> None:
-        started = _STARTED.pop(COUNTER.current, None)
-        if started is None:  # not started ahead, so it runs now, at its turn
-            test(*args, **kwargs)
-        else:
-            started.result()  # re-raises what the run raised: a failure, or a skip
-
-    at_its_turn.ahead = test  # type: ignore[attr-defined]
-    return at_its_turn  # type: ignore[return-value]
-
-
-def _start_ahead(
-    session: pytest.Session, factory: pytest.TempPathFactory, pool: ThreadPoolExecutor
-) -> None:
-    """Start every selected test of this file marked `_ahead`: `_SLOWEST` first, then the rest
-    in file order."""
-    rank = {name: place for place, name in enumerate(_SLOWEST)}
-
-    def place(item: pytest.Item) -> int:
-        return rank.get(getattr(item, "originalname", ""), len(rank))
-
-    for item in sorted(session.items, key=place):  # a stable sort: the rest keep file order
-        test = getattr(getattr(item, "function", None), "ahead", None)
-        if test is None or node_file(item.nodeid) != Path(__file__).name:
-            continue
-        callspec = getattr(item, "callspec", None)
-        kwargs = dict(callspec.params) if callspec else {}
-        wanted = set(inspect.signature(test).parameters) - set(kwargs)
-        assert wanted <= {"tmp_path"}, f"{item.nodeid} cannot run ahead: it asks for {wanted}"
-        if wanted:
-            kwargs["tmp_path"] = factory.mktemp(re.sub(r"\W+", "_", item.name)[:40])
-        _STARTED[item.nodeid] = pool.submit(_booked, item.nodeid, test, kwargs)
-
-
-def _booked(nodeid: str, test: Callable[..., None], kwargs: dict[str, Any]) -> None:
-    with COUNTER.booked_to(nodeid):
-        test(**kwargs)
-
-
-#: Work two tests share, by what it is, so it runs once a session for whichever asks first.
-_MADE: dict[tuple[Any, ...], Future[Any]] = {}
-_MADE_LOCK = threading.Lock()
-
-
-def _once[T](key: tuple[Any, ...], make: Callable[[], T]) -> T:
-    """What `make` returns, made once a session however many tests ask for `key`.
-
-    The first test to ask makes it, and its runs are booked against that test; every other one
-    waits for it. Every test that shares a key must be in the same group of the session-end check
-    (`launch_budget.live_group`: ``gut`` in the name or not), so the group's count does not depend
-    on which one asked first."""
-    with _MADE_LOCK:
-        made = _MADE.get(key)
-        mine = made is None
-        if made is None:
-            made = _MADE[key] = Future()
-    if mine:
-        try:
-            made.set_result(make())
-        except BaseException as error:
-            made.set_exception(error)
-            raise
-    return made.result()  # type: ignore[no-any-return]
-
 
 def _one_at_a_time[T](call: Callable[..., T]) -> Callable[..., T]:
     """`call`, run by one thread at a time."""
@@ -227,7 +148,9 @@ def _one_at_a_time[T](call: Callable[..., T]) -> Callable[..., T]:
     return locked
 
 
-#: The ``user://`` directories `_isolated` handed out this session, released when it ends.
+#: The ``user://`` directories `_isolated` handed out this session, released when it ends. Each
+#: is ``<Godot's data dir>/gdmutant/live-<hex>``, beside the ``--jobs`` workers' own directories,
+#: so a sweep for the workers a killed run left there (GM-4) has to spare a session's ``live-*``.
 _USER_DIRS: list[str] = []
 
 
@@ -252,8 +175,6 @@ def _gdmutant_runs_per_session(
     the committed number; elsewhere only a count above it fails. On CI a session that checked no
     group at all fails too, since a check that judged nothing must not look like a pass.
     """
-    _STARTED.clear()
-    _MADE.clear()
     _TEMPLATES[:] = [tmp_path_factory.mktemp("templates")]
     with pytest.MonkeyPatch.context() as patch:
         for module in (loop, cli):  # the CLI holds its own references to both
@@ -268,16 +189,13 @@ def _gdmutant_runs_per_session(
         # parsers here first means the folder and the files are there before any test starts one.
         for metadata in (False, True):
             gdscript_parser.parse("extends Node\n", gather_metadata=metadata)
-        with ThreadPoolExecutor(_AHEAD_WORKERS, thread_name_prefix="live-ahead") as pool:
-            try:
-                _start_ahead(request.session, tmp_path_factory, pool)
+        try:
+            with AHEAD.running(request.session, tmp_path_factory, sys.modules[__name__], _SLOWEST):
                 yield
-            finally:
-                for started in _STARTED.values():  # a session cut short: start nothing more
-                    started.cancel()
-        for token in _USER_DIRS:
-            release_user_dir(token)
-        _USER_DIRS.clear()
+        finally:
+            for token in _USER_DIRS:
+                release_user_dir(token)
+            _USER_DIRS.clear()
     line, problems = live_verdict(
         COUNTER.gdmutant_runs,
         COUNTER.collected,
@@ -344,7 +262,7 @@ def _imported_copy(
         build(made)
         # Its exit code is ignored (--import returns non-zero on benign addon/import chatter across
         # versions); the artifact actually needed is asserted instead.
-        subprocess.run(
+        done = subprocess.run(
             [_GODOT_EXE, "--headless", "--path", str(made), "--import"],
             capture_output=True,
             encoding="utf-8",
@@ -352,10 +270,22 @@ def _imported_copy(
             timeout=300,
             check=False,
         )
-        assert (made / ".godot").is_dir(), "Godot --import did not create the .godot cache"
+        tail = (done.stdout + done.stderr)[-1500:]
+        cache = made / ".godot" / "global_script_class_cache.cfg"
+        assert cache.is_file(), f"Godot --import wrote no class cache. Its output ends:\n{tail}"
+        listed = cache.read_text(encoding="utf-8")
+        missing = sorted(
+            name
+            for script in made.rglob("*.gd")
+            if "addons" not in script.relative_to(made).parts
+            for name in re.findall(r"^class_name (\w+)", script.read_text(encoding="utf-8"), re.M)
+            if f'"{name}"' not in listed
+        )
+        assert not missing, f"the class cache lacks {missing}. Godot's output ends:\n{tail}"
         return made
 
-    shutil.copytree(_once(("imported", addons, *key), template), dst)
+    # An import makes no gdmutant run, so tests of either group share it.
+    shutil.copytree(_once(("imported", addons, *key), template, grouped=False), dst)
     return _isolated(dst)  # a user:// of its own, not the template's
 
 
@@ -373,6 +303,7 @@ def _pre_imported[R: GdUnit4Runner | GutRunner](runner: R) -> R:
     (`_imported_copy`), so for a runner a test drives itself that scan only repeats one. The scan
     itself is still run, and checked, by every gdmutant CLI run in this file and by the split
     fixture's shared baseline (`_split_baseline`), which calls `prepare` itself."""
+    assert hasattr(runner, "_imported"), f"{type(runner).__name__} no longer has the import latch"
     runner._imported = True
     return runner
 
@@ -430,10 +361,10 @@ def _assert_pinned_outcomes(report: dict) -> None:
     assert survivors == EXPECTED_SURVIVORS, f"survivor set changed{detail}"
 
 
-#: The shipped CLI's flags for each runner's pinned corpus run, and the report file it writes. CI's
-#: "Publish the corpus mutation report" step picks up ``gdunit_report.json`` from under the live
-#: tmp tree, so that name is part of the contract.
 def _pinned_args(runner: str) -> tuple[list[str], str]:
+    """The shipped CLI's flags for `runner`'s pinned corpus run, and the report file it writes.
+    CI's "Publish the corpus mutation report" step picks up ``gdunit_report.json`` from under the
+    live tmp tree, so that name is part of the contract."""
     if runner == "command":
         command = f"{_GODOT} --headless --path . --script res://harness/run_tests.gd"
         return ["--runner", "command", "--command", command], "command_report.json"
@@ -461,8 +392,8 @@ def _corpus_report(runner: str, tmp_path: Path) -> dict[str, Any]:
 
 @_ahead
 def test_command_runner_against_real_godot(tmp_path: Path) -> None:
-    """The CommandRunner path (ADR-0005, exit-code) needs NO addon — so it leads, isolating
-    'Godot runs' from 'GdUnit4 runs'. Drives the hand-rolled corpus/harness/run_tests.gd."""
+    """The CommandRunner path (ADR-0005, exit-code) needs NO addon, so it tells 'Godot runs'
+    apart from 'GdUnit4 runs'. Drives the hand-rolled corpus/harness/run_tests.gd."""
     _assert_pinned_outcomes(_corpus_report("command", tmp_path))
 
 
@@ -552,7 +483,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
-    print(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
+    AHEAD.say(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
         "GUT reported a PASS for an uncompilable source-under-test at n>1 — a false survivor. "
@@ -619,7 +550,7 @@ def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path:
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
-    print(f"\n[GdUnit4 crash-safety probe] real GdUnit4 branch: {branch}")
+    AHEAD.say(f"\n[GdUnit4 crash-safety probe] real GdUnit4 branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
         "GdUnit4 reported a PASS for an uncompilable source-under-test at n>1 — a false survivor, "
@@ -1349,11 +1280,18 @@ def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
     # Not vacuous: can_act and ties_favor_earlier are untested on purpose, so their three mutants
     # are exactly the ones no test reaches, and every one of them is self-checked.
     assert {(line, col) for line, col, _, _ in uncovered} == {(27, 15), (27, 19), (32, 9)}
+    # And the run with markers on scores the corpus exactly: a runner that let every mutant
+    # survive would agree with itself both ways, and pass the check above.
+    assert Counter(_statuses(on).values()) == {
+        "Killed": EXPECTED_KILLED,
+        "Survived": len(EXPECTED_SURVIVORS) - len(uncovered),
+        "NoCoverage": len(uncovered),
+    }
     assert (
         "Coverage self-check: re-ran 3 of the 3 no-coverage mutants against the whole suite"
         in done.stdout
     )
-    print(f"\n{runner}: markers on {seconds:.1f}s")
+    AHEAD.say(f"\n{runner}: markers on {seconds:.1f}s")
 
 
 class _Sabotaged:
