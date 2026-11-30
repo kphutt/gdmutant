@@ -89,6 +89,36 @@ _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 _COUNTS = re.compile(
     r"\bP1\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P2\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P3\b[\s*:]*(\d+)"
 )
+#: Every P1, P2 or P3 tag in a review body, plural included ("two P3s"), for the fail-closed scan.
+_TAG = re.compile(r"\bP[123]s?\b")
+#: What may sit between a tag and the word next to it and still count as next to it.
+_GAP = ":*= \t|"
+#: Words that say "at least one" as plainly as a nonzero digit does.
+_COUNT_WORDS = frozenset(
+    {
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "a",
+        "an",
+        "single",
+        "several",
+        "multiple",
+        "some",
+    }
+)
+#: The one allowlisted shape: a round number next to a tag. The reviewer's clean summary line
+#: "Round 1 of 6: P1 0, P2 0, P3 0" puts the round count right before the P1 tag, and its later
+#: rounds write "the round-1 P3 ... is fixed". That number names a round, not a count, so the
+#: round words are cut to "Round" before the scan. Nothing else is.
+_ROUND_LABEL = re.compile(r"\b[Rr]ound[- ]\d+(?: of \d+)?\b")
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -282,6 +312,32 @@ def _score_reason(body: str) -> str | None:
     for p1, p2, p3 in counts:
         if p1 or p2 or p3:
             return f"lists findings (P1 {p1}, P2 {p2}, P3 {p3})"
+    return _tag_reason(body)
+
+
+def _counts_as_some(word: str) -> bool:
+    """Whether a word next to a P tag says there is at least one finding."""
+    return any(c in "123456789" for c in word) or word.lower() in _COUNT_WORDS
+
+
+def _tag_reason(body: str) -> str | None:
+    """Why some P1, P2 or P3 tag in `body` reads as a finding, or None when none does.
+
+    This is the fail-closed half of the counts rule. The strict counts line says what a clean
+    review looks like, but a reviewer can also mention a finding in a spelling no pattern expects
+    ("0 P1, 0 P2, 1 P3", "P3: 1", "one P3", "**P3** 2", "P3 x1"). So every tag is checked: if the
+    word right before or right after it, with only `:`, `*`, `=`, spaces or `|` between, holds a
+    nonzero digit or is a counting word ("one", "a", "several", ...), the review refuses. A
+    spelling nobody thought of therefore refuses rather than merges.
+    """
+    text = _ROUND_LABEL.sub("Round", body)
+    for tag in _TAG.finditer(text):
+        before = re.search(r"\w+$", text[: tag.start()].rstrip(_GAP))
+        after = re.match(r"\w+", text[tag.end() :].lstrip(_GAP))
+        for near in (before, after):
+            if near and _counts_as_some(near.group(0)):
+                line = text[: tag.start()].count("\n") + 1
+                return f"mentions {tag.group(0)} next to {near.group(0)!r} (body line {line})"
     return None
 
 

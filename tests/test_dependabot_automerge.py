@@ -523,6 +523,70 @@ def test_a_nonzero_middle_dot_counts_line_beside_a_zero_round_line_refuses() -> 
     assert verdict == am.REFUSE and "lists findings (P1 0, P2 0, P3 1)" in reason
 
 
+def test_number_first_findings_line_with_a_finding_refuses() -> None:
+    # The reviewer's own proof from round 4 on #453.
+    body = _without_counts(REVIEW_BODY) + (
+        "\n- Findings: 0 P1, 0 P2, 1 P3. It is grounded by a text check, not opinion.\n"
+        "Counts: P1 0, P2 0, P3 0 (grounded 0, opinion 0).\n"
+        "Round 4 of 6: P1 0, P2 0, P3 0\n"
+    )
+    verdict, _ = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE
+
+
+@pytest.mark.parametrize(
+    ("mention", "near"),
+    [
+        ("Findings: 0 P1, 0 P2, 1 P3.", "'1'"),
+        ("Open: P3: 1", "'1'"),
+        ("There is one P3 opinion note.", "'one'"),
+        ("One P3 note on the docstring.", "'One'"),
+        ("Findings: **P3** 2", "'2'"),
+        ("P3 x1 on the lockfile comment.", "'x1'"),
+        ("P3 = 1", "'1'"),
+        ("P2 | 1", "'1'"),
+        ("a P3 OPINION note on wording.", "'a'"),
+        ("several P3s, all opinion.", "'several'"),
+        ("two P3s, both small.", "'two'"),
+        ("Findings: 10 P3", "'10'"),
+        ("Findings: P3 9", "'9'"),
+        ("1 P1 open.", "'1'"),
+    ],
+)
+def test_a_tag_next_to_a_count_anywhere_in_the_body_refuses(mention: str, near: str) -> None:
+    body = REVIEW_BODY + f"- {mention}\n"
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and "mentions P" in reason and f"next to {near}" in reason
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "- Findings: none; no P1 or P2, and nothing at P3.",
+        "- Findings: 0 P1, 0 P2, 0 P3 open.",
+        f"- Counts again: P1 0 {DOT} P2 0 {DOT} P3 0",
+        "- The round-1 P3 (a stale comment) is fixed in abc1234, and its thread is resolved.",
+        "- Round-2 P2 (a race): fixed. All three round 1 P3s are fixed too.",
+        "- P1 = blocks the merge, P2 = should fix, P3 = optional.",
+        "- The P3 on line 182 is fixed.",
+        # Only `:`, `*`, `=`, spaces and `|` join a tag to its neighbour; a comma ends it.
+        "- Findings: none at P3, a clean run.",
+        # A tag is a whole word: `xP3` is not one.
+        "- The log names it xP3 2.",
+    ],
+)
+def test_real_clean_review_shapes_still_merge(prose: str) -> None:
+    body = REVIEW_BODY + prose + "\n"
+    assert _decide(_review(_snap(), body=body)) == (am.MERGE, "")
+
+
+def test_only_a_round_number_is_allowlisted() -> None:
+    # "Round 4 of 6:" is cut away, but a count after the label still refuses.
+    body = REVIEW_BODY + "Round 2: 1 P3 left open\n"
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and "next to '1'" in reason
+
+
 def test_an_all_zero_middle_dot_review_merges() -> None:
     body = _without_counts(REVIEW_BODY) + (
         f"\nCounts: P1 0 {DOT} P2 0 {DOT} P3 0 (grounded 0, opinion 0).\n"
