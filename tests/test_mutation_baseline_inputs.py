@@ -251,9 +251,12 @@ def test_no_test_moves_the_process_to_another_directory() -> None:
     )
 
 
-def test_the_mutation_sweep_timeout_covers_a_measured_full_run() -> None:
-    # A complete sweep on the same runner took 64 minutes 25 seconds (2026-11-03). A timeout under
-    # that cancels every full run before it reports a score, and a cancelled run looks like any
-    # other cancelled run. 90 minutes leaves room for the mutant count to keep growing.
+def test_a_shard_timeout_leaves_room_over_its_target() -> None:
+    # The sweep is sharded: the plan sizes each shard to finish in MUTATION_TARGET_MINUTES. A shard
+    # timeout under a shard's real run cancels the whole sweep before it reports a score, and a
+    # plan built on stale costs can make a shard run long, so the timeout is several times the
+    # target, and the overhead a shard pays before its first mutant comes on top.
     workflow = yaml.safe_load(_MUTATION_WORKFLOW.read_text(encoding="utf-8"))
-    assert workflow["jobs"]["mutation"]["timeout-minutes"] == 90
+    target = float(workflow["env"]["MUTATION_TARGET_MINUTES"])
+    overhead = float(workflow["env"]["MUTATION_SHARD_OVERHEAD_MINUTES"])
+    assert workflow["jobs"]["shard"]["timeout-minutes"] >= 3 * target + overhead

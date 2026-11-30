@@ -30,6 +30,16 @@ from typing import NamedTuple
 #: Twice the longest flat stretch in the clean run (320). See the module docstring.
 FLAT_STRETCH_LIMIT = 640
 
+#: The limit for one shard of a sharded sweep (`--shard`). A shard sees only a slice of the mutants,
+#: so 640 would almost never trip there. Measured 2026-11-30 by replaying clean cold sweep
+#: 46312995193 (8,919 mutants) in mutmut's submit order, for 8 round-robin shards of about 1,115
+#: mutants each: the longest flat stretch in any shard was 104 (the whole sweep replayed gives 254,
+#: where a real log gave 320, so a replay runs somewhat short). The limit is twice that. It is a
+#: weaker guard than the full sweep's: the faulty run's stretch was about a fifth of its mutants,
+#: which in a 1,115-mutant shard is about 230, only just over the limit. Fewer, larger shards
+#: make it stronger; re-measure if the shard count or the suite changes much.
+SHARD_FLAT_STRETCH_LIMIT = 208
+
 # `<done>/<total>`, then mutmut's counters, of which the survived one follows the "slightly
 # frowning face" emoji. The other counters are not needed. \U escapes keep this file ASCII.
 _PROGRESS = re.compile(r"(\d+)/\d+\s.*?\U0001f641\s*(\d+)")
@@ -92,15 +102,18 @@ def check(text: str, limit: int = FLAT_STRETCH_LIMIT) -> str | None:
 
 
 def main(argv: list[str]) -> int:
+    shard = argv[:1] == ["--shard"]
+    if shard:
+        argv = argv[1:]
     if len(argv) != 1:
-        print("usage: check_mutmut_progress.py <mutmut-run.log>", file=sys.stderr)
+        print("usage: check_mutmut_progress.py [--shard] <mutmut-run.log>", file=sys.stderr)
         return 2
     try:
         text = Path(argv[0]).read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         print(f"::error::cannot read the mutmut log {argv[0]}: {exc}")
         return 1
-    problem = check(text)
+    problem = check(text, SHARD_FLAT_STRETCH_LIMIT if shard else FLAT_STRETCH_LIMIT)
     if problem:
         print(f"::error::{problem}")
         return 1

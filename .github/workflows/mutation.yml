@@ -2,55 +2,43 @@ name: Mutation
 
 # Mutation testing (dogfood) — gdmutant's own suite, run against mutmut.
 #
-# Split out of ci.yml so it can be PATH-SCOPED: this job is NOT a required status check on `main`
+# Split out of ci.yml so it can be PATH-SCOPED: these jobs are NOT required status checks on `main`
 # (verify live with `gh api repos/kphutt/gdmutant/branches/main/protection` — required-check
 # membership is a live branch-protection setting, not something this file or any script can
-# guarantee by itself), so skipping it on changes that can't affect the mutation score (CI config,
-# licenses, changelog) is a free, safe cost cut — it never gates a merge either way. It still runs
-# on every push/PR that touches the source, tests, or anything the suite reads, exactly as before.
-# This is a path filter on *which files changed*, NOT a shift to merge-time or a label gate.
+# guarantee by itself), so skipping a sweep on changes that can't affect the mutation score (CI
+# config, licenses, changelog) is a free, safe cost cut — it never gates a merge either way.
 #
-# Two questions hide inside one job, and they don't need the same amount of work to answer.
-# "Did I just break the suite" only needs the tests to run once (seconds). "What's the mutation
-# score" needs every mutant re-run against them (about 65 minutes, the whole point of the full
-# `mutmut run`). mutmut keeps a hash of each function in `mutants/` and re-tests only the changed
-# ones, but a CI run starts without that folder, so that wait buys the same whole-package number
-# every time, regardless of how small the actual change is.
+# Two questions hide inside this workflow, and they don't need the same amount of work to answer.
+# "Did I just break the suite" only needs the tests to run once. "What's the mutation score" needs
+# every mutant judged against them: about 9,000 mutants, about an hour on one 4-core runner. So the
+# sweep is SHARDED (GM-53): a plan job generates the mutants and collects mutmut's stats once, then
+# several runners each run stock `mutmut run <names>` on their own slice of the mutant list, at the
+# same commit, and a merge job checks that every mutant got exactly one verdict from the shard it
+# was assigned to before it scores the whole. No verdict is reused from another commit. The only
+# thing carried between runs is each mutant's measured cost, which decides where it runs and never
+# what it is judged to be: the plan picks the fewest shards that should finish within
+# MUTATION_TARGET_MINUTES, capped at MUTATION_MAX_SHARDS, and balances them by cost.
+# scripts/mutmut_shards.py has the plan, the per-shard run check, the merge and the rules.
 #
-# On a pull_request, the full sweep NEVER runs, even when the diff touches `gdmutant/` or
-# `tests/`: a PR gets pushed to repeatedly during review, and re-mutating the whole package on
-# every one of those pushes pays that cost once per iteration for a number that mostly doesn't
-# move. `poodle`'s local pre-commit hook is already the diff-scoped, fast, on-demand check for
-# "did my change just break test coverage" (docs/mutation-testing.md); this job's `pytest`-only
-# step is the same cheap safety net in the cloud, catching a doc file (or anything `also_copy` in
-# pyproject.toml copies) breaking a test that reads it. Trigger `paths` stay broad for exactly
-# that reason.
+# On a pull_request, the sweep NEVER runs, even when the diff touches `gdmutant/` or `tests/`: a PR
+# gets pushed to repeatedly during review. `poodle`'s local pre-commit hook is the diff-scoped,
+# on-demand check for "did my change just break test coverage" (docs/mutation-testing.md); the
+# `mutation` job's `pytest`-only step is the cheap safety net in the cloud, catching a doc file (or
+# anything `also_copy` in pyproject.toml copies) breaking a test that reads it. Trigger `paths` stay
+# broad for exactly that reason.
 #
-# On a push to `main` (i.e. once a PR actually lands), the full sweep runs IF the diff since the
-# previous commit on `main` touches `gdmutant/**` (what mutmut mutates), `tests/**` (what kills a
-# mutant), `corpus/**` (what the suite's own end-to-end tests read), `pyproject.toml`, or
-# `uv.lock` — the only paths that can move the score at all. That keeps the standing package score
-# (docs/mutation-testing.md's "Current result") current after every landed change, without paying
-# for a sweep during the churn of getting there.
+# On a push to `main`, the sweep runs IF the diff since the previous commit on `main` touches
+# `gdmutant/**`, `tests/**`, `corpus/**`, `pyproject.toml`, or `uv.lock` — the only paths that can
+# move the score. A daily scheduled sweep and a manual dispatch always run it.
 #
-# Two outcomes look similar (mutmut exits non-zero, the step could fail) but mean very different
-# things, and this workflow now reports them differently on purpose:
-#   - Survivors exist, or the score is low: genuinely advisory. Nobody should be blocked on a
-#     mutation score, so this can never fail the job — `mutmut run`'s own exit code is neutralized
-#     inline (`|| true`) before either of the checks below runs.
-#   - The baseline collection itself fails (the suite doesn't run cleanly unmutated — e.g. a file
-#     the tests read that `also_copy` in pyproject.toml doesn't copy into mutmut's `mutants/` tree):
-#     mutmut evaluates ZERO mutants. That's a real defect — the tool produced no signal at all — and
-#     is detected explicitly below, independent of survivor count.
-# The job intentionally has NO `continue-on-error: true` at the job level (it had one until
-# 2026-07-30). That setting doesn't just make survivor-driven failures advisory — it makes *every*
-# step failure in the job report a green run, including the baseline-failure `exit 1`s below that
-# exist specifically to be loud. That combination let a real baseline failure (missing `poodle.toml`
-# in `also_copy`) go unnoticed on `main` for hours: `gh run list` showed `success` because
-# continue-on-error suppresses a failing job from ever turning the *run* red, and nobody reads
-# individual job logs on a green run. Removing it doesn't add a required check (branch protection is
-# unchanged) — it just lets a real baseline failure show up as a failed run the way any other broken
-# CI job would, instead of hiding behind a workflow-level "everything's fine" checkmark.
+# Two outcomes look similar (mutmut exits non-zero) but mean very different things:
+#   - Survivors exist, or the score is low: genuinely advisory, so `mutmut run`'s own exit code is
+#     neutralized inline (`|| true`) before the checks run.
+#   - The baseline itself fails (the suite doesn't run cleanly unmutated): mutmut evaluates ZERO
+#     mutants. That's a real defect, and every shard checks for it explicitly.
+# No job has `continue-on-error: true`: it would turn every step failure, the loud baseline checks
+# included, into a green run (a real baseline failure once went unnoticed on `main` for hours that
+# way).
 on:
   pull_request:
     paths: &mutation-paths
@@ -77,32 +65,41 @@ on:
   push:
     branches: [main]
     paths: *mutation-paths
+  schedule:
+    - cron: "23 9 * * *" # a daily sweep of main, whatever changed
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A pull request's run is only a pytest run, so a newer push cancels it. A sweep is not cancelled: a
+# busy day of merges would otherwise cancel every sweep on `main` before it finished. GitHub keeps
+# at most one run waiting per group, so a burst of pushes still ends in one sweep of the newest
+# commit. The scheduled sweep has its own group, so no push can cancel it or wait behind it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'scheduled' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MUTATION_MAX_SHARDS: "8" # the runner cap: never more shards than this
+  MUTATION_TARGET_MINUTES: "15" # the wall time one shard should finish in
+  MUTATION_SHARD_OVERHEAD_MINUTES: "6" # what a shard spends before its first mutant
+  MUTATION_CORES: "4" # cores on one ubuntu-24.04 runner
 
 jobs:
-  # Reports gdmutant's own mutation score on the run summary. NOT a required status check, so a
-  # surviving mutant (or a low score) never blocks a merge — but a baseline that won't collect at
-  # all fails this job for real, on purpose, and so does a survivor count that stays flat for 640
-  # or more mutants (scripts/check_mutmut_progress.py). See docs/mutation-testing.md.
+  # Decides whether the score can have moved. When it cannot (every pull request, and a push that
+  # touched nothing score-relevant), it runs the suite once instead.
   mutation:
-    name: Mutation testing (mutmut) — baseline and survivor count must hold, score is advisory
+    name: Mutation testing (mutmut) — decide whether to sweep, else run the suite once
     runs-on: ubuntu-24.04
-    # A full sweep took 64 minutes 25 seconds on 2026-11-03: about 36 seconds to generate the mutants,
-    # 6 minutes to collect stats, 3.5 minutes for a clean test run, and 54 minutes to test the mutants,
-    # the last 558 of 7730 taking 30. An earlier 37 minute guess left out the stats phase and that
-    # slow tail. 90 minutes leaves room for the mutant count to keep growing.
-    timeout-minutes: 90
+    timeout-minutes: 30
+    outputs:
+      run_full: ${{ steps.scope.outputs.run_full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # this job never uses git creds — don't leave them on the runner
-          fetch-depth: 0 # full history — the next step diffs against the base/previous commit
+          fetch-depth: 0 # full history — the next step diffs against the previous commit
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -125,19 +122,11 @@ jobs:
 
       - name: Determine whether the mutation score can have moved
         id: scope
-        # A pull_request never earns the full sweep (see the top-of-file comment): re-mutating the
-        # whole package on every review push costs about 65 minutes per push for a number that mostly
-        # doesn't move. Only a push to `main` — a change that already landed — can. When it can,
-        # this still checks the actual diff against the narrower score-relevant list (not the
-        # trigger's broad `paths:`), so a docs-only PR landing on main doesn't pay for a sweep
-        # either. If the base commit is missing or unreachable (a force-push, a shallow history
-        # gap, the branch's very first commit) this defaults to the full run — an unknown diff is
-        # treated as "could have changed," never as "skip it," so a gap here fails loud (a slow run)
-        # rather than silently (a score that never gets checked). GH_EVENT_NAME/GH_EVENT_BEFORE
-        # come in via `env:` rather than `${{ }}` interpolated straight into the script, so the
-        # values pass through the shell as plain data instead of expanded template text (zizmor's
-        # template-injection check) — no such payload could actually be attacker-controlled here,
-        # but the safe pattern costs nothing to use anyway.
+        # If the base commit is missing or unreachable (a force-push, the branch's very first
+        # commit) this defaults to the full run: an unknown diff is treated as "could have
+        # changed," never as "skip it." The event values come in via `env:` rather than `${{ }}` in
+        # the script, so they pass through the shell as plain data (zizmor's template-injection
+        # check).
         env:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_EVENT_BEFORE: ${{ github.event.before }}
@@ -145,6 +134,11 @@ jobs:
           if [ "$GH_EVENT_NAME" = "pull_request" ]; then
             echo "Pull request — the full sweep only runs once a change lands on main."
             echo "run_full=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GH_EVENT_NAME" = "schedule" ] || [ "$GH_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "A $GH_EVENT_NAME run always sweeps."
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           BASE="$GH_EVENT_BEFORE"
@@ -165,43 +159,6 @@ jobs:
         if: steps.scope.outputs.run_full == 'false'
         run: uv run pytest
 
-      - name: Run mutmut (report mode)
-        if: steps.scope.outputs.run_full == 'true'
-        # Surviving mutants make `mutmut run` exit non-zero — expected here (documented equivalents),
-        # so that alone must not fail the step. But a *baseline* failure (the suite doesn't run
-        # cleanly unmutated) ALSO aborts mutmut with a non-zero exit, and a bare `|| true` would mask
-        # it just the same as a real advisory-only run. Keep the run non-fatal here, but re-raise the
-        # one baseline-failure signature grep can catch cheaply.
-        env:
-          # Python block-buffers stdout when piped; mutmut's worker processes inherit this too.
-          PYTHONUNBUFFERED: "1"
-        run: |
-          # tee streams the output into the job log as it runs (a run killed by the timeout still
-          # shows its progress) and writes the same file the checks below read. `|| true` neutralizes
-          # the exit status of the whole pipeline, mutmut's and tee's alike, exactly as before.
-          uv run mutmut run 2>&1 | tee mutmut-run.log || true
-          # Verified against mutmut 3's own source (mutmut/__main__.py): a baseline that can't be
-          # established prints one of several distinct messages depending on *how* it fails —
-          # "failed to collect stats. runner returned ..." and "failed to collect stats, no active
-          # tests found" match the first pattern below, and "Failed to run clean test" matches the
-          # second. "Stopping early, because we could not find any test case..." matches neither.
-          # This grep is a cheap, best-effort catch for those three and is NOT a complete signal by
-          # itself — the "Summarize" step below is the authoritative, universal check
-          # (scripts/check_mutmut_stats.py counts the mutants that got an outcome, which is zero for
-          # every baseline-failure variant, regardless of message wording) and is what actually
-          # re-raises here for real.
-          if grep -qiE "failed to collect stats|failed to run clean test" mutmut-run.log; then
-            echo "::error::mutmut baseline failed — could not collect stats or run the clean test (the suite does not run cleanly unmutated); any advisory score would be meaningless."
-            exit 1
-          fi
-
-      - name: Check the survivor count kept moving
-        if: steps.scope.outputs.run_full == 'true'
-        # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
-        # green. A flat stretch of 640 or more mutants (twice the clean run's longest, 320) fails
-        # here. The limit and its measurements are in scripts/check_mutmut_progress.py.
-        run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
-
       - name: Summarize — full mutation sweep skipped
         if: always() && steps.scope.outputs.run_full == 'false'
         run: |
@@ -219,11 +176,218 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Generates every mutant and collects mutmut's stats (which tests reach which function, and how
+  # long each takes) once, so no shard pays for that again, then lists the mutants and splits them.
+  plan:
+    name: Mutation sweep — plan the shards
+    needs: mutation
+    if: needs.mutation.outputs.run_full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      shards: ${{ steps.split.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: true
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      # The last sweep's measured cost per mutant, if there is one. It only balances the shards: a
+      # missing or stale file makes the plan fall back to mutmut's own estimate, never changes a
+      # verdict.
+      - name: Restore the last sweep's mutant costs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-costs
+          key: mutmut-costs-v1-${{ github.sha }}
+          restore-keys: |
+            mutmut-costs-v1-
+
+      - name: Generate the mutants and collect stats
+        env:
+          PYTHONUNBUFFERED: "1"
+        # `mutmut run` with a name that matches no mutant generates every mutant, collects the
+        # stats, and then stops with "Filtered for specific mutants, but nothing matches" before it
+        # tests anything. That stop is expected here; anything else is not.
+        run: |
+          uv run mutmut run "gdmutant.__no_such_mutant__" 2>&1 | tee mutmut-plan.log || true
+          if grep -qiE "failed to collect stats|failed to run clean test" mutmut-plan.log; then
+            echo "::error::mutmut baseline failed while collecting stats; no shard could test anything."
+            exit 1
+          fi
+          if ! grep -q "Filtered for specific mutants, but nothing matches" mutmut-plan.log; then
+            echo "::error::mutmut did not stop where the plan expects it to (after generating mutants and collecting stats)."
+            exit 1
+          fi
+          test -s mutants/mutmut-stats.json
+
+      - name: List the mutants and plan the shards
+        id: split
+        run: |
+          uv run mutmut results > mutmut-results.txt
+          uv run python scripts/mutmut_shards.py plan mutmut-results.txt mutants/mutmut-stats.json .mutmut-costs/costs.json shards
+
+      - name: Upload the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutmut-plan
+          path: |
+            mutants/**/*.meta
+            mutants/mutmut-stats.json
+            shards/
+            mutmut-plan.log
+          if-no-files-found: error
+          retention-days: 7
+
+  shard:
+    name: Mutation sweep — shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    # One shard tests about an eighth of the mutants after the stats the plan already collected.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: true
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Fetch the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutmut-plan
+
+      - name: Run mutmut (report mode)
+        # Stock `mutmut run`, on this shard's names only. It regenerates the mutants from the same
+        # commit, loads the plan's stats instead of collecting them again, runs the clean tests for
+        # its mutants, and tests each named mutant. Surviving mutants make it exit non-zero, which
+        # is expected; a baseline failure is caught below and by the check-run step.
+        env:
+          PYTHONUNBUFFERED: "1"
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mapfile -t names < "shards/shard-$SHARD.txt"
+          uv run mutmut run "${names[@]}" 2>&1 | tee mutmut-run.log || true
+          if grep -qiE "failed to collect stats|failed to run clean test" mutmut-run.log; then
+            echo "::error::mutmut baseline failed — could not collect stats or run the clean test (the suite does not run cleanly unmutated); any advisory score would be meaningless."
+            exit 1
+          fi
+
+      - name: Check the survivor count kept moving
+        # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
+        # green. A shard sees an eighth of the mutants, so its limit is measured for a shard: see
+        # SHARD_FLAT_STRETCH_LIMIT in scripts/check_mutmut_progress.py.
+        run: uv run python scripts/check_mutmut_progress.py --shard mutmut-run.log
+
+      - name: Check that the shard got through its baseline and finished
+        run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log
+
+      # Kept even when the shard failed, timed out or was cancelled, so it still leaves its
+      # verdicts, timeouts and per-mutant durations.
+      - name: Upload the shard's results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutmut-shard-${{ matrix.shard }}
+          path: |
+            mutants/**/*.meta
+            mutmut-run.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  merge:
+    name: Mutation testing (mutmut) — every mutant judged once, score is advisory
+    needs: shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: true
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Fetch the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutmut-plan
+          path: plan
+
+      - name: Fetch every shard's results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutmut-shard-*
+          path: shard-results
+
+      - name: Merge the shards
+        # Fails unless every scheduled mutant has exactly one verdict, from the shard it was
+        # assigned to, every deferred one has none, and every shard generated the same mutants. It
+        # also fails when fewer shard results came back than the plan made.
+        run: |
+          shopt -s nullglob
+          dirs=(shard-results/mutmut-shard-*)
+          uv run python scripts/mutmut_shards.py merge plan/shards . "${dirs[@]}"
+
       - name: Summarize the mutation score
-        if: always() && steps.scope.outputs.run_full == 'true'
         run: |
           uv run mutmut export-cicd-stats || true
           # check_mutmut_stats.py explains why `total == 0` is the wrong test (it counts every
-          # generated mutant) and fails when no mutant got an outcome. This job has no
-          # `continue-on-error`, so that exit really fails the job; see the top-of-file comment.
+          # generated mutant) and fails when no mutant got an outcome.
           uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
+          uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"
+
+      # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
+      # and only after a merge that passed every check. Each save gets its own key.
+      - name: Record the mutant costs for the next plan
+        run: uv run python scripts/mutmut_shards.py costs . .mutmut-costs/costs.json
+
+      - name: Save the mutant costs
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-costs
+          key: mutmut-costs-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload the merged results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutmut-results
+          path: |
+            mutants/**/*.meta
+            mutants/mutmut-cicd-stats.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
