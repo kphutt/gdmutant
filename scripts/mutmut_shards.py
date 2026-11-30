@@ -15,9 +15,10 @@ How the work is split, and why it is built to change:
   limit, and fills them longest job first onto the least loaded shard (the LPT rule). Costs only
   decide where a mutant runs, never what it is judged to be.
 - **Classes.** Every mutant carries a class: what it was last time (killed, survived, timeout, no
-  tests), or new. Version 1 runs every class in one cold stage. The plan names each mutant's stage,
-  so a later stage (kill witnesses first, survivors later) can take some classes without a
-  redesign.
+  tests), or new. Version 1 runs every class in one cold stage, but schedules one class apart
+  already: known timeouts get timeout-only shards (see `split_timeouts`). The plan names each
+  mutant's stage, so a later stage (kill witnesses first, survivors later) can take some classes
+  without a redesign.
 - **Pending.** A mutant the plan defers to a later stage has no verdict in this run. The merge
   keeps it "not checked" (mutmut's name for no verdict) and the summary counts it as pending. It
   never shows an older verdict in its place. Version 1 defers nothing.
@@ -146,6 +147,35 @@ def lpt(costs: dict[str, float], shards: int) -> list[list[str]]:
     return [sorted(p) for p in parts]
 
 
+def split_timeouts(
+    costs: dict[str, float], classes: dict[str, str], cores: int, cap: int
+) -> tuple[list[list[str]], list[str]]:
+    """(timeout-only shards, known timeouts left for the normal shards).
+
+    mutmut tests the named mutants fastest estimate first, so a known timeout (a mutant whose last
+    verdict was a timeout) whose tests are quick on paper starts late and then holds its runner long
+    after the rest are done. A shard that holds only known timeouts, at most one per core, starts
+    every one of them at once and runs nothing else, so the order cannot matter and no core is
+    shared. They are balanced by their measured cost. Beyond ``cap`` such shards, the rest of the
+    known timeouts go to the normal shards. Only where a mutant runs changes, never how it is
+    judged.
+    """
+    known = sorted((n for n in costs if classes.get(n) == "timeout"), key=lambda n: (-costs[n], n))
+    count = min(cap, math.ceil(len(known) / cores)) if cores > 0 else 0
+    shards: list[list[str]] = [[] for _ in range(count)]
+    loads = [0.0] * count
+    left = []
+    for name in known:
+        open_shards = [k for k in range(count) if len(shards[k]) < cores]
+        if not open_shards:
+            left.append(name)
+            continue
+        k = min(open_shards, key=lambda j: (loads[j], j))
+        shards[k].append(name)
+        loads[k] += costs[name]
+    return [sorted(x) for x in shards], left
+
+
 def _env_int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
@@ -184,16 +214,21 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
     target = _env_float("MUTATION_TARGET_MINUTES", 15)
     plan_min = _env_float("MUTATION_PLAN_MINUTES", 6.5)
     merge_min = _env_float("MUTATION_MERGE_MINUTES", 0.5)
-    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 6)
+    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 4)
+    timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 6)
     overhead = plan_min + merge_min + shard_min
     cores = _env_int("MUTATION_CORES", 4)
+    timeout_parts, left = split_timeouts(costs, classes, cores, timeout_cap)
+    held = {n for part in timeout_parts for n in part}
+    rest = {n: c for n, c in costs.items() if n not in held}
     count = min(
         shard_count(
-            sum(costs.values()), cap=cap, target_min=target, overhead_min=overhead, cores=cores
+            sum(rest.values()), cap=cap, target_min=target, overhead_min=overhead, cores=cores
         ),
-        len(names),
+        len(rest),
     )
-    parts = lpt(costs, count)
+    parts = lpt(rest, count) + timeout_parts
+    kinds = ["normal"] * count + ["timeouts"] * len(timeout_parts)
     plan = {
         "format": PLAN_FORMAT,
         "stage": COLD,
@@ -205,7 +240,9 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
             "merge_minutes": merge_min,
             "shard_overhead_minutes": shard_min,
             "cores": cores,
+            "max_timeout_shards": timeout_cap,
         },
+        "timeouts_in_normal_shards": sorted(left),
         "deferred": [],  # version 1 runs every class now; a later stage lists what it holds back
         "mutants": {
             n: {"shard": k, "stage": COLD, "class": classes[n], "cost": round(costs[n], 3)}
@@ -213,7 +250,12 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
             for n in part
         },
         "shards": [
-            {"id": k, "cost": round(sum(costs[n] for n in part), 1), "mutants": len(part)}
+            {
+                "id": k,
+                "kind": kinds[k],
+                "cost": round(sum(costs[n] for n in part), 1),
+                "mutants": len(part),
+            }
             for k, part in enumerate(parts)
         ],
     }
@@ -221,11 +263,14 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
     (out / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
     for k, part in enumerate(parts):
         (out / f"shard-{k}.txt").write_text("".join(f"{n}\n" for n in part), encoding="utf-8")
-    _set_output("shards", json.dumps(list(range(count))))
-    print(f"Planned {len(names)} mutants onto {count} shard(s) ({source}).")
+    _set_output("shards", json.dumps(list(range(len(parts)))))
+    print(
+        f"Planned {len(names)} mutants onto {count} normal and {len(timeout_parts)} "
+        f"timeout-only shard(s) ({source})."
+    )
     for shard in plan["shards"]:
         print(
-            f"  shard {shard['id']}: {shard['mutants']} mutants, "
+            f"  shard {shard['id']} ({shard['kind']}): {shard['mutants']} mutants, "
             f"{shard['cost'] / 60:.1f} core-minutes"
         )
     return 0
@@ -339,10 +384,18 @@ def cmd_merge(plan_dir: Path, out: Path, shard_dirs: list[Path]) -> int:
         print(f"::error::no readable plan under {plan_dir}")
         return 1
     expected = len(plan["shards"])
-    if len(shard_dirs) != expected:
-        print(f"::error::the plan has {expected} shard(s) but {len(shard_dirs)} came back")
+    by_id = {}
+    for d in shard_dirs:
+        tail = d.name.rsplit("-", 1)[-1]
+        if tail.isdigit():
+            by_id[int(tail)] = d
+    if sorted(by_id) != list(range(expected)):
+        print(
+            f"::error::the plan has shards 0 to {expected - 1} but these came back: "
+            f"{sorted(by_id)} (from {len(shard_dirs)} directories)"
+        )
         return 1
-    merged, problems = merge(plan, [_metas(d) for d in shard_dirs])
+    merged, problems = merge(plan, [_metas(by_id[k]) for k in range(expected)])
     for problem in problems[:50]:
         print(f"::error::{problem}")
     if problems:

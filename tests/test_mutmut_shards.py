@@ -92,7 +92,7 @@ def test_cmd_plan_writes_a_cost_balanced_plan_with_classes(
     out = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
-    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "13.001")  # 0.001 min left: one per shard
+    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "11.001")  # 0.001 min left: one per shard
     results, stats = tmp_path / "results.txt", tmp_path / "stats.json"
     results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
     stats.write_text(json.dumps(STATS), encoding="utf-8")
@@ -284,8 +284,8 @@ def test_cmd_merge_needs_a_plan_and_every_shard(tmp_path: Path) -> None:
     plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
     dirs = []
     for k, metas in enumerate(_shard_results(ASSIGN)):
-        _write_tree(tmp_path / f"s{k}", metas)
-        dirs.append(tmp_path / f"s{k}")
+        _write_tree(tmp_path / f"mutmut-shard-{k}", metas)
+        dirs.append(tmp_path / f"mutmut-shard-{k}")
     assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:1]) == 1  # a shard went missing
     assert shards.cmd_merge(plan_dir, tmp_path / "out", dirs) == 0
     merged = json.loads((tmp_path / "out" / "mutants" / "gdmutant/m.py.meta").read_text())
@@ -392,3 +392,49 @@ def test_the_workflow_target_with_measured_plan_and_merge_times_picks_the_cap() 
         cores=int(env["MUTATION_CORES"]),
     )
     assert count == int(env["MUTATION_MAX_SHARDS"])
+
+
+def test_known_timeouts_get_shards_of_their_own_one_per_core_balanced_by_cost() -> None:
+    costs = {f"t{i}": float(100 - i) for i in range(10)} | {"a": 1.0, "b": 2.0}
+    classes = dict.fromkeys(costs, "timeout") | {"a": "killed", "b": "survived"}
+    shards_, left = shards.split_timeouts(costs, classes, cores=4, cap=6)
+    assert sorted(len(x) for x in shards_) == [3, 3, 4]  # ten timeouts, four cores each
+    assert left == []
+    assert sorted(n for x in shards_ for n in x) == [f"t{i}" for i in range(10)]
+    capped, left = shards.split_timeouts(costs, classes, cores=4, cap=2)
+    assert [len(x) for x in capped] == [4, 4] and len(left) == 2  # the rest go to normal shards
+    assert shards.split_timeouts({"a": 1.0}, {"a": "killed"}, cores=4, cap=6) == ([], [])
+
+
+def test_the_plan_puts_known_timeouts_in_timeout_only_shards_after_the_normal_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    results, stats, costs = tmp_path / "r.txt", tmp_path / "s.json", tmp_path / "c.json"
+    results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
+    stats.write_text(json.dumps(STATS), encoding="utf-8")
+    timeout = NAMES[0]
+    costs.write_text(json.dumps({"mutants": {timeout: {"seconds": 90.0, "class": "timeout"}}}))
+    assert shards.cmd_plan(results, stats, costs, tmp_path / "plan") == 0
+    plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
+    kinds = [s["kind"] for s in plan["shards"]]
+    assert kinds[-1] == "timeouts" and set(kinds[:-1]) == {"normal"}
+    last = plan["shards"][-1]["id"]
+    assert plan["mutants"][timeout]["shard"] == last
+    assert (tmp_path / "plan" / f"shard-{last}.txt").read_text().split() == [timeout]
+    assert plan["timeouts_in_normal_shards"] == []
+
+
+def test_the_merge_finds_shards_by_id_not_by_name_order(tmp_path: Path) -> None:
+    # Sorted by name, mutmut-shard-10 comes before mutmut-shard-2. Eleven shards, the six mutants
+    # on shards 5 to 10, so a mix-up puts a verdict on the wrong shard.
+    assign = {n: 5 + i for i, n in enumerate(sorted(NAMES))}
+    plan = _plan(assign)
+    plan_dir = _plan_dir(tmp_path, plan)
+    dirs = []
+    for k, metas in enumerate(_shard_results(assign)):
+        _write_tree(tmp_path / f"mutmut-shard-{k}", metas)
+        dirs.append(tmp_path / f"mutmut-shard-{k}")
+    assert len(dirs) == 11
+    assert shards.cmd_merge(plan_dir, tmp_path / "out", sorted(dirs, key=lambda d: d.name)) == 0
+    assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:-1]) == 1  # shard 10 missing
