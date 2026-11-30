@@ -77,6 +77,14 @@ move the score at all.
 Every other push or PR gets a plain `pytest` run instead, which still catches a doc file
 (`also_copy` in `pyproject.toml`) breaking a test that reads it.
 
+A mutant that hangs one test no longer holds a worker for mutmut's whole limit, which grows with
+how many tests reach the function (11 minutes for one of them). Inside mutmut's run of a mutant,
+`tests/hang_guard.py` stops any test call that runs past 30 s plus five times its clean duration,
+and records it as mutmut's timeout. It never turns a survivor into a timeout as long as no passing
+test needs that long, and each run logs its closest call to show the margin.
+[ADR-0023](decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md) has the diagnosis of every
+timeout it was built from and the soundness argument.
+
 A second, narrower mutation run happens locally: the manual pre-commit hook (`gdmutant-mutation`)
 runs [poodle](https://github.com/WiredNerd/poodle), diff-scoped to files changed vs `origin/main`.
 It's local rather than a second CI job partly because mutmut can't run on the maintainer's Windows

@@ -12,6 +12,7 @@ from typing import Any
 
 import coverage
 import pytest
+from hang_guard import GUARD
 from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
@@ -69,6 +70,14 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
         COUNTER.current = OUTSIDE
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> object:
+    """Under mutmut's run of one mutant, end the run as a timeout once a test call runs past its
+    limit (`tests/hang_guard.py`). Anywhere else this only runs the test."""
+    with GUARD.watching(item.nodeid):
+        return (yield)
+
+
 def pytest_collectreport(report: pytest.CollectReport) -> None:
     """Note every test collection produces, so a run that dropped some after collection (``-k``,
     ``-m``, ``--deselect``, ``--lf``) can be told from a whole one."""
@@ -93,6 +102,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
     A pytest-xdist worker only sends its counts to the controller, which adds them up and judges
     the whole run. The verdict is printed on every run, and a broken ratchet fails the session."""
+    GUARD.finish()  # under mutmut's run of one mutant only: its closest call, for the sweep's log
     from test_speed_budget import check_session
 
     selected = [item.nodeid for item in session.items]
