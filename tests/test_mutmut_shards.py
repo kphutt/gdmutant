@@ -39,6 +39,16 @@ STATS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _no_sweep_settings_from_the_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """mutation.yml sets the MUTATION_* settings for every step, the mutmut runs of this suite
+    included. A test here sets what it means to and reads the script's defaults for the rest."""
+    import os
+
+    for name in [n for n in os.environ if n.startswith("MUTATION_")]:
+        monkeypatch.delenv(name)
+
+
 def _results(statuses: dict[str, str]) -> str:
     return "noise before\n" + "".join(f"    {n}: {s}\n" for n, s in statuses.items())
 
