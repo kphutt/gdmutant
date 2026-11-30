@@ -277,6 +277,7 @@ jobs:
             shards/
             mutmut-plan.log
           if-no-files-found: error
+          overwrite: true # a re-run attempt replaces its earlier upload
           retention-days: 7
 
   shard:
@@ -310,6 +311,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutmut-plan
+
+      - name: Check this shard holds the plan's stats
+        run: uv run python scripts/mutmut_shards.py check-stats shards mutants/mutmut-stats.json
 
       - name: Run mutmut (report mode)
         # Stock `mutmut run`, on this shard's names only. It regenerates the mutants from the same
@@ -364,7 +368,7 @@ jobs:
     name: Mutation testing (mutmut) — every mutant judged once, score is advisory
     needs: shard
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40 # the re-test may hit a known timeout's full limit, about 12 min
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -423,6 +427,7 @@ jobs:
           git ls-files -z | xargs -0 cp --parents -t .recheck
           cp plan/mutants/mutmut-stats.json .recheck/mutants/
           (cd mutants && find . -name '*.meta' -exec cp --parents {} ../.recheck/mutants/ \;)
+          uv run python scripts/mutmut_shards.py drift-prepare .recheck lost-survivors.txt
           mapfile -t names < lost-survivors.txt
           (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
           uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
@@ -442,7 +447,7 @@ jobs:
       # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
       # and only after a merge that passed every check. Each save gets its own key.
       - name: Record the mutant costs for the next plan
-        run: uv run python scripts/mutmut_shards.py costs . .mutmut-costs/costs.json
+        run: uv run python scripts/mutmut_shards.py costs . .mutmut-costs/costs.json lost-survivors.unconfirmed.json
 
       - name: Save the mutant costs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -459,5 +464,6 @@ jobs:
             mutants/**/*.meta
             mutants/mutmut-cicd-stats.json
           include-hidden-files: true
+          overwrite: true # a re-run attempt replaces its earlier upload
           if-no-files-found: warn
           retention-days: 14

@@ -58,8 +58,12 @@ and why the job deliberately has no job-level `continue-on-error`. Each shard al
 survivor count stays flat for 640 or more mutants in a row, but a shard of about 1,100 mutants can
 barely produce a stretch that long, so that check is only a backstop. The per-shard guard is the
 merge job's drift re-test: every mutant that survived the last sweep and does not survive this one
-is tested again in a fresh process, and the job fails if any survives there
-(`scripts/mutmut_shards.py drift`). A flat stretch or a failed re-test usually means mutmut counted
+is tested again in a fresh process (`scripts/mutmut_shards.py drift`). One the sweep called
+killed that survives there fails the job. One it called a timeout, suspicious or a crash that
+survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
+score; confirming timeouts is GM-51's job. A kill that only happens under a shard's load and not
+alone fails every sweep until its test is made deterministic: that failure names the mutant, and
+`mutmut run <name>` locally reproduces the survive. A flat stretch or a failed re-test usually means mutmut counted
 surviving mutants as killed and the score is wrong. The other cause is a jump in the suite's kill
 rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py` has the
 measurement behind it). It complements the coverage gate:
