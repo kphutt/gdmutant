@@ -1,0 +1,11 @@
+pr,merged_utc,charts,what
+333,2026-11-02T17:30:18Z,suite-linux suite-windows,added flood tests for the command runner
+350,2026-11-05T16:41:10Z,suite-linux suite-windows,shrank one flood test from 128 MiB to 8 MiB
+358,2026-11-14T03:43:42Z,suite-linux suite-windows,added flood tests for GdUnit4 and GUT
+369,2026-11-14T20:23:57Z,sweep,moved test templates; the sweep then tested no mutants
+407,2026-11-29T02:46:21Z,sweep,let the sweep find the test templates again
+410,2026-11-29T20:39:09Z,suite-linux suite-windows,cut the slow flood tests
+418,2026-11-30T00:05:47Z,suite-linux suite-windows selftest-gdunit4 selftest-gut,added the work-count guards
+424,2026-11-30T02:26:37Z,sweep,fixed a guard test that stopped the sweep
+422,2026-11-30T03:16:37Z,selftest-gdunit4 selftest-gut,ran the live self-tests side by side
+420,2026-11-30T03:45:04Z,suite-linux suite-windows,cut process launches and ran the suite on every core
