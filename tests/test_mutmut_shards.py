@@ -624,7 +624,7 @@ def _verify(tmp_path: Path, swept: dict[str, str], retest: dict[str, int | None]
     _write_tree(recheck, {"gdmutant/m.py.meta": _meta(retest)})
     sweep_codes = {n: 36 if v == "timeout" else 1 for n, v in swept.items()}
     _write_tree(merged, {"gdmutant/m.py.meta": _meta(sweep_codes)})
-    return shards.cmd_drift_verify(tmp_path, recheck, listing, merged)
+    return shards.cmd_drift_verify(recheck, listing, merged)
 
 
 def _merged_codes(tmp_path: Path) -> dict[str, int | None]:
@@ -673,7 +673,7 @@ def test_the_merge_scores_after_the_drift_retest_whatever_it_finds_and_saves_cos
     score_step = _workflow()["jobs"]["merge"]["steps"][score]
     assert score_step["if"].startswith("always()")  # written whatever the re-test found
     runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
-    assert "drift-verify plan/shards .recheck lost-survivors.txt ." in runs
+    assert "drift-verify .recheck lost-survivors.txt ." in runs
 
 
 def test_the_scope_diffs_from_the_last_swept_commit() -> None:
@@ -722,7 +722,7 @@ def test_drift_prepare_clears_the_listed_verdicts_so_an_unrun_retest_cannot_read
     assert names[0] not in meta["durations_by_key"]
     # Left as it is, mutmut not re-testing one now fails drift-verify instead of passing it.
     listing.with_suffix(".json").write_text(json.dumps(dict.fromkeys(names[:2], "killed")))
-    assert shards.cmd_drift_verify(tmp_path, recheck, listing, tmp_path) == 1
+    assert shards.cmd_drift_verify(recheck, listing, tmp_path) == 1
 
 
 def test_drift_prepare_fails_on_an_empty_list_or_a_name_in_no_result(tmp_path: Path) -> None:
@@ -737,7 +737,7 @@ def test_drift_prepare_fails_on_an_empty_list_or_a_name_in_no_result(tmp_path: P
 
 
 def test_drift_verify_fails_without_a_list(tmp_path: Path) -> None:
-    assert shards.cmd_drift_verify(tmp_path, tmp_path, tmp_path / "absent.txt", tmp_path) == 1
+    assert shards.cmd_drift_verify(tmp_path, tmp_path / "absent.txt", tmp_path) == 1
 
 
 def test_an_unconfirmed_timeout_is_recorded_survived_but_scheduled_as_a_timeout(
@@ -814,7 +814,7 @@ def test_a_missing_sweep_verdict_is_treated_as_killed_so_a_survive_fails(tmp_pat
     listing.write_text(f"{name}\n")  # no .json beside it
     recheck = tmp_path / "recheck"
     _write_tree(recheck, {"gdmutant/m.py.meta": _meta({name: 0})})
-    assert shards.cmd_drift_verify(tmp_path, recheck, listing, tmp_path) == 1
+    assert shards.cmd_drift_verify(recheck, listing, tmp_path) == 1
 
 
 def test_the_flat_stretch_limit_here_is_the_progress_checks_own() -> None:
@@ -825,3 +825,16 @@ def test_the_flat_stretch_limit_here_is_the_progress_checks_own() -> None:
     progress = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(progress)
     assert shards.FLAT_STRETCH_LIMIT == progress.FLAT_STRETCH_LIMIT
+
+
+def test_the_small_shard_warning_shows_only_without_last_run_verdicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    entry = {"seconds": 1.0, "class": "survived", "hash": "hash-f"}
+    results, stats, costs, root = _plan_inputs(tmp_path, _costs_file({NAMES[0]: entry}))
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
+    assert "barely fire" not in capsys.readouterr().out
+    costs.unlink()
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
+    assert "barely fire" in capsys.readouterr().out

@@ -45,7 +45,7 @@ Subcommands, in the order the workflow runs them:
     drift PLAN_DIR ROOT LIST          list the last run's survivors that no longer survive
     check-stats PLAN_DIR STATS        fail unless a shard holds the plan's own stats file
     drift-prepare RECHECK LIST        clear the listed verdicts in the re-test's copy
-    drift-verify PLAN_DIR RECHECK LIST MERGED
+    drift-verify RECHECK LIST MERGED
                                       fail when one the sweep called killed survives a fresh
                                       re-test under RECHECK; score any other survivor of it as
                                       survived in MERGED, and list it as unconfirmed
@@ -401,12 +401,14 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
         for s in plan["shards"]
         if s["kind"] == "normal" and s["mutants"] < 2 * FLAT_STRETCH_LIMIT
     ]
-    if small:
+    # Only when it matters: with last-run verdicts, the merge job's drift re-test guards every
+    # shard; without them (a first sweep), the flat-stretch check is all a shard has.
+    if small and not info["restored"]:
         print(
             f"::warning::{len(small)} normal shard(s) hold fewer than {2 * FLAT_STRETCH_LIMIT} "
             f"mutants, so the {FLAT_STRETCH_LIMIT}-mutant flat-stretch check can barely fire on "
-            "them; the merge job's drift re-test is the per-shard guard against survivors counted "
-            "as killed"
+            "them, and with no last sweep's verdicts the drift re-test has nothing to compare: "
+            "this sweep has no per-shard guard against survivors counted as killed"
         )
     return 0
 
@@ -696,7 +698,7 @@ def cmd_drift_prepare(recheck: Path, listing: Path) -> int:
     return 0
 
 
-def cmd_drift_verify(plan_dir: Path, recheck: Path, listing: Path, merged: Path) -> int:
+def cmd_drift_verify(recheck: Path, listing: Path, merged: Path) -> int:
     """Judge the re-test of the last run's lost survivors.
 
     Decided 2026-11-30 (run 46357366289). A mutant the sweep called killed that survives a fresh
@@ -838,8 +840,8 @@ def main(argv: list[str]) -> int:
         return cmd_merge(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
     if len(argv) == 4 and argv[0] == "drift":
         return cmd_drift(Path(argv[1]), Path(argv[2]), Path(argv[3]))
-    if len(argv) == 5 and argv[0] == "drift-verify":
-        return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]), Path(argv[4]))
+    if len(argv) == 4 and argv[0] == "drift-verify":
+        return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]))
     if len(argv) in (3, 4) and argv[0] == "costs":
         extra = Path(argv[3]) if len(argv) == 4 else None
         return cmd_costs(Path(argv[1]), Path(argv[2]), extra)

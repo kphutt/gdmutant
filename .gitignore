@@ -56,3 +56,5 @@ Thumbs.db
 
 # The mutation workflow's per-mutant costs (scripts/mutmut_shards.py)
 .mutmut-costs/
+# The mutation workflow's drift re-test copy of the tree (scripts/mutmut_shards.py)
+.recheck/

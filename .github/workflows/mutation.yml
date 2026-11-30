@@ -431,7 +431,7 @@ jobs:
           mapfile -t names < lost-survivors.txt
           (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
           uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
-          uv run python scripts/mutmut_shards.py drift-verify plan/shards .recheck lost-survivors.txt .
+          uv run python scripts/mutmut_shards.py drift-verify .recheck lost-survivors.txt .
 
       - name: Summarize the mutation score
         # After the re-test, which can re-score an unconfirmed timeout as survived, and whatever
