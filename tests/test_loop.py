@@ -3007,15 +3007,16 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
     # waits on a full queue: then nothing can move, and the count is read with no race. It was a
     # timing test once (sleeps, then the largest gap seen), and a queue of three per worker passed
     # it whenever the feeder fell behind, so a loaded sweep killed that mutant and a quiet one did
-    # not (GM-74).
+    # not (GM-74). Three workers, so two per worker is the only size that gives the count: at two
+    # workers, 2 * w, 2 + w, w + 2 and w * w are all 4.
     root = tmp_path / "p"
     root.mkdir()
     sources = {_write(root, name, _MANY): _MANY for name in ("a.gd", "b.gd")}
     catalog = (TableOperator("gt", {">": (">=",)}),)
-    jobs, total = 2, 20
+    jobs, total = 3, 20
     state = threading.Condition()
     applied = inside = runs = 0
-    feeder_waiting = False
+    feeder_waiting = ended = stuck = False
     pools: list[queue.Queue[Any]] = []
     counted: list[int] = []
     real_apply = ADAPTER.apply_mutant
@@ -3029,7 +3030,7 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
             pools.append(self)
 
         def put(self, item: Any, block: bool = True, timeout: float | None = None) -> None:
-            nonlocal feeder_waiting
+            nonlocal feeder_waiting, ended
             with state:
                 feeder_waiting = self.full()
                 state.notify_all()
@@ -3038,6 +3039,10 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
             if not room:
                 raise queue.Full
             super().put(item, block=False)
+            if item is None:  # an end-of-work marker: the feeder has nothing more to apply
+                with state:
+                    ended = True
+                    state.notify_all()
 
         def get(self, block: bool = True, timeout: float | None = None) -> Any:
             item = super().get(block, timeout)
@@ -3054,21 +3059,25 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
 
     def settled() -> bool:
         """Every worker holds a mutant in its run and the feeder waits with one more on a full
-        queue, so nothing else can be applied; or every mutant already was."""
+        queue, so nothing else can be applied; or the feeder has queued its end-of-work marker,
+        so nothing else will be."""
         held = inside == jobs and feeder_waiting and any(pool.full() for pool in pools)
-        return held or applied == total
+        return held or ended or applied == total
 
     @dataclass
     class Held:
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
-            nonlocal inside, runs
+            nonlocal inside, runs, stuck
             with state:
                 runs += 1
-                if runs > 1 and not counted:  # a mutant's run; the first run is the baseline
+                if runs > 1 and not counted and not stuck:  # the first run is the baseline
                     inside += 1
                     state.notify_all()
-                    state.wait_for(lambda: bool(counted) or settled())
-                    if not counted:
+                    # Bounded only for a pool that stops without ever settling (its stop flag set
+                    # early, so the feeder gives up without a marker): fail, never hang.
+                    if not state.wait_for(lambda: bool(counted) or stuck or settled(), 20.0):
+                        stuck = True
+                    if not counted and not stuck:
                         counted.append(applied)
                     state.notify_all()
             return SuiteResult(tests=1, failures=0, errors=0)
@@ -3078,9 +3087,10 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
         loop_mod, "queue", SimpleNamespace(Queue=Watched, Empty=queue.Empty, Full=queue.Full)
     )
     _run_paths(str(root), sources, Held(), adapter, catalog=catalog, jobs=jobs)
+    assert not stuck, "the pool never settled: no full queue and no end-of-work marker in 20 s"
     assert runs == 1 + total  # the baseline and every mutant
-    # One in each worker's hands, two per worker queued, and the one the feeder waits to queue.
-    assert counted == [jobs + 2 * jobs + 1]
+    # One in each of the 3 workers' hands, 6 queued, and the one the feeder waits to queue.
+    assert counted == [10]
 
 
 def test_a_poll_that_times_out_loses_no_mutant(
