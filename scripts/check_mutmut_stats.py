@@ -76,10 +76,10 @@ def pending_count(stats_path: Path) -> int:
 
 
 def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
-    """The failure when the `.meta` files do not account for every mutant in `total`. mutmut's
-    `total` is the number of mutants in its `.meta` files, so a different count means the files
-    are missing, from another tree or half written, and a pending count read from them could be
-    too low. A score then could be too high, so none is printed, and the job fails."""
+    """The failure when the `.meta` files hold a different number of mutants than `total` counts.
+    mutmut's `total` is the number of mutants in its `.meta` files, so a different count means the
+    files are missing, from another tree or half written, and a pending count read from them could
+    be too low. A score then could be too high, so none is printed, and the job fails."""
     return (
         "## Mutation testing (mutmut) \N{EM DASH} SCORE UNVERIFIED\n\n"
         f"mutmut's stats file counts **{stats.get('total', 0)} mutants**, but the `.meta` files "
