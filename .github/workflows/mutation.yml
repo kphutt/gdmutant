@@ -83,7 +83,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  MUTATION_MAX_SHARDS: "8" # the runner cap: never more shards than this
+  # The cap on normal shards. Timeout-only shards are capped apart (below), so one sweep can use up
+  # to MUTATION_MAX_SHARDS + MUTATION_MAX_TIMEOUT_SHARDS runners. GitHub runs a limited number of
+  # an account's jobs at once (20 on the Free plan, 40 on Pro) and queues the rest.
+  MUTATION_MAX_SHARDS: "8"
   MUTATION_TARGET_MINUTES: "15" # the whole sweep's wall time, from its start to the merged score
   MUTATION_PLAN_MINUTES: "6.5" # the plan job, measured: run 46339188467 took 6m35s
   MUTATION_MERGE_MINUTES: "0.5" # the merge job, measured: 20 s in the same run
@@ -129,6 +132,22 @@ jobs:
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
+      # The newest costs file names the commit its sweep measured. A push whose own sweep was
+      # skipped, or that queued behind another, still has its changes judged from there.
+      - name: Restore the last sweep's mutant costs
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutmut-costs
+          key: mutmut-costs-v2-${{ github.sha }}
+          restore-keys: |
+            mutmut-costs-v2-
+
+      - name: Find the last swept commit
+        id: lastswept
+        if: github.event_name == 'push'
+        run: uv run python scripts/mutmut_shards.py last-commit .mutmut-costs/costs.json
+
       - name: Determine whether the mutation score can have moved
         id: scope
         # If the base commit is missing or unreachable (a force-push, the branch's very first
@@ -139,6 +158,7 @@ jobs:
         env:
           GH_EVENT_NAME: ${{ github.event_name }}
           GH_EVENT_BEFORE: ${{ github.event.before }}
+          LAST_SWEPT: ${{ steps.lastswept.outputs.commit }}
         run: |
           if [ "$GH_EVENT_NAME" = "pull_request" ]; then
             echo "Pull request — the full sweep only runs once a change lands on main."
@@ -150,7 +170,7 @@ jobs:
             echo "run_full=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          BASE="$GH_EVENT_BEFORE"
+          BASE="${LAST_SWEPT:-$GH_EVENT_BEFORE}"
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE" 2>/dev/null; then
             echo "No usable previous commit to diff against — running the full mutation sweep to be safe."
             echo "run_full=true" >> "$GITHUB_OUTPUT"
@@ -219,9 +239,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-costs
-          key: mutmut-costs-v1-${{ github.sha }}
+          key: mutmut-costs-v2-${{ github.sha }}
           restore-keys: |
-            mutmut-costs-v1-
+            mutmut-costs-v2-
 
       - name: Generate the mutants and collect stats
         env:
@@ -245,7 +265,7 @@ jobs:
         id: split
         run: |
           uv run mutmut results > mutmut-results.txt
-          uv run python scripts/mutmut_shards.py plan mutmut-results.txt mutants/mutmut-stats.json .mutmut-costs/costs.json shards
+          uv run python scripts/mutmut_shards.py plan mutmut-results.txt mutants/mutmut-stats.json .mutmut-costs/costs.json . shards
 
       - name: Upload the plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -320,6 +340,12 @@ jobs:
 
       # Kept even when the shard failed, timed out or was cancelled, so it still leaves its
       # verdicts, timeouts and per-mutant durations.
+      - name: Stamp the results with this shard's plan
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: uv run python scripts/mutmut_shards.py stamp shards "$SHARD" .
+
       - name: Upload the shard's results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -328,7 +354,9 @@ jobs:
           path: |
             mutants/**/*.meta
             mutmut-run.log
+            shard-stamp.json
           include-hidden-files: true
+          overwrite: true # a re-run attempt replaces its earlier upload
           if-no-files-found: warn
           retention-days: 14
 
@@ -344,6 +372,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.28"
@@ -372,11 +403,6 @@ jobs:
           dirs=(shard-results/mutmut-shard-*)
           uv run python scripts/mutmut_shards.py merge plan/shards . "${dirs[@]}"
 
-      - name: Check no shard lost an unusual share of last run's survivors
-        # GM-10's fault, survivors counted as killed, shows as one shard killing mutants that
-        # survived last time. Allowed-empty on a first sweep, which has no last verdicts.
-        run: uv run python scripts/mutmut_shards.py drift plan/shards .
-
       - name: Summarize the mutation score
         run: |
           uv run mutmut export-cicd-stats || true
@@ -384,6 +410,29 @@ jobs:
           # generated mutant) and fails when no mutant got an outcome.
           uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
           uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"
+
+      # GM-10's fault, survivors counted as killed, shows as mutants that survived last time and
+      # do not now. Each is re-tested in a fresh process, in its own copy of the tracked tree: still
+      # not surviving means a real change (a new test, a changed function), and passes; surviving
+      # there means the sweep's verdict was wrong, and fails. Runs after the score is written, so a
+      # failure here still leaves the score in the summary.
+      - name: List last run's survivors that no longer survive
+        id: drift
+        run: uv run python scripts/mutmut_shards.py drift plan/shards . lost-survivors.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Re-test them in a fresh process
+        if: steps.drift.outputs.lost != '0'
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p .recheck/mutants
+          git ls-files -z | xargs -0 cp --parents -t .recheck
+          cp plan/mutants/mutmut-stats.json .recheck/mutants/
+          (cd mutants && find . -name '*.meta' -exec cp --parents {} ../.recheck/mutants/ \;)
+          mapfile -t names < lost-survivors.txt
+          (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
+          uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
+          uv run python scripts/mutmut_shards.py drift-verify plan/shards .recheck lost-survivors.txt
 
       # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
       # and only after a merge that passed every check. Each save gets its own key.
@@ -394,7 +443,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-costs
-          key: mutmut-costs-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: mutmut-costs-v2-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the merged results
         if: always()

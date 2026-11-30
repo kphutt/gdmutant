@@ -55,8 +55,11 @@ a *baseline* failure (the suite not running cleanly unmutated, so mutmut evaluat
 is a different thing entirely: that's a real defect, not an advisory signal, so it fails the job (and
 the run) for real. See `.github/workflows/mutation.yml`'s header comment for why that split exists
 and why the job deliberately has no job-level `continue-on-error`. Each shard also fails when its
-survivor count stays flat for 640 or more mutants in a row, and the merge fails when a shard lost
-more than a quarter of the survivors its mutants had last time (`scripts/mutmut_shards.py drift`). That usually means mutmut counted
+survivor count stays flat for 640 or more mutants in a row, but a shard of about 1,100 mutants can
+barely produce a stretch that long, so that check is only a backstop. The per-shard guard is the
+merge job's drift re-test: every mutant that survived the last sweep and does not survive this one
+is tested again in a fresh process, and the job fails if any survives there
+(`scripts/mutmut_shards.py drift`). A flat stretch or a failed re-test usually means mutmut counted
 surviving mutants as killed and the score is wrong. The other cause is a jump in the suite's kill
 rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py` has the
 measurement behind it). It complements the coverage gate:
@@ -73,7 +76,9 @@ the same commit, and a merge job checks that every mutant got exactly one verdic
 was assigned to before it scores the whole. The only thing kept between runs is each mutant's
 measured cost, which decides where it runs and never what it is judged to be. The plan picks the
 fewest shards that should finish within a target wall time, capped at a runner limit, and balances
-them by cost. `scripts/mutmut_shards.py` has the details, including the classes and the pending
+them by cost. Known timeouts get shards of their own, so one sweep can use up to 14 runners;
+GitHub runs a limited number of an account's jobs at once (20 on the Free plan, 40 on Pro) and
+queues the rest. `scripts/mutmut_shards.py` has the details, including the classes and the pending
 state that later stages can use. A pull request never gets a sweep, even when
 the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying
 that cost on every push for a number that mostly doesn't move isn't worth it. Only a push to `main`

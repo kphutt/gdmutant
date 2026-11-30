@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -49,17 +50,6 @@ def test_parse_reads_every_mutant_line_and_nothing_else() -> None:
     assert shards.parse_results(text) == {NAMES[0]: "not checked", NAMES[1]: "survived"}
 
 
-def test_costs_prefer_the_last_measurement_and_fall_back_to_mutmuts_estimate() -> None:
-    last = {"mutants": {NAMES[0]: {"seconds": 7.5, "class": "survived"}}}
-    costs, classes, source = shards.costs_for(NAMES, STATS, last)
-    assert costs[NAMES[0]] == 7.5 and classes[NAMES[0]] == "survived"
-    assert costs[NAMES[1]] == 2.0 and classes[NAMES[1]] == "new"  # summed test durations
-    assert costs[f"{G}__mutmut_1"] == 10.0
-    assert "1 of 6" in source
-    costs, classes, _ = shards.costs_for(NAMES, STATS, None)
-    assert set(classes.values()) == {"new"}
-
-
 @pytest.mark.parametrize(
     ("total", "cap", "expected"),
     [
@@ -84,44 +74,6 @@ def test_lpt_balances_by_cost_and_is_deterministic() -> None:
     assert loads == [17.0, 19.0] and max(loads) <= 4 / 3 * 18
     assert sorted(n for p in parts for n in p) == sorted(costs)
     assert shards.lpt(costs, 2) == parts
-
-
-def test_cmd_plan_writes_a_cost_balanced_plan_with_classes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    out = tmp_path / "gh_output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
-    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "11.001")  # 0.001 min left: one per shard
-    results, stats = tmp_path / "results.txt", tmp_path / "stats.json"
-    results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
-    stats.write_text(json.dumps(STATS), encoding="utf-8")
-    costs = tmp_path / "costs.json"
-    costs.write_text("{not json", encoding="utf-8")  # broken costs only cost balance
-    assert shards.cmd_plan(results, stats, costs, tmp_path / "plan") == 0
-    plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
-    assert len(plan["shards"]) == 3 and "shards=[0, 1, 2]" in out.read_text()
-    assert set(plan["mutants"]) == set(NAMES)
-    assert {m["stage"] for m in plan["mutants"].values()} == {"cold"}
-    assert plan["deferred"] == []
-    lists = sorted((tmp_path / "plan").glob("shard-*.txt"))
-    assert sorted(n for p in lists for n in p.read_text().split()) == sorted(NAMES)
-
-
-@pytest.mark.parametrize(
-    "statuses",
-    [
-        pytest.param({}, id="nothing-listed"),
-        pytest.param({NAMES[0]: "killed", NAMES[1]: "not checked"}, id="a-verdict-already"),
-    ],
-)
-def test_cmd_plan_refuses_an_empty_or_already_judged_list(
-    tmp_path: Path, statuses: dict[str, str]
-) -> None:
-    results, stats = tmp_path / "results.txt", tmp_path / "stats.json"
-    results.write_text(_results(statuses), encoding="utf-8")
-    stats.write_text(json.dumps(STATS), encoding="utf-8")
-    assert shards.cmd_plan(results, stats, tmp_path / "none.json", tmp_path / "plan") == 1
 
 
 # --- check-run -----------------------------------------------------------------------------------
@@ -170,7 +122,7 @@ def _meta(codes: dict[str, int | None]) -> dict[str, Any]:
         "exit_code_by_key": dict(codes),
         "durations_by_key": {n: 0.5 for n, c in codes.items() if c is not None},
         "estimated_durations_by_key": {},
-        "hash_by_function_name": {},
+        "hash_by_function_name": {"x_f": "hash-f", "x_g": "hash-g"},
     }
 
 
@@ -279,36 +231,7 @@ def _plan_dir(tmp_path: Path, plan: dict[str, Any]) -> Path:
     return plan_dir
 
 
-def test_cmd_merge_needs_a_plan_and_every_shard(tmp_path: Path) -> None:
-    assert shards.cmd_merge(tmp_path / "noplan", tmp_path / "out", []) == 1
-    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
-    dirs = []
-    for k, metas in enumerate(_shard_results(ASSIGN)):
-        _write_tree(tmp_path / f"mutmut-shard-{k}", metas)
-        dirs.append(tmp_path / f"mutmut-shard-{k}")
-    assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:1]) == 1  # a shard went missing
-    assert shards.cmd_merge(plan_dir, tmp_path / "out", dirs) == 0
-    merged = json.loads((tmp_path / "out" / "mutants" / "gdmutant/m.py.meta").read_text())
-    assert None not in merged["exit_code_by_key"].values()
-
-
 # --- costs and summary ---------------------------------------------------------------------------
-
-
-def test_costs_record_measured_mutants_and_leave_pending_ones_out(tmp_path: Path) -> None:
-    codes = dict.fromkeys(NAMES, 1)
-    codes[NAMES[1]] = 0
-    codes[NAMES[2]] = None  # pending
-    by_file: dict[str, dict] = {}
-    for n, c in codes.items():
-        by_file.setdefault("gdmutant/" + n.split(".")[1] + ".py.meta", {})[n] = c
-    _write_tree(tmp_path, {rel: _meta(c) for rel, c in by_file.items()})
-    out = tmp_path / "costs" / "costs.json"
-    assert shards.cmd_costs(tmp_path, out) == 0
-    recorded = json.loads(out.read_text())["mutants"]
-    assert NAMES[2] not in recorded
-    assert recorded[NAMES[1]] == {"seconds": 0.5, "class": "survived"}
-    assert shards.cmd_costs(tmp_path / "empty", out) == 1
 
 
 def test_summary_counts_pending_and_classes(
@@ -406,75 +329,340 @@ def test_known_timeouts_get_shards_of_their_own_one_per_core_balanced_by_cost() 
     assert shards.split_timeouts({"a": 1.0}, {"a": "killed"}, cores=4, cap=6) == ([], [])
 
 
+def test_the_merge_job_runs_the_drift_check() -> None:
+    runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
+    assert "mutmut_shards.py drift plan/shards ." in runs
+
+
+# --- costs, keyed by name and function hash ------------------------------------------------------
+
+HASHES = {n: "hash-f" if n.startswith(F) else "hash-g" for n in NAMES}
+
+
+def _costs_file(entries: dict[str, dict[str, Any]], commit: str = "c0ffee") -> dict[str, Any]:
+    return {"format": shards.COSTS_FORMAT, "commit": commit, "mutants": entries}
+
+
+def test_costs_carry_over_only_while_the_function_is_unchanged() -> None:
+    last = _costs_file(
+        {
+            NAMES[0]: {"seconds": 7.5, "class": "survived", "hash": "hash-f"},
+            f"{G}__mutmut_1": {"seconds": 3.0, "class": "killed", "hash": "old-g"},
+        }
+    )
+    costs, classes, info = shards.costs_for(NAMES, STATS, last, HASHES)
+    assert costs[NAMES[0]] == 7.5 and classes[NAMES[0]] == "survived"
+    # g changed since: the same name is a different mutant now, so its class is not carried.
+    assert costs[f"{G}__mutmut_1"] == 10.0 and classes[f"{G}__mutmut_1"] == "new"
+    assert costs[NAMES[1]] == 2.0 and classes[NAMES[1]] == "new"  # mutmut's estimate
+    assert (info["matched"], info["dropped_changed"], info["restored"]) == (1, 1, True)
+    _, classes, info = shards.costs_for(NAMES, STATS, None, HASHES)
+    assert set(classes.values()) == {"new"} and info["restored"] is False
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(None, id="none"),
+        pytest.param({"mutants": {}}, id="no-format"),
+        pytest.param({"format": 1, "mutants": {}}, id="old-format"),
+        pytest.param({"format": 2, "mutants": []}, id="mutants-not-a-dict"),
+        pytest.param(
+            {"format": 2, "mutants": {"m": {"seconds": "1", "class": "killed"}}}, id="text"
+        ),
+        pytest.param({"format": 2, "mutants": {"m": {"seconds": -1, "class": "killed"}}}, id="neg"),
+        pytest.param({"format": 2, "mutants": {"m": {"seconds": 1}}}, id="no-class"),
+    ],
+)
+def test_a_bad_costs_file_is_refused(data: Any) -> None:
+    assert shards.valid_costs(data) is None
+
+
+def test_function_hashes_follow_mutmuts_module_names() -> None:
+    metas = {
+        "gdmutant/engine/loop.py.meta": {
+            "exit_code_by_key": {"gdmutant.engine.loop.x_run__mutmut_1": None},
+            "hash_by_function_name": {"x_run": "h1"},
+        },
+        "gdmutant/__init__.py.meta": {
+            "exit_code_by_key": {"gdmutant.x_main__mutmut_2": None},
+            "hash_by_function_name": {"x_main": "h2"},
+        },
+    }
+    assert shards.function_hashes(metas) == {
+        "gdmutant.engine.loop.x_run__mutmut_1": "h1",
+        "gdmutant.x_main__mutmut_2": "h2",
+    }
+
+
+def _plan_inputs(tmp_path: Path, costs: Any = None) -> tuple[Path, Path, Path, Path]:
+    results, stats, costs_path = tmp_path / "r.txt", tmp_path / "s.json", tmp_path / "c.json"
+    results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
+    stats.write_text(json.dumps(STATS), encoding="utf-8")
+    if costs is not None:
+        costs_path.write_text(costs if isinstance(costs, str) else json.dumps(costs))
+    root = tmp_path / "root"
+    for rel, meta in _shard_results(dict.fromkeys(NAMES, 0))[0].items():
+        path = root / "mutants" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(meta), encoding="utf-8")
+    return results, stats, costs_path, root
+
+
+def test_cmd_plan_writes_a_cost_balanced_plan_with_classes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
+    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "11.001")  # 0.001 min left: one per shard
+    results, stats, costs, root = _plan_inputs(tmp_path, "{not json")  # broken: estimate
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
+    printed = capsys.readouterr().out
+    assert "not a costs file" in printed and "barely fire" in printed
+    plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
+    assert len(plan["shards"]) == 3 and "shards=[0, 1, 2]" in out.read_text()
+    assert set(plan["mutants"]) == set(NAMES)
+    assert {m["stage"] for m in plan["mutants"].values()} == {"cold"}
+    assert plan["deferred"] == [] and plan["costs"]["restored"] is False
+    assert len(plan["stats_sha256"]) == 64
+    lists = sorted((tmp_path / "plan").glob("shard-*.txt"))
+    assert sorted(n for p in lists for n in p.read_text().split()) == sorted(NAMES)
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        pytest.param({}, id="nothing-listed"),
+        pytest.param({NAMES[0]: "killed", NAMES[1]: "not checked"}, id="a-verdict-already"),
+    ],
+)
+def test_cmd_plan_refuses_an_empty_or_already_judged_list(
+    tmp_path: Path, statuses: dict[str, str]
+) -> None:
+    results, stats, costs, root = _plan_inputs(tmp_path)
+    results.write_text(_results(statuses), encoding="utf-8")
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 1
+
+
 def test_the_plan_puts_known_timeouts_in_timeout_only_shards_after_the_normal_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
-    results, stats, costs = tmp_path / "r.txt", tmp_path / "s.json", tmp_path / "c.json"
-    results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
-    stats.write_text(json.dumps(STATS), encoding="utf-8")
     timeout = NAMES[0]
-    costs.write_text(json.dumps({"mutants": {timeout: {"seconds": 90.0, "class": "timeout"}}}))
-    assert shards.cmd_plan(results, stats, costs, tmp_path / "plan") == 0
+    entry = {"seconds": 90.0, "class": "timeout", "hash": "hash-f"}
+    results, stats, costs, root = _plan_inputs(tmp_path, _costs_file({timeout: entry}))
+    assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
     plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
     kinds = [s["kind"] for s in plan["shards"]]
     assert kinds[-1] == "timeouts" and set(kinds[:-1]) == {"normal"}
     last = plan["shards"][-1]["id"]
     assert plan["mutants"][timeout]["shard"] == last
     assert (tmp_path / "plan" / f"shard-{last}.txt").read_text().split() == [timeout]
-    assert plan["timeouts_in_normal_shards"] == []
+    assert plan["costs"]["matched"] == 1 and plan["costs"]["commit"] == "c0ffee"
 
 
-def test_the_merge_finds_shards_by_id_not_by_name_order(tmp_path: Path) -> None:
+def test_last_commit_reads_the_costs_file_and_is_empty_without_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "costs.json"
+    assert shards.cmd_last_commit(path) == 0
+    path.write_text(json.dumps(_costs_file({}, commit="abc123")))
+    assert shards.cmd_last_commit(path) == 0
+    assert capsys.readouterr().out.split() == ["abc123"]
+
+
+def test_lpt_never_leaves_a_shard_empty_while_zero_cost_mutants_remain() -> None:
+    parts = shards.lpt(dict.fromkeys("abcdefgh", 0.0), 4)
+    assert sorted(len(p) for p in parts) == [2, 2, 2, 2]
+
+
+def test_costs_record_measured_mutants_with_their_hash_and_leave_pending_ones_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_SHA", "f00d")
+    codes = dict.fromkeys(NAMES, 1)
+    codes[NAMES[1]] = 0
+    codes[NAMES[2]] = None  # pending
+    by_file: dict[str, dict] = {}
+    for n, c in codes.items():
+        by_file.setdefault("gdmutant/" + n.split(".")[1] + ".py.meta", {})[n] = c
+    _write_tree(tmp_path, {rel: _meta(c) for rel, c in by_file.items()})
+    out = tmp_path / "costs" / "costs.json"
+    assert shards.cmd_costs(tmp_path, out) == 0
+    data = json.loads(out.read_text())
+    assert data["format"] == shards.COSTS_FORMAT and data["commit"] == "f00d"
+    assert shards.valid_costs(data) is not None
+    assert NAMES[2] not in data["mutants"]
+    assert data["mutants"][NAMES[1]] == {"seconds": 0.5, "class": "survived", "hash": "hash-f"}
+    assert shards.cmd_costs(tmp_path / "empty", out) == 1
+
+
+# --- shard runs and stamps -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "moved", ["Removed 3 obsolete test names", "Found 2 new tests, rerunning stats collection"]
+)
+def test_check_run_fails_a_shard_whose_tests_moved_from_the_plans_stats(
+    tmp_path: Path, moved: str
+) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(f"{moved}\n" + DONE, encoding="utf-8")
+    assert shards.cmd_check_run(log) == 1
+
+
+def _stamped_dirs(tmp_path: Path, plan_dir: Path, results: list[dict[str, dict]]) -> list[Path]:
+    dirs = []
+    for k, metas in enumerate(results):
+        d = tmp_path / f"mutmut-shard-{k}"
+        _write_tree(d, metas)
+        assert shards.cmd_stamp(plan_dir, k, d) == 0
+        dirs.append(d)
+    return dirs
+
+
+def test_cmd_merge_needs_a_plan_every_shard_and_this_plans_stamps(tmp_path: Path) -> None:
+    assert shards.cmd_merge(tmp_path / "noplan", tmp_path / "out", []) == 1
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
+    dirs = _stamped_dirs(tmp_path, plan_dir, _shard_results(ASSIGN))
+    assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:1]) == 1  # a shard went missing
+    assert shards.cmd_merge(plan_dir, tmp_path / "out", dirs) == 0
+    merged = json.loads((tmp_path / "out" / "mutants" / "gdmutant/m.py.meta").read_text())
+    assert None not in merged["exit_code_by_key"].values()
+    # A stale attempt's results, stamped with another plan, are refused.
+    (dirs[1] / shards.STAMP_NAME).write_text(json.dumps({"plan_sha256": "0" * 64, "shard": 1}))
+    assert shards.cmd_merge(plan_dir, tmp_path / "stale", dirs) == 1
+    (dirs[1] / shards.STAMP_NAME).unlink()
+    assert shards.cmd_merge(plan_dir, tmp_path / "unstamped", dirs) == 1
+
+
+def test_the_merge_finds_shards_by_their_stamp_not_by_name_order(tmp_path: Path) -> None:
     # Sorted by name, mutmut-shard-10 comes before mutmut-shard-2. Eleven shards, the six mutants
     # on shards 5 to 10, so a mix-up puts a verdict on the wrong shard.
     assign = {n: 5 + i for i, n in enumerate(sorted(NAMES))}
-    plan = _plan(assign)
-    plan_dir = _plan_dir(tmp_path, plan)
-    dirs = []
-    for k, metas in enumerate(_shard_results(assign)):
-        _write_tree(tmp_path / f"mutmut-shard-{k}", metas)
-        dirs.append(tmp_path / f"mutmut-shard-{k}")
+    plan_dir = _plan_dir(tmp_path, _plan(assign))
+    dirs = _stamped_dirs(tmp_path, plan_dir, _shard_results(assign))
     assert len(dirs) == 11
     assert shards.cmd_merge(plan_dir, tmp_path / "out", sorted(dirs, key=lambda d: d.name)) == 0
     assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:-1]) == 1  # shard 10 missing
+    assert shards.cmd_merge(plan_dir, tmp_path / "twice", [*dirs, dirs[0]]) == 1
 
 
-def _drift_plan(classes: dict[str, str]) -> dict[str, Any]:
+def test_merge_fails_when_shards_mutated_different_function_bodies() -> None:
+    results = _shard_results(ASSIGN)
+    results[1]["gdmutant/m.py.meta"]["hash_by_function_name"] = {"x_f": "another"}
+    _, problems = shards.merge(_plan(ASSIGN), results)
+    assert any("different function bodies" in p for p in problems)
+
+
+# --- drift: last run's survivors, re-tested ------------------------------------------------------
+
+
+def _drift_plan(classes: dict[str, str], restored: bool = True) -> dict[str, Any]:
     plan = _plan(dict.fromkeys(classes, 0))
     for name, cls in classes.items():
         plan["mutants"][name]["class"] = cls
+    plan["costs"] = {"restored": restored}
     return plan
 
 
-def test_drift_fails_a_shard_that_killed_too_many_of_last_runs_survivors() -> None:
-    names = [f"gdmutant.m.x_f__mutmut_{i}" for i in range(40)]
-    plan = _drift_plan(dict.fromkeys(names, "survived"))
-    still = dict.fromkeys(names, 0)
-    assert shards.drift(plan, still)[1] == []
-    ten = dict(still) | dict.fromkeys(names[:10], 1)  # a quarter: allowed
-    assert shards.drift(plan, ten)[1] == []
-    eleven = dict(still) | dict.fromkeys(names[:11], 1)
-    lines, problems = shards.drift(plan, eleven)
-    assert lines == ["shard 0: 11 of 40 last-run survivors killed now"]
-    assert len(problems) == 1 and "GM-10" in problems[0]
+def test_any_verdict_but_survived_counts_a_survivor_as_lost() -> None:
+    names = [f"{F}__mutmut_{i}" for i in range(6)]
+    plan = _drift_plan(dict.fromkeys(names, "survived") | {f"{G}__mutmut_1": "killed"})
+    codes = {names[0]: 0, names[1]: 1, names[2]: 36, names[3]: 35, names[4]: -11, names[5]: None}
+    lost, compared = shards.lost_survivors(plan, codes)
+    assert compared == 6
+    assert lost == sorted(names[1:])  # killed, timeout, suspicious, segfault, no verdict
 
 
-def test_drift_does_not_judge_a_shard_with_few_survivors() -> None:
-    names = [f"gdmutant.m.x_f__mutmut_{i}" for i in range(5)]
-    plan = _drift_plan(dict.fromkeys(names, "survived"))
-    assert shards.drift(plan, dict.fromkeys(names, 1))[1] == []
+def _drift_tree(tmp_path: Path, plan: dict[str, Any], codes: dict[str, int | None]) -> Path:
+    plan_dir = _plan_dir(tmp_path, plan)
+    _write_tree(tmp_path, {"gdmutant/m.py.meta": _meta(codes)})
+    return plan_dir
+
+
+def test_cmd_drift_lists_lost_survivors_and_says_what_it_compared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    names = [f"{F}__mutmut_{i}" for i in range(4)]
+    plan_dir = _drift_tree(
+        tmp_path,
+        _drift_plan(dict.fromkeys(names, "survived")),
+        {names[0]: 0, names[1]: 0, names[2]: 1, names[3]: 0},
+    )
+    listing = tmp_path / "lost.txt"
+    assert shards.cmd_drift(plan_dir, tmp_path, listing) == 0
+    assert listing.read_text().split() == [names[2]]
+    assert "compared 4 last-run survivors across 1 shard(s); 1 no longer survive" in (
+        capsys.readouterr().out
+    )
+    assert "lost=1" in (tmp_path / "out").read_text()
+
+
+def test_cmd_drift_fails_when_restored_costs_matched_no_survivor(tmp_path: Path) -> None:
+    plan_dir = _drift_tree(tmp_path, _drift_plan({NAMES[0]: "killed"}), {NAMES[0]: 1})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 1
 
 
 def test_cmd_drift_allows_a_first_sweep_and_needs_a_plan(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert shards.cmd_drift(tmp_path / "noplan", tmp_path) == 1
-    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))  # every class "new"
-    assert shards.cmd_drift(plan_dir, tmp_path) == 0
+    assert shards.cmd_drift(tmp_path / "noplan", tmp_path, tmp_path / "lost.txt") == 1
+    plan_dir = _drift_tree(tmp_path, _drift_plan({NAMES[0]: "new"}, restored=False), {NAMES[0]: 1})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
     assert "no survivors to compare with" in capsys.readouterr().out
 
 
-def test_the_merge_job_runs_the_drift_check() -> None:
+def test_drift_verify_fails_when_a_lost_survivor_survives_a_fresh_retest(tmp_path: Path) -> None:
+    names = [f"{F}__mutmut_{i}" for i in range(3)]
+    listing = tmp_path / "lost.txt"
+    listing.write_text("".join(f"{n}\n" for n in names))
+    recheck = tmp_path / "recheck"
+    _write_tree(recheck, {"gdmutant/m.py.meta": _meta(dict.fromkeys(names, 1))})
+    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 0  # still killed: real kills
+    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({names[0]: 1, names[1]: 0, names[2]: 1})})
+    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 1  # GM-10
+    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({names[0]: 1, names[1]: 1, names[2]: None})})
+    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 1  # not re-tested
+
+
+def test_the_merge_writes_the_score_before_the_drift_retest_and_saves_costs_after() -> None:
+    steps = [s.get("name", "") for s in _workflow()["jobs"]["merge"]["steps"]]
+    score = steps.index("Summarize the mutation score")
+    drift = steps.index("List last run's survivors that no longer survive")
+    retest = steps.index("Re-test them in a fresh process")
+    save = steps.index("Save the mutant costs")
+    assert score < drift < retest < save
     runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
-    assert "mutmut_shards.py drift plan/shards ." in runs
+    assert "drift-verify plan/shards .recheck lost-survivors.txt" in runs
+
+
+def test_the_scope_diffs_from_the_last_swept_commit() -> None:
+    steps = _workflow()["jobs"]["mutation"]["steps"]
+    scope = next(s for s in steps if s.get("id") == "scope")
+    assert scope["env"]["LAST_SWEPT"] == "${{ steps.lastswept.outputs.commit }}"
+    assert 'BASE="${LAST_SWEPT:-$GH_EVENT_BEFORE}"' in scope["run"]
+
+
+def test_a_shards_results_are_stamped_and_replace_a_stale_attempts() -> None:
+    steps = _workflow()["jobs"]["shard"]["steps"]
+    runs = "\n".join(s.get("run", "") for s in steps)
+    assert "mutmut_shards.py stamp shards" in runs
+    upload = next(s for s in steps if s.get("name") == "Upload the shard's results")
+    assert upload["with"]["overwrite"] is True and "shard-stamp.json" in upload["with"]["path"]
+
+
+def test_the_locked_mutmut_is_the_version_these_scripts_were_checked_against() -> None:
+    lock = (REPO / "uv.lock").read_text(encoding="utf-8")
+    version = re.search(r'name = "mutmut"\nversion = "([^"]+)"', lock)
+    assert version and version.group(1) == "3.8.1", (
+        "mutmut moved. Before you update this test, re-check what scripts/mutmut_shards.py reads "
+        "from it: the `mutmut results` line format, the `.meta` keys (exit_code_by_key, "
+        "durations_by_key, hash_by_function_name), the log lines it greps (Running mutation "
+        "testing, mutations/second, Removed N obsolete test names, Found N new tests, failed to "
+        "collect stats, Failed to run clean test, Filtered for specific mutants, but nothing "
+        "matches), the exit codes in CLASS_OF_CODE, that `mutmut run <names>` re-tests named "
+        "mutants and loads saved stats, and that it tests named mutants fastest estimate first."
+    )

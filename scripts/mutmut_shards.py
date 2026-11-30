@@ -10,10 +10,11 @@ How the work is split, and why it is built to change:
 
 - **Cost-balanced, not a fixed count.** Each mutant's cost is what it took last time (the
   `durations_by_key` of the previous sweep, kept as a small costs file), or mutmut's own estimate
-  (the summed clean durations of the tests that reach it) when there is no last time. The plan
-  picks the fewest shards that should finish within the target wall time, capped at the runner
-  limit, and fills them longest job first onto the least loaded shard (the LPT rule). Costs only
-  decide where a mutant runs, never what it is judged to be.
+  (the summed clean durations of the tests that reach it) when there is no last time. A costs entry
+  is keyed by the mutant's name and its function's hash, so an entry for a function that has since
+  changed is dropped. The plan picks the fewest shards that should bring the sweep in within the
+  target wall time, capped at the runner limit, and fills them longest job first onto the least
+  loaded shard (the LPT rule). Costs only decide where a mutant runs, never what it is judged to be.
 - **Classes.** Every mutant carries a class: what it was last time (killed, survived, timeout, no
   tests), or new. Version 1 runs every class in one cold stage, but schedules one class apart
   already: known timeouts get timeout-only shards (see `split_timeouts`). The plan names each
@@ -22,33 +23,41 @@ How the work is split, and why it is built to change:
 - **Pending.** A mutant the plan defers to a later stage has no verdict in this run. The merge
   keeps it "not checked" (mutmut's name for no verdict) and the summary counts it as pending. It
   never shows an older verdict in its place. Version 1 defers nothing.
+- **Drift.** GM-10's fault, survivors counted as killed, shows as mutants that survived last time
+  and no longer do. The merge job lists those, re-tests them in a fresh process, and fails when
+  any survives there: a kill the sweep reported that a clean process does not reproduce.
 
 Subcommands, in the order the workflow runs them:
 
-    plan RESULTS STATS COSTS OUT     list the mutants (`mutmut results`, all "not checked"), cost
-                                     them, and write OUT/plan.json and OUT/shard-K.txt; COSTS may
-                                     be missing
-    check-run LOG                    fail unless a mutmut log shows a run that got through its
-                                     baseline and finished
-    merge PLAN_DIR OUT SHARD_DIR...  check every scheduled mutant got exactly one verdict, from its
-                                     own shard, every deferred one none, and every shard saw the
-                                     same mutants; write the merged `.meta` files under OUT
-    drift PLAN_DIR ROOT              fail when a shard lost too many of the survivors its mutants
-                                     had last time (GM-10's fault, survivors counted as killed)
-    costs ROOT OUT                   write the merged run's per-mutant durations and classes, for
-                                     the next plan
-    summary PLAN_DIR ROOT            the job summary's plan and pending lines
+    last-commit COSTS                 print the commit the last sweep's costs were measured at
+    plan RESULTS STATS COSTS ROOT OUT list the mutants (`mutmut results`, all "not checked"), cost
+                                      them, and write OUT/plan.json and OUT/shard-K.txt; COSTS may
+                                      be missing; ROOT holds the freshly generated `mutants/`
+    check-run LOG                     fail unless a mutmut log shows a run that got through its
+                                      baseline, kept the plan's stats, and finished
+    stamp PLAN_DIR SHARD OUT          record which plan and shard a shard's results belong to
+    merge PLAN_DIR OUT SHARD_DIR...   check every scheduled mutant got exactly one verdict, from its
+                                      own shard, every deferred one none, and every shard generated
+                                      the same mutants from the same functions; write the merged
+                                      `.meta` files under OUT
+    summary PLAN_DIR ROOT             the job summary's plan and pending lines
+    drift PLAN_DIR ROOT LIST          list the last run's survivors that no longer survive
+    drift-verify PLAN_DIR ROOT LIST   fail when any of them survives a fresh re-test under ROOT
+    costs ROOT OUT                    write the merged run's per-mutant durations and classes, for
+                                      the next plan
 
-Settings come from the environment: MUTATION_MAX_SHARDS (the runner cap), MUTATION_TARGET_MINUTES
-(the wall time of the whole sweep, from its start to the merged score), MUTATION_PLAN_MINUTES
-and MUTATION_MERGE_MINUTES (what the plan and merge jobs take, measured),
+Settings come from the environment: MUTATION_MAX_SHARDS (the cap on normal shards),
+MUTATION_MAX_TIMEOUT_SHARDS (the cap on timeout-only shards), MUTATION_TARGET_MINUTES (the wall time
+of the whole sweep, from its start to the merged score), MUTATION_PLAN_MINUTES and
+MUTATION_MERGE_MINUTES (what the plan and merge jobs take, measured),
 MUTATION_SHARD_OVERHEAD_MINUTES (what a shard spends before its first mutant: setup, generation,
-the clean run) and MUTATION_CORES (cores per runner). What is left of the target after the
-plan, the merge and a shard's own overhead is the time a shard has for mutants.
+the clean run) and MUTATION_CORES (cores per runner). What is left of the target after the plan,
+the merge and a shard's own overhead is the time a shard has for mutants.
 """
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import json
 import math
@@ -64,10 +73,17 @@ _RESULT_LINE = re.compile(r"^\s+(?P<name>\S+__mutmut_\d+): (?P<status>.+)$")
 #: The two lines a finished `mutmut run` always prints, before and after its mutant phase.
 _STARTED = "Running mutation testing"
 _FINISHED = re.compile(r"\d+(?:\.\d+)? mutations/second")
+#: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
+#: which tests reach which mutant is no longer the plan's.
+_STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
 
-PLAN_FORMAT = 1
+PLAN_FORMAT = 2
+COSTS_FORMAT = 2
 #: The one stage version 1 has. A later stage would get its own name and its own shards.
 COLD = "cold"
+
+#: GM-10's whole-sweep limit (scripts/check_mutmut_progress.py), which every shard also applies.
+FLAT_STRETCH_LIMIT = 640
 
 #: mutmut's exit codes, grouped into the classes the plan schedules by (mutmut's stats.py).
 CLASS_OF_CODE = {1: "killed", 3: "killed", 0: "survived", 5: "no tests", 33: "no tests"}
@@ -94,6 +110,26 @@ def function_of(mutant: str) -> str:
     return mutant.partition("__mutmut_")[0]
 
 
+def module_prefix(meta_rel: str) -> str:
+    """`gdmutant/engine/loop.py.meta` -> `gdmutant.engine.loop.`, as mutmut names a module's
+    mutants (a package's `__init__.py` is the package itself)."""
+    parts = meta_rel.removesuffix(".meta").removesuffix(".py").split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts) + "."
+
+
+def function_hashes(metas: dict[str, dict]) -> dict[str, str | None]:
+    """Mutant -> the hash mutmut keeps for the function it is in, from its `.meta` files."""
+    found: dict[str, str | None] = {}
+    for rel, meta in metas.items():
+        prefix = module_prefix(rel)
+        hashes = meta.get("hash_by_function_name", {})
+        for mutant in meta.get("exit_code_by_key", {}):
+            found[mutant] = hashes.get(function_of(mutant)[len(prefix) :])
+    return found
+
+
 def estimates(names: list[str], stats: dict[str, Any]) -> dict[str, float]:
     """mutmut's own cost estimate for each mutant: the summed clean durations of its tests."""
     durations = stats.get("duration_by_test", {})
@@ -101,27 +137,61 @@ def estimates(names: list[str], stats: dict[str, Any]) -> dict[str, float]:
     return {n: sum(durations.get(t, 0.0) for t in reach.get(function_of(n), ())) for n in names}
 
 
+def valid_costs(data: Any) -> dict[str, Any] | None:
+    """`data` when it is a costs file this version wrote, else None (the plan then estimates)."""
+    if not isinstance(data, dict) or data.get("format") != COSTS_FORMAT:
+        return None
+    mutants = data.get("mutants")
+    if not isinstance(mutants, dict):
+        return None
+    for entry in mutants.values():
+        if not isinstance(entry, dict):
+            return None
+        seconds = entry.get("seconds")
+        if not isinstance(seconds, (int, float)) or seconds < 0:
+            return None
+        if not isinstance(entry.get("class"), str):
+            return None
+    return data
+
+
 def costs_for(
-    names: list[str], stats: dict[str, Any], last: dict[str, Any] | None
-) -> tuple[dict[str, float], dict[str, str], str]:
-    """(cost per mutant in core-seconds, class per mutant, where the costs came from)."""
+    names: list[str],
+    stats: dict[str, Any],
+    last: dict[str, Any] | None,
+    hashes: dict[str, str | None],
+) -> tuple[dict[str, float], dict[str, str], dict[str, Any]]:
+    """(cost per mutant in core-seconds, class per mutant, how the costs file matched)."""
     guess = estimates(names, stats)
     known = (last or {}).get("mutants", {})
-    costs = {}
-    classes = {}
+    costs: dict[str, float] = {}
+    classes: dict[str, str] = {}
+    matched = changed = 0
     for n in names:
         entry = known.get(n)
-        if entry and entry.get("seconds") is not None:
+        # A name can come back for a different mutant once its function changes: the class and
+        # the cost only carry over while the function's hash is the one they were measured on.
+        if entry is not None and entry.get("hash") == hashes.get(n) and hashes.get(n) is not None:
             costs[n] = float(entry["seconds"])
-            classes[n] = entry.get("class", "new")
+            classes[n] = entry["class"]
+            matched += 1
         else:
+            changed += entry is not None
             costs[n] = guess[n]
             classes[n] = "new"
-    reused = sum(1 for n in names if n in known)
-    source = (
-        f"last run's durations for {reused} of {len(names)} mutants, mutmut's estimate for the rest"
-    )
-    return costs, classes, source
+    info = {
+        "restored": last is not None,
+        "commit": (last or {}).get("commit"),
+        "matched": matched,
+        "dropped_changed": changed,
+        "source": (
+            f"last run's durations for {matched} of {len(names)} mutants "
+            f"({changed} dropped for a changed function), mutmut's estimate for the rest"
+            if last is not None
+            else f"mutmut's estimate for all {len(names)} mutants (no costs from a last sweep)"
+        ),
+    }
+    return costs, classes, info
 
 
 def shard_count(
@@ -139,13 +209,14 @@ def shard_count(
 
 def lpt(costs: dict[str, float], shards: int) -> list[list[str]]:
     """Longest processing time first: each mutant, costliest first, onto the least loaded shard.
-    Ties break on the name, so the same costs always give the same plan."""
-    heap = [(0.0, k) for k in range(shards)]
+    Ties break on how many mutants a shard holds and then its number, so zero-cost mutants spread
+    out, no shard is left empty while another holds two, and the same costs give the same plan."""
+    heap = [(0.0, 0, k) for k in range(shards)]
     parts: list[list[str]] = [[] for _ in range(shards)]
     for name in sorted(costs, key=lambda n: (-costs[n], n)):
-        load, k = heapq.heappop(heap)
+        load, count, k = heapq.heappop(heap)
         parts[k].append(name)
-        heapq.heappush(heap, (load + costs[name], k))
+        heapq.heappush(heap, (load + costs[name], count + 1, k))
     return [sorted(p) for p in parts]
 
 
@@ -193,7 +264,29 @@ def _set_output(name: str, value: str) -> None:
             handle.write(f"{name}={value}\n")
 
 
-def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> int:
+def _read_costs(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    costs = valid_costs(data)
+    if costs is None:
+        # A bad costs file only costs balance, never correctness: say so and estimate instead.
+        print(f"::warning::{path} is not a costs file this version wrote; estimating every cost")
+    return costs
+
+
+def cmd_last_commit(costs_path: Path) -> int:
+    costs = _read_costs(costs_path)
+    commit = (costs or {}).get("commit") or ""
+    print(commit)
+    _set_output("commit", commit)
+    return 0
+
+
+def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out: Path) -> int:
     statuses = parse_results(results.read_text(encoding="utf-8"))
     if not statuses:
         print("::error::`mutmut results` listed no mutants, so there is nothing to shard")
@@ -205,13 +298,11 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
             f"(e.g. {checked[0]}); a plan must start from nothing"
         )
         return 1
-    stats = json.loads(stats_path.read_text(encoding="utf-8"))
-    try:
-        last = json.loads(costs_path.read_text(encoding="utf-8")) if costs_path.is_file() else None
-    except ValueError:
-        last = None  # a broken costs file only costs balance, never correctness
+    stats_bytes = stats_path.read_bytes()
+    stats = json.loads(stats_bytes)
+    last = _read_costs(costs_path)
     names = sorted(statuses)
-    costs, classes, source = costs_for(names, stats, last)
+    costs, classes, info = costs_for(names, stats, last, function_hashes(_metas(root)))
     cap = _env_int("MUTATION_MAX_SHARDS", 8)
     target = _env_float("MUTATION_TARGET_MINUTES", 15)
     plan_min = _env_float("MUTATION_PLAN_MINUTES", 6.5)
@@ -234,7 +325,9 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
     plan = {
         "format": PLAN_FORMAT,
         "stage": COLD,
-        "source": source,
+        "source": info["source"],
+        "costs": {k: v for k, v in info.items() if k != "source"},
+        "stats_sha256": hashlib.sha256(stats_bytes).hexdigest(),
         "settings": {
             "max_shards": cap,
             "target_minutes": target,
@@ -268,20 +361,39 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
     _set_output("shards", json.dumps(list(range(len(parts)))))
     print(
         f"Planned {len(names)} mutants onto {count} normal and {len(timeout_parts)} "
-        f"timeout-only shard(s) ({source})."
+        f"timeout-only shard(s) ({info['source']})."
     )
     for shard in plan["shards"]:
         print(
             f"  shard {shard['id']} ({shard['kind']}): {shard['mutants']} mutants, "
             f"{shard['cost'] / 60:.1f} core-minutes"
         )
+    small = [
+        s["id"]
+        for s in plan["shards"]
+        if s["kind"] == "normal" and s["mutants"] < 2 * FLAT_STRETCH_LIMIT
+    ]
+    if small:
+        print(
+            f"::warning::{len(small)} normal shard(s) hold fewer than {2 * FLAT_STRETCH_LIMIT} "
+            f"mutants, so the {FLAT_STRETCH_LIMIT}-mutant flat-stretch check can barely fire on "
+            "them; the merge job's drift re-test is the per-shard guard against survivors counted "
+            "as killed"
+        )
     return 0
 
 
 def run_problem(text: str) -> str | None:
-    """None when a mutmut log shows a run that passed its baseline and finished, else why not."""
+    """None when a mutmut log shows a run that passed its baseline, kept the plan's stats and
+    finished, else why not."""
     if _STARTED not in text:
         return "mutmut never reached its mutation phase (the baseline did not complete)"
+    moved = _STATS_MOVED.search(text)
+    if moved:
+        return (
+            f"mutmut's test list differed from the plan's stats ({moved.group(0)}), so this shard "
+            "judged its mutants against a different map of which tests reach them"
+        )
     if not _FINISHED.search(text):
         return "mutmut started testing mutants but did not finish"
     return None
@@ -297,7 +409,7 @@ def cmd_check_run(log: Path) -> int:
     if problem:
         print(f"::error::{log}: {problem}")
         return 1
-    print(f"{log}: mutmut got through its baseline and finished.")
+    print(f"{log}: mutmut got through its baseline, kept the plan's stats, and finished.")
     return 0
 
 
@@ -308,6 +420,26 @@ def _metas(root: Path) -> dict[str, dict]:
         p.relative_to(base).as_posix(): json.loads(p.read_text(encoding="utf-8"))
         for p in sorted(base.rglob("*.meta"))
     }
+
+
+def _codes(root: Path) -> dict[str, int | None]:
+    return {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
+
+
+def _plan_sha(plan_dir: Path) -> str:
+    return hashlib.sha256((plan_dir / "plan.json").read_bytes()).hexdigest()
+
+
+STAMP_NAME = "shard-stamp.json"
+
+
+def cmd_stamp(plan_dir: Path, shard: int, out: Path) -> int:
+    """Say which plan and shard these results are for, so a merge can refuse results from another
+    attempt's plan."""
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = {"plan_sha256": _plan_sha(plan_dir), "shard": shard}
+    (out / STAMP_NAME).write_text(json.dumps(stamp), encoding="utf-8")
+    return 0
 
 
 def merge(plan: dict[str, Any], shards: list[dict[str, dict]]) -> tuple[dict[str, dict], list[str]]:
@@ -326,9 +458,12 @@ def merge(plan: dict[str, Any], shards: list[dict[str, dict]]) -> tuple[dict[str
     for rel in sorted(files):
         base = json.loads(json.dumps(shards[0].get(rel, {"exit_code_by_key": {}})))
         keys = set(base["exit_code_by_key"])
+        hashes = base.get("hash_by_function_name", {})
         for k, metas in enumerate(shards):
             if set(metas.get(rel, {}).get("exit_code_by_key", {})) != keys:
                 problems.append(f"{rel}: shard {k} generated different mutants than shard 0")
+            if metas.get(rel, {}).get("hash_by_function_name", {}) != hashes:
+                problems.append(f"{rel}: shard {k} mutated different function bodies than shard 0")
         for mutant in sorted(keys):
             seen.add(mutant)
             decided = [
@@ -386,102 +521,140 @@ def cmd_merge(plan_dir: Path, out: Path, shard_dirs: list[Path]) -> int:
         print(f"::error::no readable plan under {plan_dir}")
         return 1
     expected = len(plan["shards"])
-    by_id = {}
+    plan_sha = _plan_sha(plan_dir)
+    by_id: dict[int, Path] = {}
+    problems: list[str] = []
     for d in shard_dirs:
-        tail = d.name.rsplit("-", 1)[-1]
-        if tail.isdigit():
-            by_id[int(tail)] = d
-    if sorted(by_id) != list(range(expected)):
-        print(
-            f"::error::the plan has shards 0 to {expected - 1} but these came back: "
-            f"{sorted(by_id)} (from {len(shard_dirs)} directories)"
+        try:
+            stamp = json.loads((d / STAMP_NAME).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            problems.append(f"{d.name}: no readable {STAMP_NAME}, so its plan is unknown")
+            continue
+        if stamp.get("plan_sha256") != plan_sha:
+            problems.append(f"{d.name}: results from another plan (a stale attempt?)")
+            continue
+        if stamp.get("shard") in by_id:
+            problems.append(f"{d.name}: a second result for shard {stamp.get('shard')}")
+            continue
+        by_id[stamp.get("shard")] = d
+    if not problems and sorted(by_id) != list(range(expected)):
+        problems.append(
+            f"the plan has shards 0 to {expected - 1} but these came back: {sorted(by_id)}"
         )
-        return 1
-    merged, problems = merge(plan, [_metas(by_id[k]) for k in range(expected)])
+    merged: dict[str, dict] = {}
+    if not problems:
+        merged, problems = merge(plan, [_metas(by_id[k]) for k in range(expected)])
     for problem in problems[:50]:
         print(f"::error::{problem}")
     if problems:
-        print(f"::error::{len(problems)} problem(s) merging {len(shard_dirs)} shards")
+        print(f"::error::{len(problems)} problem(s) merging {len(shard_dirs)} shard result(s)")
         return 1
     for rel, meta in merged.items():
         target = out / "mutants" / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(meta, indent=1), encoding="utf-8")
     pending = len(plan.get("deferred", ()))
-    print(
-        f"Merged {len(plan['mutants'])} mutants from {len(shard_dirs)} shards; {pending} pending."
-    )
+    print(f"Merged {len(plan['mutants'])} mutants from {expected} shards; {pending} pending.")
     return 0
 
 
-#: A shard fails the drift check when more than this share of the mutants that survived last time
-#: are killed now. Run 41665692646, the fault GM-10 caught, lost about half its survivors (464
-#: reported where a clean replay found 901); a push that adds real tests kills survivors too, but
-#: the plan spreads each module across shards, so one push rarely kills a quarter of any shard's.
-DRIFT_LIMIT = 0.25
-#: Below this many survivors last time, a shard's share is too noisy to judge.
-DRIFT_MIN_SURVIVORS = 20
+def lost_survivors(plan: dict[str, Any], codes: dict[str, int | None]) -> tuple[list[str], int]:
+    """(the last run's survivors that no longer survive, how many last-run survivors there were).
+    Anything but "survived" counts as lost: killed, timed out, suspicious, a crash. A deferred
+    mutant has no verdict yet and is not compared."""
+    deferred = set(plan.get("deferred", ()))
+    survivors = [
+        n for n, m in plan["mutants"].items() if m.get("class") == "survived" and n not in deferred
+    ]
+    lost = sorted(n for n in survivors if class_of(codes.get(n)) != "survived")
+    return lost, len(survivors)
 
 
-def drift(plan: dict[str, Any], codes: dict[str, int | None]) -> tuple[list[str], list[str]]:
-    """(report lines, problems): per shard, how many of last run's survivors are killed now."""
-    rows: dict[int, list[int]] = {}
-    for name, entry in plan["mutants"].items():
-        if entry.get("class") != "survived":
-            continue
-        row = rows.setdefault(entry["shard"], [0, 0])
-        row[0] += 1
-        if class_of(codes.get(name)) == "killed":
-            row[1] += 1
-    lines, problems = [], []
-    for k in sorted(rows):
-        expected, lost = rows[k]
-        lines.append(f"shard {k}: {lost} of {expected} last-run survivors killed now")
-        if expected >= DRIFT_MIN_SURVIVORS and lost > DRIFT_LIMIT * expected:
-            problems.append(
-                f"shard {k} killed {lost} of the {expected} mutants that survived last time, over "
-                f"{DRIFT_LIMIT:.0%}: mutmut is probably counting surviving mutants as killed "
-                "(GM-10), or a change killed an unusual share of one shard's survivors"
-            )
-    return lines, problems
-
-
-def cmd_drift(plan_dir: Path, root: Path) -> int:
+def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
     plan = _load_plan(plan_dir)
     if plan is None:
         print("::error::no readable plan to check")
         return 1
-    codes = {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
-    if not any(m.get("class") == "survived" for m in plan["mutants"].values()):
-        # Allowed-empty, on purpose: a first sweep has no last verdicts to compare with. The
-        # per-shard flat-stretch check still ran on every shard.
-        print("No last-run verdicts in the plan, so there are no survivors to compare with.")
-        return 0
-    lines, problems = drift(plan, codes)
-    for line in lines:
-        print(line)
-    for problem in problems:
-        print(f"::error::{problem}")
-    return 1 if problems else 0
+    codes = _codes(root)
+    lost, compared = lost_survivors(plan, codes)
+    shards_with = {
+        plan["mutants"][n]["shard"]
+        for n, m in plan["mutants"].items()
+        if m.get("class") == "survived"
+    }
+    new_killed = sum(
+        1
+        for n, m in plan["mutants"].items()
+        if m.get("class") == "new" and class_of(codes.get(n)) == "killed"
+    )
+    out.write_text("".join(f"{n}\n" for n in lost), encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    print(
+        f"- **Drift:** compared {compared} last-run survivors across {len(shards_with)} shard(s); "
+        f"{len(lost)} no longer survive and are re-tested in a fresh process. {new_killed} mutants "
+        "with no last verdict were killed; they have nothing to compare with."
+    )
+    if plan.get("costs", {}).get("restored") and compared == 0:
+        print(
+            "::error::a costs file was restored but matched no last-run survivor, so the drift "
+            "check would compare nothing; the costs or the plan's matching is broken",
+            file=sys.stderr,
+        )
+        return 1
+    if not plan.get("costs", {}).get("restored"):
+        # Allowed-empty, on purpose: a first sweep has no last verdicts to compare with.
+        print("- No costs from a last sweep, so there were no survivors to compare with.")
+    _set_output("lost", str(len(lost)))
+    return 0
+
+
+def cmd_drift_verify(plan_dir: Path, root: Path, listing: Path) -> int:
+    lost = listing.read_text(encoding="utf-8").split() if listing.is_file() else []
+    codes = _codes(root)
+    still_survive = sorted(n for n in lost if class_of(codes.get(n)) == "survived")
+    untested = sorted(n for n in lost if codes.get(n) is None)
+    for name in still_survive[:50]:
+        print(
+            f"::error::{name}: the sweep reported it not surviving, "
+            "a fresh re-test says it survives"
+        )
+    if untested:
+        print(
+            f"::error::{len(untested)} lost survivor(s) got no verdict in the re-test, "
+            f"e.g. {untested[0]}"
+        )
+    if still_survive:
+        print(
+            f"::error::{len(still_survive)} of {len(lost)} re-tested mutant(s) survive in a fresh "
+            "process: the sweep counted surviving mutants as something else (GM-10)"
+        )
+    if still_survive or untested:
+        return 1
+    print(f"All {len(lost)} re-tested mutant(s) still do not survive: real changes, not GM-10.")
+    return 0
 
 
 def cmd_costs(root: Path, out: Path) -> int:
-    """The merged run's measured cost and class per mutant. A pending mutant gets no entry, so
-    the next plan estimates it instead of carrying an old number forward."""
+    """The merged run's measured cost, class and function hash per mutant. A pending mutant gets no
+    entry, so the next plan estimates it instead of carrying an old number forward."""
+    metas = _metas(root)
+    hashes = function_hashes(metas)
     mutants = {}
-    for meta in _metas(root).values():
+    for meta in metas.values():
         durations = meta.get("durations_by_key", {})
         for name, code in meta["exit_code_by_key"].items():
-            if code is not None and name in durations:
+            if code is not None and name in durations and hashes.get(name) is not None:
                 mutants[name] = {
                     "seconds": round(float(durations[name]), 3),
                     "class": class_of(code),
+                    "hash": hashes[name],
                 }
     if not mutants:
         print("::error::no measured mutant to record a cost for")
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"format": 1, "mutants": mutants}), encoding="utf-8")
+    data = {"format": COSTS_FORMAT, "commit": os.environ.get("GITHUB_SHA", ""), "mutants": mutants}
+    out.write_text(json.dumps(data), encoding="utf-8")
     print(f"Recorded the cost of {len(mutants)} mutants for the next plan.")
     return 0
 
@@ -491,7 +664,7 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
     if plan is None:
         print("::error::no readable plan to summarize")
         return 1
-    codes = {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
+    codes = _codes(root)
     classes: dict[str, dict[str, float]] = {}
     for entry in plan["mutants"].values():
         row = classes.setdefault(entry["class"], {"mutants": 0, "cost": 0.0})
@@ -522,14 +695,20 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) == 5 and argv[0] == "plan":
-        return cmd_plan(Path(argv[1]), Path(argv[2]), Path(argv[3]), Path(argv[4]))
+    if len(argv) == 2 and argv[0] == "last-commit":
+        return cmd_last_commit(Path(argv[1]))
+    if len(argv) == 6 and argv[0] == "plan":
+        return cmd_plan(*(Path(a) for a in argv[1:]))
     if len(argv) == 2 and argv[0] == "check-run":
         return cmd_check_run(Path(argv[1]))
+    if len(argv) == 4 and argv[0] == "stamp":
+        return cmd_stamp(Path(argv[1]), int(argv[2]), Path(argv[3]))
     if len(argv) >= 3 and argv[0] == "merge":
         return cmd_merge(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
-    if len(argv) == 3 and argv[0] == "drift":
-        return cmd_drift(Path(argv[1]), Path(argv[2]))
+    if len(argv) == 4 and argv[0] == "drift":
+        return cmd_drift(Path(argv[1]), Path(argv[2]), Path(argv[3]))
+    if len(argv) == 4 and argv[0] == "drift-verify":
+        return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]))
     if len(argv) == 3 and argv[0] == "costs":
         return cmd_costs(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "summary":
