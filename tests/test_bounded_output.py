@@ -429,11 +429,31 @@ def test_stream_tail_marker_line_starts_where_the_overlap_does(brk: str | None) 
             assert excerpt == [line[starts_at:]], where
 
 
+def test_a_line_with_no_end_is_cut_down_to_one_piece_and_never_spins() -> None:
+    # Each cut of a long line must leave less of it to cut. One that kept the whole piece spun the
+    # reader thread on that line for good, and every test that read a long line hung into the self
+    # sweep's hang guard as a timeout (GM-51). One character past a piece takes exactly one cut, so
+    # a second piece taken is the spin, stopped at once here as a failure. No thread and no wait:
+    # this stays the quickest test of `_feed`, so mutmut runs it before the long-line tests.
+    tail = runner_mod._StreamTail()
+    pieces: list[str] = []
+
+    def take(line: str, continued: bool, terminated: bool = False) -> None:
+        pieces.append(line)
+        if len(pieces) > 1:
+            raise AssertionError(f"cut one long line into {len(pieces)} pieces and still going")
+
+    tail._take = take  # type: ignore[method-assign]
+    tail._feed("x" * (runner_mod._LINE_CHARS + 1))
+    assert pieces == ["x" * runner_mod._LINE_CHARS]
+    assert len(tail._line) <= runner_mod._LINE_CHARS
+
+
 # --- a timeout stops everything the command started -------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("script", "timeout"), [("pass", 30.0), ("import time; time.sleep(60)", 1.0)]
+    ("script", "timeout"), [("pass", 30.0), ("import time; time.sleep(15)", 1.0)]
 )
 def test_the_process_tree_is_released_however_the_command_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str, timeout: float
@@ -444,9 +464,11 @@ def test_the_process_tree_is_released_however_the_command_ends(
     with contextlib.suppress(subprocess.TimeoutExpired):
         runner_mod.run_bounded(_runs(script), str(tmp_path), timeout)
     assert closed == [True]
-    # Stopped at its timeout, not waited out: a command that ran its whole minute would pass the
+    # Stopped at its timeout, not waited out: a command that ran its whole 15 s would pass the
     # check above too, slowly (see docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md).
-    assert time.monotonic() - begun < 30
+    # 15 s rather than a minute, so a wait with no timeout fails here as a kill instead of running
+    # into the self sweep's hang guard as a timeout (GM-51).
+    assert time.monotonic() - begun < 10
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Job Object exists only on Windows")
@@ -631,10 +653,15 @@ def test_a_command_a_stop_overtakes_while_it_starts_is_stopped_at_once(
     begun = time.monotonic()
     try:
         with pytest.raises(runner_mod.CommandsStopped):
-            runner_mod.run_bounded(_runs("import time; time.sleep(60)"), str(tmp_path), 60.0)
+            # A refused command is never waited on, so its timeout is never reached. It is short so
+            # that a command this misses as stopped times out as a failure here in 5 s, rather than
+            # running the test into the self sweep's hang guard (GM-51).
+            runner_mod.run_bounded(_runs("import time; time.sleep(60)"), str(tmp_path), 5.0)
     finally:
         runner_mod.allow_commands()
-    assert time.monotonic() - begun < 30
+    # Below the command's 5 s timeout, so a refusal that only came after waiting it out fails too.
+    # A refused command is stopped at once: its whole run is a start, a kill and a reap.
+    assert time.monotonic() - begun < 4
     (process,) = started
     assert process.returncode is not None, "the command is still running"
     assert process.stdout is not None and process.stdout.closed
