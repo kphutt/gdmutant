@@ -56,9 +56,10 @@ def quiet_git(environ: Any) -> None:
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Start this session's launch count from zero (`tests/launch_budget.py`), and turn off git's
     background upkeep for every git started from here on (`QUIET_GIT`). Under mutmut, also load the
-    hang guard's clean durations (`tests/hang_guard.py`)."""
+    hang guard's clean durations (`tests/hang_guard.py`), after it forgets any earlier session."""
     COUNTER.start_session()
     quiet_git(os.environ)
+    GUARD.start_session()
     GUARD.load(find_stats(stats_candidates()))  # finds nothing outside mutmut's generated tree
 
 
@@ -78,6 +79,12 @@ def pytest_runtest_call(item: pytest.Item) -> object:
     limit (`tests/hang_guard.py`). Anywhere else this only runs the test."""
     with GUARD.watching(item.nodeid):
         return (yield)
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """Under mutmut's run of one mutant, note the first test that failed, the kill's witness
+    (`tests/hang_guard.py`, ADR-0024). Anywhere else this does nothing."""
+    GUARD.record(report)
 
 
 def pytest_collectreport(report: pytest.CollectReport) -> None:

@@ -57,12 +57,14 @@ Subcommands, in the order the workflow runs them:
                                       fail when one the sweep called killed survives a fresh
                                       re-test under RECHECK; score any other survivor of it as
                                       survived in MERGED, and list it as unconfirmed
-    costs ROOT OUT                    write the merged run's per-mutant durations and classes, for
-                                      the next plan
+    costs ROOT OUT [UNCONFIRMED [GUARD_LOG]]
+                                      write the merged run's per-mutant durations and classes, for
+                                      the next plan, with each kill's witness from GUARD_LOG
     guard ROOT OUT SHARD_DIR...       fail unless every mutant that ended through pytest or the
                                       hang guard has a line in some shard's hang-guard log, so an
-                                      inert guard is loud; print the closest passing call; write
-                                      the logs together to OUT
+                                      inert guard is loud; print the closest passing call and how
+                                      many kills named their witness (failing when kills named
+                                      none); write the logs together to OUT
 
 Settings come from the environment: MUTATION_MAX_SHARDS (the cap on normal shards),
 MUTATION_MAX_TIMEOUT_SHARDS (the cap on timeout-only shards), MUTATION_TARGET_MINUTES (the wall time
@@ -111,7 +113,10 @@ _GENERATED = re.compile(
 _STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
 
 PLAN_FORMAT = 2
-COSTS_FORMAT = 2
+#: Format 3 adds each killed mutant's kill witness (ADR-0024); the plan still reads format 2, whose
+#: entries simply have none.
+COSTS_FORMAT = 3
+READABLE_COSTS_FORMATS = (2, 3)
 #: The one stage version 1 has. A later stage would get its own name and its own shards.
 COLD = "cold"
 
@@ -170,9 +175,21 @@ def estimates(names: list[str], stats: dict[str, Any]) -> dict[str, float]:
     return {n: sum(durations.get(t, 0.0) for t in reach.get(function_of(n), ())) for n in names}
 
 
+def is_seconds(value: Any) -> bool:
+    """Whether `value` is a usable number of seconds: a finite, non-negative int or float. A bool is
+    an int to Python, and NaN or infinity compare false with 0, so each is ruled out by name. So is
+    an int too large for a float, which `math.isfinite` cannot convert."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:  # an int too large for a float
+        return False
+
+
 def valid_costs(data: Any) -> dict[str, Any] | None:
-    """`data` when it is a costs file this version wrote, else None (the plan then estimates)."""
-    if not isinstance(data, dict) or data.get("format") != COSTS_FORMAT:
+    """`data` when it is a costs file this version can read, else None (the plan then estimates)."""
+    if not isinstance(data, dict) or data.get("format") not in READABLE_COSTS_FORMATS:
         return None
     mutants = data.get("mutants")
     if not isinstance(mutants, dict):
@@ -180,11 +197,15 @@ def valid_costs(data: Any) -> dict[str, Any] | None:
     for entry in mutants.values():
         if not isinstance(entry, dict):
             return None
-        seconds = entry.get("seconds")
-        if not isinstance(seconds, (int, float)) or seconds < 0:
+        if not is_seconds(entry.get("seconds")):
             return None
         if not isinstance(entry.get("class"), str):
             return None
+        if "witness" in entry or "witness_seconds" in entry:
+            if not isinstance(entry.get("witness"), str):
+                return None
+            if not is_seconds(entry.get("witness_seconds")):
+                return None
     return data
 
 
@@ -1082,8 +1103,64 @@ def guard_problems(
     return missing, (best[0] if best else None), (best[1] if best else None)
 
 
+def witnesses(lines: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Mutant -> its kill witness: the first failed test its hang-guard line names (ADR-0024), as
+    ``{"test", "when", "secs"}``. A line with no failed test names none."""
+    found: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        failed = line.get("failed")
+        mutant = line.get("mutant")
+        if (
+            isinstance(mutant, str)
+            and isinstance(failed, dict)
+            and isinstance(failed.get("test"), str)
+        ):
+            found[mutant] = failed
+    return found
+
+
+def witness_report(
+    codes: dict[str, int | None], lines: list[dict[str, Any]]
+) -> tuple[list[str], dict[str, dict[str, Any]], dict[str, int]]:
+    """(every killed mutant, the witness of each one that named a test, and how many distinct
+    witnesses each function with a killed mutant has). Recorded only: nothing judges by it yet."""
+    found = witnesses(lines)
+    kills = sorted(n for n, c in codes.items() if class_of(c) == "killed")
+    named = {n: found[n] for n in kills if n in found}
+    tests_by_function: dict[str, set[str]] = {}
+    for n in kills:
+        tests = tests_by_function.setdefault(function_of(n), set())
+        if n in named:
+            tests.add(named[n]["test"])
+    return kills, named, {f: len(t) for f, t in tests_by_function.items()}
+
+
+def _witness_summary(kills: list[str], named: dict[str, Any], per_function: dict[str, int]) -> None:
+    share = 100.0 * len(named) / len(kills) if kills else 0.0
+    _summary(
+        f"Kill witnesses: {len(named)} of {len(kills)} killed mutant(s) ({share:.2f}%) named the "
+        "test that killed them (recorded only; no verdict uses them yet)."
+    )
+    counts = sorted(per_function.values())
+    if counts:
+        most = max(per_function, key=lambda f: (per_function[f], f))
+        p90 = counts[min(len(counts) - 1, math.ceil(0.9 * len(counts)) - 1)]
+        _summary(
+            f"Witnesses per function: {len(counts)} function(s) with a killed mutant; distinct "
+            f"witnesses per function median {counts[len(counts) // 2]}, 90th percentile {p90}, "
+            f"most {per_function[most]} (`{most}`); {counts.count(0)} with none."
+        )
+    unnamed = [n for n in kills if n not in named]
+    if unnamed:
+        _summary(f"<details><summary>{len(unnamed)} kill(s) named no test</summary>\n")
+        for name in unnamed:
+            _summary(f"- `{name}`")
+        _summary("\n</details>\n")
+
+
 def cmd_guard(root: Path, out: Path, shard_dirs: list[Path]) -> int:
-    """Check the hang guard ran on every mutant of the merged results under `root`."""
+    """Check the hang guard ran on every mutant of the merged results under `root`, and report the
+    kill witnesses its lines name."""
     lines: list[dict[str, Any]] = []
     for shard in shard_dirs:
         for log in sorted(shard.rglob("mutmut-hang-guard.jsonl")):
@@ -1091,7 +1168,10 @@ def cmd_guard(root: Path, out: Path, shard_dirs: list[Path]) -> int:
                 with contextlib.suppress(ValueError):
                     lines.append(json.loads(text))
     out.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    missing, share, call = guard_problems(_codes(root), lines)
+    codes = _codes(root)
+    kills, named, per_function = witness_report(codes, lines)
+    _witness_summary(kills, named, per_function)
+    missing, share, call = guard_problems(codes, lines)
     stopped = sum(1 for line in lines if line.get("stopped"))
     _summary(f"Hang guard: {len(lines)} run(s) logged, {stopped} stopped at their limit.")
     if share is not None and call is not None:
@@ -1113,6 +1193,14 @@ def cmd_guard(root: Path, out: Path, shard_dirs: list[Path]) -> int:
         print(
             f"::error::the hang guard logged {len(lines)} run(s) but timed no call in any of them: "
             "no test ID matched mutmut's clean durations"
+        )
+        return 1
+    if kills and not named:
+        # A kill always has a failing test unless pytest itself broke (exit 3): none at all means
+        # the recording hook did not run.
+        print(
+            f"::error::{len(kills)} mutant(s) were killed but no hang-guard line named a failing "
+            "test: the kill-witness hook in tests/conftest.py did not run"
         )
         return 1
     return 0
@@ -1211,20 +1299,39 @@ def cmd_drift_verify(recheck: Path, listing: Path, merged: Path) -> int:
     return 1 if false_kills or untested else 0
 
 
-def cmd_costs(root: Path, out: Path, unconfirmed_path: Path | None = None) -> int:
+def _read_guard_log(path: Path | None) -> list[dict[str, Any]]:
+    lines: list[dict[str, Any]] = []
+    if path is not None and path.is_file():
+        for text in path.read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError):
+                lines.append(json.loads(text))
+    return lines
+
+
+def cmd_costs(
+    root: Path, out: Path, unconfirmed_path: Path | None = None, guard_log: Path | None = None
+) -> int:
     """The merged run's measured cost, class and function hash per mutant. A pending mutant gets no
     entry, so the next plan estimates it instead of carrying an old number forward. An unconfirmed
-    timeout (scored survived after a re-test) also gets `schedule`, what the sweep saw."""
+    timeout (scored survived after a re-test) also gets `schedule`, what the sweep saw. A killed
+    mutant whose line in the merged hang-guard log (`guard_log`) names a failing test also gets
+    `witness` and `witness_seconds`, that test and its failing phase's seconds (ADR-0024), which no
+    plan uses yet."""
     unconfirmed: dict[str, str] = {}
     if unconfirmed_path is not None and unconfirmed_path.is_file():
         unconfirmed = json.loads(unconfirmed_path.read_text(encoding="utf-8"))
+    found = witnesses(_read_guard_log(guard_log))
     metas = _metas(root)
     hashes = function_hashes(metas)
     mutants = {}
     for meta in metas.values():
         durations = meta.get("durations_by_key", {})
         for name, code in meta["exit_code_by_key"].items():
-            if code is not None and name in durations and hashes.get(name) is not None:
+            if (
+                code is not None
+                and is_seconds(durations.get(name))
+                and hashes.get(name) is not None
+            ):
                 mutants[name] = {
                     "seconds": round(float(durations[name]), 3),
                     "class": class_of(code),
@@ -1232,13 +1339,26 @@ def cmd_costs(root: Path, out: Path, unconfirmed_path: Path | None = None) -> in
                 }
                 if name in unconfirmed and isinstance(unconfirmed[name], str):
                     mutants[name]["schedule"] = unconfirmed[name]
+                witness = found.get(name)
+                # A witness without a usable time is left out whole, so the pair stays matched.
+                if (
+                    class_of(code) == "killed"
+                    and witness is not None
+                    and is_seconds(witness.get("secs"))
+                ):
+                    mutants[name]["witness"] = witness["test"]
+                    mutants[name]["witness_seconds"] = round(float(witness["secs"]), 3)
     if not mutants:
         print("::error::no measured mutant to record a cost for")
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
     data = {"format": COSTS_FORMAT, "commit": os.environ.get("GITHUB_SHA", ""), "mutants": mutants}
     out.write_text(json.dumps(data), encoding="utf-8")
-    print(f"Recorded the cost of {len(mutants)} mutants for the next plan.")
+    named = sum(1 for entry in mutants.values() if "witness" in entry)
+    print(
+        f"Recorded the cost of {len(mutants)} mutants, {named} with a kill witness, "
+        "for the next plan."
+    )
     return 0
 
 
@@ -1292,9 +1412,9 @@ def main(argv: list[str]) -> int:
         return cmd_drift(Path(argv[1]), Path(argv[2]), Path(argv[3]))
     if len(argv) == 4 and argv[0] == "drift-verify":
         return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]))
-    if len(argv) in (3, 4) and argv[0] == "costs":
-        extra = Path(argv[3]) if len(argv) == 4 else None
-        return cmd_costs(Path(argv[1]), Path(argv[2]), extra)
+    if len(argv) in (3, 4, 5) and argv[0] == "costs":
+        extra = [Path(a) for a in argv[3:]]
+        return cmd_costs(Path(argv[1]), Path(argv[2]), *extra)
     if len(argv) == 3 and argv[0] == "check-stats":
         return cmd_check_stats(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "drift-prepare":

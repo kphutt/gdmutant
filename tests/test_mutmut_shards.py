@@ -476,6 +476,93 @@ def test_a_bad_costs_file_is_refused(data: Any) -> None:
     assert shards.valid_costs(data) is None
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"witness": 3, "witness_seconds": 0.1}, id="witness-not-text"),
+        pytest.param({"witness": "tests/t.py::a"}, id="no-witness-seconds"),
+        pytest.param({"witness_seconds": 0.1}, id="no-witness"),
+        pytest.param({"witness": "tests/t.py::a", "witness_seconds": "0.1"}, id="seconds-text"),
+        pytest.param({"witness": "tests/t.py::a", "witness_seconds": -0.1}, id="seconds-neg"),
+    ],
+)
+def test_a_costs_file_with_a_bad_witness_is_refused(entry: dict[str, Any]) -> None:
+    data = _costs_file({NAMES[0]: {"seconds": 1.0, "class": "killed", "hash": "h", **entry}})
+    assert shards.valid_costs(data) is None
+
+
+#: What JSON can carry that is not a usable number of seconds, though Python's checks for a
+#: non-negative number let it through: `true` is an int to Python, and NaN and Infinity compare
+#: false with 0.
+_NOT_SECONDS = [
+    pytest.param(True, id="true"),
+    pytest.param(float("nan"), id="nan"),
+    pytest.param(float("inf"), id="inf"),
+]
+
+
+@pytest.mark.parametrize("bad", _NOT_SECONDS)
+@pytest.mark.parametrize("field", ["seconds", "witness_seconds"])
+def test_a_costs_file_with_a_time_that_is_not_seconds_is_refused(bad: Any, field: str) -> None:
+    entry = {"seconds": 1.0, "class": "killed", "hash": "h", "witness": "t", "witness_seconds": 0.1}
+    data = json.loads(json.dumps(_costs_file({NAMES[0]: {**entry, field: bad}})))
+    assert shards.valid_costs(data) is None
+    assert shards.valid_costs(json.loads(json.dumps(_costs_file({NAMES[0]: entry})))) is not None
+
+
+#: An int with 401 digits: JSON carries it whole, and it is too large for a float.
+_HUGE = 10**400
+
+
+@pytest.mark.parametrize("field", ["seconds", "witness_seconds"])
+def test_a_costs_file_with_a_time_too_large_for_a_float_falls_back_to_estimates(
+    tmp_path: Path, field: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert len(str(_HUGE)) == 401
+    entry = {"seconds": 1.0, "class": "killed", "hash": "h", "witness": "t", "witness_seconds": 0.1}
+    data = _costs_file({NAMES[0]: {**entry, field: _HUGE}})
+    path = tmp_path / "costs.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert shards.valid_costs(json.loads(path.read_text(encoding="utf-8"))) is None
+    assert shards._read_costs(path) is None  # the plan estimates instead of crashing
+    assert "estimating every cost" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", _NOT_SECONDS)
+def test_costs_never_write_a_time_that_is_not_seconds(tmp_path: Path, bad: Any) -> None:
+    # The writer refuses what the reader refuses: a witness with such a time is left out whole, and
+    # so is a mutant whose own duration is one, so the file it writes is always readable.
+    codes = {NAMES[0]: 1, NAMES[1]: 1}
+    meta = _meta(codes)
+    meta["durations_by_key"][NAMES[1]] = bad
+    _write_tree(tmp_path, {"gdmutant/m.py.meta": meta})
+    log = tmp_path / "guard.jsonl"
+    line = {"mutant": NAMES[0], "failed": {"test": "tests/t.py::a", "when": "call", "secs": bad}}
+    log.write_text(json.dumps(line) + "\n", "utf-8")
+    out = tmp_path / "costs.json"
+    assert shards.cmd_costs(tmp_path, out, None, log) == 0
+    data = json.loads(out.read_text())
+    assert shards.valid_costs(data) is not None
+    assert set(data["mutants"]) == {NAMES[0]}
+    assert "witness" not in data["mutants"][NAMES[0]]
+    assert "witness_seconds" not in data["mutants"][NAMES[0]]
+
+
+def test_the_plan_reads_format_2_and_format_3_costs_the_same_way() -> None:
+    # Format 3 only adds the witness (ADR-0024), which no plan uses yet; a format-2 file from a
+    # sweep before it still gives costs and classes.
+    entry = {"seconds": 7.5, "class": "killed", "hash": "hash-f"}
+    witness = {"witness": "tests/t.py::a", "witness_seconds": 0.04}
+    for data in (
+        {"format": 2, "commit": "c", "mutants": {NAMES[0]: entry}},
+        _costs_file({NAMES[0]: {**entry, **witness}}),
+    ):
+        assert shards.valid_costs(data) is data
+        costs, classes, _ = shards.costs_for(NAMES, STATS, data, HASHES)
+        assert costs[NAMES[0]] == 7.5 and classes[NAMES[0]] == "killed"
+    assert shards.COSTS_FORMAT == 3
+
+
 def test_function_hashes_follow_mutmuts_module_names() -> None:
     metas = {
         "gdmutant/engine/loop.py.meta": {
@@ -598,6 +685,37 @@ def test_costs_record_measured_mutants_with_their_hash_and_leave_pending_ones_ou
     assert NAMES[2] not in data["mutants"]
     assert data["mutants"][NAMES[1]] == {"seconds": 0.5, "class": "survived", "hash": "hash-f"}
     assert shards.cmd_costs(tmp_path / "empty", out) == 1
+
+
+def test_costs_keep_each_kills_witness_from_the_merged_guard_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    codes = {NAMES[0]: 1, NAMES[1]: 0, NAMES[2]: 1, NAMES[3]: 3, NAMES[4]: 1}
+    _write_tree(tmp_path, {"gdmutant/m.py.meta": _meta(codes)})
+    log = tmp_path / "guard.jsonl"
+    failed = {"test": "tests/t.py::b", "when": "call", "secs": 0.41}
+    lines = [
+        {"mutant": NAMES[0], "pass": "cold", "failed": failed},
+        # A survivor never has a witness, even if a line somehow named one.
+        {"mutant": NAMES[1], "pass": "cold", "failed": failed},
+        {"mutant": NAMES[2], "pass": "cold", "failed": None},  # killed, named nothing
+        {"mutant": NAMES[4], "pass": "cold", "failed": {**failed, "secs": None}},
+    ]
+    log.write_text("".join(json.dumps(x) + "\n" for x in lines) + "not json\n", "utf-8")
+    out = tmp_path / "costs.json"
+    unconfirmed = tmp_path / "none.json"
+    assert shards.main(["costs", str(tmp_path), str(out), str(unconfirmed), str(log)]) == 0
+    # NAMES[4]'s witness has no usable time, so it is left out whole.
+    assert "the cost of 5 mutants, 1 with a kill witness" in capsys.readouterr().out
+    mutants = json.loads(out.read_text())["mutants"]
+    assert mutants[NAMES[0]]["witness"] == "tests/t.py::b"
+    assert mutants[NAMES[0]]["witness_seconds"] == 0.41
+    for name in (NAMES[1], NAMES[2], NAMES[3], NAMES[4]):
+        assert "witness" not in mutants[name] and "witness_seconds" not in mutants[name]
+    assert shards.valid_costs(json.loads(out.read_text())) is not None
+    # Without the log, the same sweep's costs carry no witness at all.
+    assert shards.cmd_costs(tmp_path, out) == 0
+    assert not any("witness" in e for e in json.loads(out.read_text())["mutants"].values())
 
 
 # --- shard runs and stamps -----------------------------------------------------------------------
@@ -1079,6 +1197,75 @@ def test_the_guard_step_fails_an_inert_guard_and_passes_a_logged_sweep(
     assert "closest passing call used 0.667 of its limit" in said
     assert "::warning::" in said  # above half its limit
     assert [json.loads(t)["mutant"] for t in out.read_text("utf-8").splitlines()] == ["a", "b"]
+
+
+def _failed(test: str) -> dict[str, Any]:
+    return {"test": test, "when": "call", "secs": 0.01}
+
+
+def test_the_witness_report_counts_named_kills_and_witnesses_per_function() -> None:
+    f1, f2, f3, f4 = (f"{F}__mutmut_{i}" for i in (1, 2, 3, 4))
+    g1 = f"{G}__mutmut_1"
+    codes = {f1: 1, f2: 1, f3: 3, f4: 0, g1: 1}
+    lines = [
+        {"mutant": f1, "failed": _failed("tests/t.py::a")},
+        {"mutant": f2, "failed": _failed("tests/t.py::b")},
+        {"mutant": f3, "failed": None},  # pytest's internal error: no test to name
+        {"mutant": f4, "failed": _failed("tests/t.py::c")},  # survived: not a kill
+        {"mutant": g1, "failed": {"when": "call"}},  # no test in it
+        {"mutant": None, "failed": _failed("tests/t.py::d")},
+    ]
+    kills, named, per_function = shards.witness_report(codes, lines)
+    assert kills == sorted([f1, f2, f3, g1])
+    assert sorted(named) == [f1, f2]
+    assert per_function == {F: 2, G: 0}
+
+
+def test_the_guard_step_prints_the_witnesses_and_lists_the_kills_with_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _guard_root(tmp_path, {"a__mutmut_1": 1, "a__mutmut_2": 1, "b__mutmut_1": 0})
+    shard = tmp_path / "s1"
+    call = _call("t", 3.0, 45.0)
+    _guard_log(
+        shard,
+        [
+            {"mutant": "a__mutmut_1", "stopped": None, "closest": call, "failed": _failed("x")},
+            {"mutant": "a__mutmut_2", "stopped": None, "closest": call, "failed": None},
+            {"mutant": "b__mutmut_1", "stopped": None, "closest": call, "failed": None},
+        ],
+    )
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 0
+    said = capsys.readouterr().out
+    assert "Kill witnesses: 1 of 2 killed mutant(s) (50.00%) named the test" in said
+    assert "1 function(s) with a killed mutant" in said
+    assert "most 1 (`a`); 0 with none" in said
+    assert "1 kill(s) named no test" in said and "- `a__mutmut_2`" in said
+
+
+def test_the_guard_step_fails_when_kills_named_no_witness_at_all(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # What a hook that never ran looks like: the guard's lines are all there, and name nothing.
+    root = _guard_root(tmp_path, {"a": 1, "b": 0})
+    shard = tmp_path / "s1"
+    call = _call("t", 3.0, 45.0)
+    _guard_log(shard, [{"mutant": n, "stopped": None, "closest": call} for n in ("a", "b")])
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 1
+    assert "kill-witness hook in tests/conftest.py did not run" in capsys.readouterr().out
+
+
+def test_the_shards_tag_their_pass_and_the_costs_keep_the_witnesses() -> None:
+    shard = _workflow()["jobs"]["shard"]["steps"]
+    run = next(s for s in shard if s.get("name") == "Run mutmut (report mode)")
+    assert run["env"]["GDMUTANT_SWEEP_PASS"] == "cold"
+    merge = _workflow()["jobs"]["merge"]["steps"]
+    names = [s.get("name", "") for s in merge]
+    costs = merge[names.index("Record the mutant costs for the next plan")]["run"]
+    assert costs.split()[-1] == "mutmut-hang-guard.jsonl"
+    assert names.index("Check the hang guard ran on every mutant") < names.index(
+        "Record the mutant costs for the next plan"
+    )
 
 
 def test_the_guard_step_with_no_logs_at_all_fails(tmp_path: Path) -> None:

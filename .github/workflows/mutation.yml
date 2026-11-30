@@ -346,6 +346,10 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           SHARD: ${{ matrix.shard }}
+          # Tags each mutant run's hang-guard line with its pass (tests/hang_guard.py). The line
+          # also names the test that killed the mutant, its kill witness (ADR-0024), which is
+          # recorded only: no verdict uses it yet.
+          GDMUTANT_SWEEP_PASS: cold
         run: |
           mapfile -t names < "shards/shard-$SHARD.txt"
           uv run mutmut run "${names[@]}" 2>&1 | tee mutmut-run.log || true
@@ -435,7 +439,9 @@ jobs:
 
       # The hang guard (tests/hang_guard.py) logs a line for every mutant run that pytest finished or
       # the guard stopped. A merged mutant with such a verdict and no line means the guard did not
-      # run, which once went unnoticed for a whole sweep, so that fails here.
+      # run, which once went unnoticed for a whole sweep, so that fails here. Each line also names
+      # the test that killed its mutant (ADR-0024): this step prints how many kills named one and
+      # how many witnesses each function has, and fails when kills named none at all.
       - name: Check the hang guard ran on every mutant
         run: |
           shopt -s nullglob
@@ -485,7 +491,7 @@ jobs:
       # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
       # and only after a merge that passed every check. Each save gets its own key.
       - name: Record the mutant costs for the next plan
-        run: uv run python scripts/mutmut_shards.py costs . .mutmut-costs/costs.json lost-survivors.unconfirmed.json
+        run: uv run python scripts/mutmut_shards.py costs . .mutmut-costs/costs.json lost-survivors.unconfirmed.json mutmut-hang-guard.jsonl
 
       - name: Save the mutant costs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
