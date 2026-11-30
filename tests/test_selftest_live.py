@@ -1263,11 +1263,6 @@ def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
         pytest.skip("GdUnit4 addon not installed")
     if runner == "gut" and not GUT_ADDON.is_dir():
         pytest.skip("GUT addon not installed")
-    # Markers off is the pinned corpus run, shared with that runner's pinned test above. Were it
-    # ever a run with markers on, its three coverage-gap mutants would read NoCoverage on both
-    # sides and `_assert_two_sided` would fail on them, rather than pass by comparing a run to one
-    # like it.
-    off = _corpus_report(runner, tmp_path)
     project = _corpus_copy(tmp_path)
     args = [*_runner_args(runner), "--coverage-analysis", "all"]
     started = time.monotonic()
@@ -1275,6 +1270,11 @@ def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
     seconds = time.monotonic() - started
     assert done.returncode == 0, f"all: exit {done.returncode}\n{done.stdout}\n{done.stderr}"
     assert on is not None
+    # Markers off is the pinned corpus run, shared with that runner's pinned test above, and read
+    # second so this test seldom waits for it. Were it ever a run with markers on, its three
+    # coverage-gap mutants would read NoCoverage on both sides and `_assert_two_sided` would fail
+    # on them, rather than pass by comparing a run to one like it.
+    off = _corpus_report(runner, tmp_path)
     uncovered = _assert_two_sided(off, on)
     # Not vacuous: can_act and ties_favor_earlier are untested on purpose, so their three mutants
     # are exactly the ones no test reaches, and every one of them is self-checked.
@@ -1397,12 +1397,14 @@ def test_load_time_code_is_reached_and_class_level_code_always_runs(tmp_path: Pa
 # Deferred code: a `call_deferred` a test awaits, and a timer one test file starts without waiting
 # that a later file observes. Both are killable only if the map credits them, so neither may be
 # "no coverage". A hit anywhere in the marker run counts as reached in step 2 (per-file windows,
-# where crossing files matters, are step 3).
+# where crossing files matters, are step 3). The two counters are typed rather than set to 0, which
+# is the same value with no number in it to mutate: those mutants say nothing about deferred code,
+# and each one cost a Godot run in both halves of the check.
 _DEFERRED = """class_name Deferred
 extends RefCounted
 
-static var value := 0
-static var ticks := 0
+static var value: int
+static var ticks: int
 
 
 static func start() -> void:
@@ -1500,6 +1502,15 @@ func _ready() -> void:
 \tvar missing: Variant = null
 \tmissing.size()
 """
+#: What the run without markers mutates: two mutants that no test reaches, each run while the
+#: autoload above still errors, which is all that run is there to show. The corpus's 18 would show
+#: the same thing 18 times.
+_QUIET = """extends RefCounted
+
+
+static func one() -> int:
+\treturn 1
+"""
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
@@ -1510,7 +1521,10 @@ def test_a_script_error_outside_every_test_stops_the_marker_run(
     if not (ADDON if runner == "gdunit4" else GUT_ADDON).is_dir():
         pytest.skip(f"{runner} addon not installed")
     project = _coverage_project(
-        tmp_path, "noisy", {"noisy.gd": _NOISY}, autoloads='Noisy="*res://noisy.gd"'
+        tmp_path,
+        "noisy",
+        {"noisy.gd": _NOISY, "quiet.gd": _QUIET},
+        autoloads='Noisy="*res://noisy.gd"',
     )
     args = [*_runner_args(runner), "--coverage-analysis", "all"]
     done, report = _gdmutant(project, TARGET, args, tmp_path / "noisy.json")
@@ -1521,9 +1535,12 @@ def test_a_script_error_outside_every_test_stops_the_marker_run(
     assert "SCRIPT ERROR" in done.stderr
     assert "--coverage-analysis off" in done.stderr
     # The same project without markers runs to completion: only the marker run scans for it.
-    plain, plain_report = _gdmutant(project, TARGET, _runner_args(runner), tmp_path / "plain.json")
+    plain, plain_report = _gdmutant(
+        project, "quiet.gd", _runner_args(runner), tmp_path / "plain.json"
+    )
     assert plain.returncode == 0, plain.stderr
     assert plain_report is not None
+    assert set(_statuses(plain_report).values()) == {"Survived"}  # both mutants ran, error and all
 
 
 # Per-file test selection (docs/decisions/0017, Plan step 3), against real Godot and both JUnit
@@ -1723,7 +1740,7 @@ def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, r
 _CROSSING = """class_name Crossing
 extends RefCounted
 
-static var ticks := 0
+static var ticks: int
 
 
 static func start_timer() -> void:
@@ -1817,7 +1834,7 @@ def test_deferred_code_that_crosses_test_files_runs_every_test_file(
 _SHARED = """class_name Shared
 extends RefCounted
 
-static var seeded := 0
+static var seeded: int
 
 
 static func seed() -> int:
