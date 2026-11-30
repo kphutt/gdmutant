@@ -643,6 +643,15 @@ def _codes(root: Path) -> dict[str, int | None]:
     return {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
 
 
+def pending_mutants(root: Path) -> list[str]:
+    """The mutants under `root/mutants/` with no verdict: exit code None in their `.meta` file,
+    which mutmut calls "not checked" (ADR-0024's pending). The one definition of pending, used by
+    this script's summary and by `check_mutmut_stats.py`'s score. It is read from the exit codes,
+    not from mutmut's stats file, whose `total` also counts verdicts it writes no bucket for (a
+    mutant its type check caught, exit 37, in mutmut 3.8.1)."""
+    return sorted(n for n, c in _codes(root).items() if c is None)
+
+
 def _plan_sha(plan_dir: Path) -> str:
     return hashlib.sha256((plan_dir / "plan.json").read_bytes()).hexdigest()
 
@@ -1370,13 +1379,12 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
     if plan is None:
         print("::error::no readable plan to summarize")
         return 1
-    codes = _codes(root)
     classes: dict[str, dict[str, float]] = {}
     for entry in plan["mutants"].values():
         row = classes.setdefault(entry["class"], {"mutants": 0, "cost": 0.0})
         row["mutants"] += 1
         row["cost"] += entry["cost"]
-    pending = sorted(n for n in plan["mutants"] if codes.get(n) is None)
+    pending = pending_mutants(root)
     lines = ["### Sweep plan", ""]
     lines.append(
         f"- **{len(plan['shards'])} shard(s)**, stage `{plan['stage']}`; "

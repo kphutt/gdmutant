@@ -454,11 +454,14 @@ saving may not repay the second pass. Step 3's thresholds decide.
   records a witness only from this sweep's kills, and the carry-over rules of
   [The costs file](#the-costs-file) wait for step 4, the first step whose plan reads a witness —
   judgment call: no plan reads one before then, and nothing is pending.
-- 2026-11-30 — step 1: `check_mutmut_stats.py` reads the pending count from the stats file it
-  already reads, as mutmut's `total` less every outcome bucket (its "not checked"), the same
-  mutants the merge summary counts as pending; the summary names the first 10 — judgment call: the
-  merge fails unless every scheduled mutant has a verdict, so in a sweep only a deferred mutant is
-  left "not checked", and a partial local run that leaves more is scored lower, never higher.
+- 2026-11-30 — step 1: a pending mutant is one whose exit code is `None` in the merged `.meta`
+  files (mutmut's "not checked"), and both `check_mutmut_stats.py`'s score and the merge summary
+  count it with one function, `pending_mutants` in `scripts/mutmut_shards.py`; the summary names
+  the first 10 — judgment call: the merge fails unless every scheduled mutant has a verdict, so in
+  a sweep only a deferred mutant is left without one, and a partial local run that leaves more is
+  scored lower, never higher. Not mutmut's `total` less the stats file's buckets: mutmut 3.8.1
+  adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it, so that
+  subtraction would score a caught mutant as pending.
 
 ## Alternatives considered
 
