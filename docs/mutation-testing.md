@@ -96,9 +96,11 @@ Every other push or PR gets a plain `pytest` run instead, which still catches a 
 
 A mutant that hangs one test no longer holds a worker for mutmut's whole limit, which grows with
 how many tests reach the function (11 minutes for one of them). Inside mutmut's run of a mutant,
-`tests/hang_guard.py` stops any test call that runs past 30 s plus five times its clean duration,
+`tests/hang_guard.py` stops any test call that runs past 45 s plus five times its clean duration,
 and records it as mutmut's timeout. It never turns a survivor into a timeout as long as no passing
-test needs that long, and each run logs its closest call to show the margin.
+test needs that long, and each run logs its closest call to show the margin. The merge job fails
+when a mutant that ran tests left no line in that log, and re-tests a lost survivor with the guard
+off (`GDMUTANT_HANG_GUARD=0`).
 [ADR-0023](decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md) has the diagnosis of every
 timeout it was built from and the soundness argument.
 

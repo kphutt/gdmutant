@@ -26,7 +26,9 @@ How the work is split, and why it is built to change:
 - **Drift.** GM-10's fault, survivors counted as killed, shows as mutants that survived last time
   and no longer do. The merge job lists those and re-tests them in a fresh process. One the sweep
   called killed that survives there fails the sweep. One it called a timeout (or suspicious, or a
-  crash) that survives is listed as unconfirmed and scored survived (decided 2026-11-30).
+  crash) that survives is listed as unconfirmed and scored survived (decided 2026-11-30). The
+  re-test runs with the hang guard off, so a timeout the guard called is confirmed under mutmut's
+  own limit.
 
 Subcommands, in the order the workflow runs them:
 
@@ -51,6 +53,10 @@ Subcommands, in the order the workflow runs them:
                                       survived in MERGED, and list it as unconfirmed
     costs ROOT OUT                    write the merged run's per-mutant durations and classes, for
                                       the next plan
+    guard ROOT OUT SHARD_DIR...       fail unless every mutant that ended through pytest or the
+                                      hang guard has a line in some shard's hang-guard log, so an
+                                      inert guard is loud; print the closest passing call; write
+                                      the logs together to OUT
 
 Settings come from the environment: MUTATION_MAX_SHARDS (the cap on normal shards),
 MUTATION_MAX_TIMEOUT_SHARDS (the cap on timeout-only shards), MUTATION_TARGET_MINUTES (the wall time
@@ -63,6 +69,7 @@ the merge and a shard's own overhead is the time a shard has for mutants.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import heapq
 import json
@@ -692,6 +699,60 @@ def _summary(line: str) -> None:
             handle.write(line + "\n")
 
 
+#: Exit codes a mutant's run ends with when pytest finished it or the hang guard stopped it: each
+#: of these runs writes a line to the hang-guard log (`tests/hang_guard.py`). mutmut's own limit
+#: (SIGXCPU) and a crash end the process before it can.
+GUARD_LOGGED = frozenset({0, 1, 3, 36})
+#: A passing call that used more than this share of its limit means the limit is close to wrong.
+GUARD_WARN_SHARE = 0.5
+
+
+def guard_problems(
+    codes: dict[str, int | None], lines: list[dict[str, Any]]
+) -> tuple[list[str], float | None, dict[str, Any] | None]:
+    """The mutants that should have a hang-guard line and have none, the largest closest-call
+    share of a run the guard did not stop, and that call."""
+    logged = {line.get("mutant") for line in lines}
+    missing = sorted(n for n, c in codes.items() if c in GUARD_LOGGED and n not in logged)
+    best: tuple[float, dict[str, Any]] | None = None
+    for line in lines:
+        call = line.get("closest")
+        if line.get("stopped") or not call or not call.get("limit"):
+            continue
+        share = float(call["secs"]) / float(call["limit"])
+        if best is None or share > best[0]:
+            best = (share, {"mutant": line.get("mutant"), **call})
+    return missing, (best[0] if best else None), (best[1] if best else None)
+
+
+def cmd_guard(root: Path, out: Path, shard_dirs: list[Path]) -> int:
+    """Check the hang guard ran on every mutant of the merged results under `root`."""
+    lines: list[dict[str, Any]] = []
+    for shard in shard_dirs:
+        for log in sorted(shard.rglob("mutmut-hang-guard.jsonl")):
+            for text in log.read_text(encoding="utf-8").splitlines():
+                with contextlib.suppress(ValueError):
+                    lines.append(json.loads(text))
+    out.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    missing, share, call = guard_problems(_codes(root), lines)
+    stopped = sum(1 for line in lines if line.get("stopped"))
+    _summary(f"Hang guard: {len(lines)} run(s) logged, {stopped} stopped at their limit.")
+    if share is not None and call is not None:
+        _summary(
+            f"Hang guard: closest passing call used {share:.3f} of its limit "
+            f"({call['secs']} s of {call['limit']} s, `{call['test']}` under `{call['mutant']}`)."
+        )
+        if share > GUARD_WARN_SHARE:
+            print(f"::warning::a passing call used {share:.3f} of its hang-guard limit")
+    if missing:
+        print(
+            f"::error::{len(missing)} mutant(s) ran tests but left no hang-guard line, "
+            f"e.g. {missing[0]}: the guard did not run"
+        )
+        return 1
+    return 0
+
+
 def cmd_drift_prepare(recheck: Path, listing: Path) -> int:
     """Clear the verdicts the re-test is meant to decide in its copy of the results, so a mutant
     mutmut does not re-test stays without a verdict, which `drift-verify` fails, instead of keeping
@@ -726,9 +787,11 @@ def cmd_drift_verify(recheck: Path, listing: Path, merged: Path) -> int:
     Decided 2026-11-30 (run 46357366289). A mutant the sweep called killed that survives a fresh
     re-test is GM-10's signature, survivors counted as killed, and fails the sweep. One the sweep
     called anything else (a timeout, suspicious, a crash) that survives the re-test does not fail:
-    timeouts are not confirmed before they count yet (GM-51's job), and a process-handling mutant
-    can time out under load. It is listed as unconfirmed and scored as the re-test says, survived,
-    by rewriting its verdict in the merged results under `merged`, so it cannot raise the score.
+    the re-test runs with the hang guard off (``GDMUTANT_HANG_GUARD=0``, `tests/hang_guard.py`),
+    under mutmut's own limit only, so a timeout the guard called that survives there did survive,
+    and a process-handling mutant can also time out under load. It is listed as unconfirmed and
+    scored as the re-test says, survived, by rewriting its verdict in the merged results under
+    `merged`, so it cannot raise the score.
     """
     lost = listing.read_text(encoding="utf-8").split() if listing.is_file() else []
     if not lost:
@@ -871,6 +934,8 @@ def main(argv: list[str]) -> int:
         return cmd_check_stats(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "drift-prepare":
         return cmd_drift_prepare(Path(argv[1]), Path(argv[2]))
+    if len(argv) >= 3 and argv[0] == "guard":
+        return cmd_guard(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
     if len(argv) == 3 and argv[0] == "summary":
         return cmd_summary(Path(argv[1]), Path(argv[2]))
     print(__doc__, file=sys.stderr)

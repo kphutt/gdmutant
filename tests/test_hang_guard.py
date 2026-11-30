@@ -22,17 +22,23 @@ from hang_guard import (
 MUTANT = "gdmutant.engine.loop.x__run_pool__mutmut_7"
 
 
+#: Every fake clock starts here, not at 0, so a limit measured from 0 instead of from the call's
+#: start is caught.
+START = 1000.0
+
+
 def _clock(*values: float) -> Callable[[], float]:
-    """A clock that reads `values` in turn, then keeps reading the last one. Only the test's own
-    thread moves it on: the watchdog's readings see the current value, however many it takes."""
+    """A clock that reads `values` (offsets from `START`) in turn, then keeps reading the last.
+    Only the test's own thread moves it on: the watchdog sees the current value however often it
+    reads."""
     it: Iterator[float] = iter(values)
-    last = [values[0]]
+    last = [START + values[0]]
     first = [True]
     test_thread = threading.current_thread()
 
     def now() -> float:
         if threading.current_thread() is test_thread:
-            last[0] = values[0] if first[0] else next(it, last[0])
+            last[0] = START + (values[0] if first[0] else next(it, last[0] - START))
             if first[0]:
                 first[0] = False
                 next(it)
@@ -42,14 +48,35 @@ def _clock(*values: float) -> Callable[[], float]:
 
 
 def _jump() -> Callable[[], float]:
-    """A clock that reads 0 once (the call's start), then 100 from any thread: past every limit."""
+    """A clock that reads `START` once (the call's start), then 100 s later from any thread: past
+    every limit."""
     calls = [0]
 
     def now() -> float:
         calls[0] += 1
-        return 0.0 if calls[0] == 1 else 100.0
+        return START if calls[0] == 1 else START + 100.0
 
     return now
+
+
+class _Settable:
+    """A clock the test sets by hand, read the same from every thread."""
+
+    def __init__(self) -> None:
+        self.now = START
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _wake(watchdog: hang_guard.Watchdog) -> None:
+    """Make a waiting watchdog look at its clock again now."""
+    with watchdog._cond:
+        watchdog._cond.notify()
+
+
+#: How long a test gives the watchdog thread to act (or to wrongly act) on a wake.
+_GRACE = 0.2
 
 
 class _Exit:
@@ -99,15 +126,39 @@ def test_only_a_mutant_run_counts_as_one(value: str, expected: str | None) -> No
 
 
 def test_a_limit_is_the_floor_plus_five_times_the_clean_duration() -> None:
-    assert limit_secs(0.0) == 30.0
-    assert limit_secs(2.0) == 40.0
-    assert limit_secs(6.62) == pytest.approx(63.1)
+    assert limit_secs(0.0) == 45.0
+    assert limit_secs(2.0) == 55.0
+    assert limit_secs(6.62) == pytest.approx(78.1)
 
 
-def test_the_floor_is_above_every_bound_the_suites_own_waits_assert() -> None:
-    # A test whose command sleeps a minute asserts it was stopped within 30 s
-    # (tests/test_bounded_output.py), so a passing test never needs longer than the floor gives.
-    assert hang_guard.FLOOR_SECS >= 30
+def test_the_floor_clears_the_products_own_load_wait_with_room_to_spare() -> None:
+    # `--jobs auto` may wait this long for the load average, and a mutant can send any pool test
+    # into that wait without hanging it; the guard must not call such a test hung.
+    from gdmutant.engine import loop
+
+    assert hang_guard.FLOOR_SECS >= loop._LOAD_THROTTLE_MAX_WAIT_SECS * 1.5
+
+
+def test_the_floor_is_above_the_bound_the_suites_own_minute_long_commands_assert() -> None:
+    # tests/test_bounded_output.py asserts each such command was stopped within 30 s.
+    assert hang_guard.FLOOR_SECS > 30
+
+
+@pytest.mark.parametrize(("value", "on"), [(None, True), ("1", True), ("", True), ("0", False)])
+def test_the_guard_has_an_off_switch(tmp_path: Path, value: str | None, on: bool) -> None:
+    environ = {"MUTANT_UNDER_TEST": MUTANT}
+    if value is not None:
+        environ[hang_guard.SWITCH] = value
+    assert hang_guard.SWITCH == "GDMUTANT_HANG_GUARD"
+    assert _guard(tmp_path, {"t": 0.1}, environ, _jump()).active() is on
+
+
+def test_the_stats_are_looked_for_beside_the_copied_tests_and_in_the_working_directory() -> None:
+    tests = Path(hang_guard.__file__).resolve().parent
+    assert hang_guard.stats_candidates() == (
+        tests.parent / "mutmut-stats.json",
+        Path.cwd() / "mutmut-stats.json",
+    )
 
 
 def test_clean_durations_are_read_from_mutmuts_stats(tmp_path: Path) -> None:
@@ -126,7 +177,7 @@ def test_stats_that_cannot_be_read_give_no_durations(tmp_path: Path, text: str |
 
 def test_outside_a_mutant_run_the_guard_times_nothing_and_logs_nothing(tmp_path: Path) -> None:
     exit = _Exit()
-    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": "stats"}, _clock(0.0, 1e9), exit)
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": "stats"}, _jump(), exit)
     with guard.watching("t"):
         pass
     guard.finish()
@@ -142,9 +193,9 @@ def test_with_no_durations_the_guard_is_off_even_for_a_mutant(tmp_path: Path) ->
 
 def test_a_test_with_no_clean_duration_is_left_to_mutmuts_own_limit(tmp_path: Path) -> None:
     exit = _Exit()
-    guard = _guard(tmp_path, {"other": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, _clock(0.0, 1e9), exit)
+    guard = _guard(tmp_path, {"other": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, _jump(), exit)
     with guard.watching("new"):
-        pass
+        assert not exit.called.wait(_GRACE)  # every reading after the first is past any limit
     guard.finish()
     assert exit.codes == []
     assert _log(tmp_path) == [{"mutant": MUTANT, "stopped": None, "closest": None}]
@@ -152,22 +203,22 @@ def test_a_test_with_no_clean_duration_is_left_to_mutmuts_own_limit(tmp_path: Pa
 
 def test_a_call_past_its_limit_ends_the_run_as_a_mutmut_timeout(tmp_path: Path) -> None:
     exit = _Exit()
-    # Starts at 0; every later reading, the watchdog's too, is long past the 30.5 s limit.
+    # Every reading after the call's start, the watchdog's too, is long past the 45.5 s limit.
     guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, _jump(), exit)
     with guard.watching("t"):
         assert exit.called.wait(10), "the guard never fired"
     assert exit.codes == [TIMEOUT_EXIT]
     (line,) = _log(tmp_path)
     assert line["mutant"] == MUTANT
-    assert line["stopped"] == {"test": "t", "secs": 100.0, "clean": 0.1, "limit": 30.5}
+    assert line["stopped"] == {"test": "t", "secs": 100.0, "clean": 0.1, "limit": 45.5}
     stacks = (tmp_path / "stacks" / f"{MUTANT}.txt").read_text(encoding="utf-8")
-    assert stacks.startswith("t passed its limit of 30.5 s\n")
+    assert stacks.startswith("t passed its limit of 45.5 s\n")
     assert "Thread" in stacks  # every thread's stack, for the diagnosis
 
 
 def test_a_call_within_its_limit_is_logged_as_the_closest_call(tmp_path: Path) -> None:
     exit = _Exit()
-    clock = _clock(0.0, 3.0, 10.0, 25.0)  # "a" takes 3 s of 30.5, "b" 15 s of 40
+    clock = _clock(0.0, 3.0, 10.0, 25.0)  # "a" takes 3 s of 45.5, "b" 15 s of 55
     guard = _guard(tmp_path, {"a": 0.1, "b": 2.0}, {"MUTANT_UNDER_TEST": MUTANT}, clock, exit)
     with guard.watching("a"):
         pass
@@ -179,7 +230,7 @@ def test_a_call_within_its_limit_is_logged_as_the_closest_call(tmp_path: Path) -
         {
             "mutant": MUTANT,
             "stopped": None,
-            "closest": {"test": "b", "secs": 15.0, "clean": 2.0, "limit": 40.0},
+            "closest": {"test": "b", "secs": 15.0, "clean": 2.0, "limit": 55.0},
         }
     ]
 
@@ -212,7 +263,7 @@ def test_a_forked_run_gets_a_watchdog_thread_of_its_own(monkeypatch: pytest.Monk
     monkeypatch.setattr(hang_guard, "_Thread", Recording)
     monkeypatch.setattr(hang_guard, "_getpid", lambda: pid[0])
     watchdog = hang_guard.Watchdog(lambda watch: None)
-    watch = hang_guard.Watch("t", 0.1, 30.5, 0.0)
+    watch = hang_guard.Watch("t", 0.1, 45.5, START)
     watchdog.arm(watch)
     watchdog.arm(watch)
     assert started == [1]
@@ -221,13 +272,38 @@ def test_a_forked_run_gets_a_watchdog_thread_of_its_own(monkeypatch: pytest.Monk
     assert started == [1, 1]
 
 
-def test_a_disarmed_watch_never_fires(tmp_path: Path) -> None:
-    fired: list[str] = []
-    ticks = iter([0.0])
-    watchdog = hang_guard.Watchdog(lambda watch: fired.append(watch.test), lambda: next(ticks, 0.0))
-    watchdog.arm(hang_guard.Watch("t", 0.1, 3600.0, 0.0))
+def test_a_call_just_inside_its_limit_is_not_stopped(tmp_path: Path) -> None:
+    exit = _Exit()
+    clock = _Settable()
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, clock, exit)
+    with guard.watching("t"):
+        clock.now = START + 44.0  # 44 s into a 45.5 s limit
+        _wake(guard._watchdog)
+        assert not exit.called.wait(_GRACE)
+    assert exit.codes == []
+
+
+def test_a_disarmed_watch_never_fires() -> None:
+    fired = threading.Event()
+    clock = _Settable()
+    watchdog = hang_guard.Watchdog(lambda watch: fired.set(), clock)
+    watchdog.arm(hang_guard.Watch("t", 0.1, 45.5, START))
     watchdog.disarm()
-    assert fired == []
+    clock.now = START + 100.0  # past the limit the watch had
+    _wake(watchdog)
+    assert not fired.wait(_GRACE)
+
+
+def test_a_call_that_ended_never_fires_later(tmp_path: Path) -> None:
+    exit = _Exit()
+    clock = _Settable()
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, clock, exit)
+    with guard.watching("t"):
+        clock.now = START + 1.0
+    clock.now = START + 100.0  # the next test's time, past the limit the ended call had
+    _wake(guard._watchdog)
+    assert not exit.called.wait(_GRACE)
+    assert exit.codes == []
 
 
 def test_the_stats_are_looked_for_beside_tests_then_in_the_working_directory(

@@ -10,8 +10,10 @@ when one is passed. See `docs/decisions/0023-a-per-test-hang-guard-for-the-self-
 sizing and why it cannot turn a surviving mutant into a detected one.
 
 It acts only inside mutmut's run of one mutant (``MUTANT_UNDER_TEST`` names a mutant), never in a
-normal run, the stats run or mutmut's forced-fail run. Anything it cannot work out (no clean
-duration for a test, no stats file) leaves that test to mutmut's own limit.
+normal run, the stats run or mutmut's forced-fail run, and not when ``GDMUTANT_HANG_GUARD=0``.
+Anything it cannot work out (no clean duration for a test, no stats file) leaves that test to
+mutmut's own limit. Only the test call is timed: a fixture's setup or teardown that hangs still
+waits out mutmut's limit.
 """
 
 from __future__ import annotations
@@ -27,14 +29,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: The fixed part of each test's limit, in seconds. The suite's own waits are bounded below it: a
-#: test whose command sleeps for a minute asserts it was stopped within 30 seconds, so a mutant
-#: that removes the stop fails that assertion instead of passing slowly.
-FLOOR_SECS = 30.0
+#: The fixed part of each test's limit, in seconds: clear of the longest wait the product itself
+#: makes, `--jobs auto`'s 30 s load throttle (`loop._LOAD_THROTTLE_MAX_WAIT_SECS`), which a mutant
+#: can send a test into without hanging it. The suite's own minute-long commands assert they were
+#: stopped within 30 s, so a mutant that removes the stop fails that assertion instead of passing
+#: slowly. `tests/test_hang_guard.py` pins the margin.
+FLOOR_SECS = 45.0
 #: The part of each test's limit that grows with the test: this many times its clean duration.
 FACTOR = 5.0
 #: The exit status mutmut records as a timeout (``mutmut.stats.status_by_exit_code``).
 TIMEOUT_EXIT = 36
+#: Set to "0" to switch the guard off, as the merge job's re-test of a lost survivor does, so a
+#: guard timeout is confirmed under mutmut's own limit, not by the same guard again.
+SWITCH = "GDMUTANT_HANG_GUARD"
 #: Every mutant mutmut runs has this in its name; its own non-mutant runs ("stats", "fail", "")
 #: do not.
 _MUTANT_MARK = "__mutmut_"
@@ -183,7 +190,11 @@ class HangGuard:
             self._stacks = stats.with_name(STACKS_NAME)
 
     def active(self) -> bool:
-        return bool(self._durations) and mutant_under_test(self._environ) is not None
+        return (
+            bool(self._durations)
+            and mutant_under_test(self._environ) is not None
+            and self._environ.get(SWITCH) != "0"
+        )
 
     @contextmanager
     def watching(self, test: str) -> Iterator[None]:

@@ -359,6 +359,8 @@ jobs:
             mutants/**/*.meta
             mutmut-run.log
             shard-stamp.json
+            mutants/mutmut-hang-guard.jsonl
+            mutants/mutmut-hang-guard/
           include-hidden-files: true
           overwrite: true # a re-run attempt replaces its earlier upload
           if-no-files-found: warn
@@ -368,7 +370,7 @@ jobs:
     name: Mutation testing (mutmut) — every mutant judged once, score is advisory
     needs: shard
     runs-on: ubuntu-24.04
-    timeout-minutes: 40 # the re-test may hit a known timeout's full limit, about 12 min
+    timeout-minutes: 40 # the re-test runs without the hang guard: a hang waits out mutmut's limit, ~12 min
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -408,12 +410,22 @@ jobs:
           dirs=(shard-results/mutmut-shard-*)
           uv run python scripts/mutmut_shards.py merge plan/shards . "${dirs[@]}"
 
+      # The hang guard (tests/hang_guard.py) logs a line for every mutant run that pytest finished or
+      # the guard stopped. A merged mutant with such a verdict and no line means the guard did not
+      # run, which once went unnoticed for a whole sweep, so that fails here.
+      - name: Check the hang guard ran on every mutant
+        run: |
+          shopt -s nullglob
+          dirs=(shard-results/mutmut-shard-*)
+          uv run python scripts/mutmut_shards.py guard . mutmut-hang-guard.jsonl "${dirs[@]}"
+
       # GM-10's fault, survivors counted as killed, shows as mutants that survived last time and
       # do not now. Each is re-tested in a fresh process, in its own copy of the tracked tree. Still
       # not surviving means a real change, and passes. Decided 2026-11-30: one the sweep called
       # killed that survives there is the fault, and fails; one it called a timeout (or suspicious,
-      # or a crash) that survives is listed as unconfirmed and scored survived (GM-51 confirms
-      # timeouts). The score below is written after this, whatever it finds.
+      # or a crash) that survives is listed as unconfirmed and scored survived. The re-test runs
+      # with the hang guard off, so a timeout it called is judged under mutmut's own limit there, not
+      # by the same guard again. The score below is written after this, whatever it finds.
       - name: List last run's survivors that no longer survive
         id: drift
         run: uv run python scripts/mutmut_shards.py drift plan/shards . lost-survivors.txt >> "$GITHUB_STEP_SUMMARY"
@@ -422,6 +434,7 @@ jobs:
         if: steps.drift.outputs.lost != '0'
         env:
           PYTHONUNBUFFERED: "1"
+          GDMUTANT_HANG_GUARD: "0" # confirm a guard timeout under mutmut's own limit
         run: |
           mkdir -p .recheck/mutants
           git ls-files -z | xargs -0 cp --parents -t .recheck
@@ -463,6 +476,7 @@ jobs:
           path: |
             mutants/**/*.meta
             mutants/mutmut-cicd-stats.json
+            mutmut-hang-guard.jsonl
           include-hidden-files: true
           overwrite: true # a re-run attempt replaces its earlier upload
           if-no-files-found: warn

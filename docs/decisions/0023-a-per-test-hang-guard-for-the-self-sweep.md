@@ -38,42 +38,59 @@ from the sweep's results and the mutated source, and the pool group was reproduc
 | A survivor timed out by a test's own wait | `with_setting` 29, 30, 32; `_wait_for_load_capacity` 6 | 26 to 28 s | None of these changes behavior (`split("=", 2)[0]` is `split("=", 1)[0]`). A covering test waited on the machine's real load average for up to 30 s, longer than mutmut's 16 to 18 s limit for these functions. `main` has since made that test independent of the load (#420), so these four are expected to survive now. |
 
 The last group is the danger this decision has to avoid, already happening without it: a survivor
-recorded as a timeout, which mutmut scores as detected.
+recorded as a timeout. The score `scripts/check_mutmut_stats.py` reports is killed / (killed +
+survived), so a timeout is left out of it rather than counted as detected, and a survivor recorded
+as a timeout leaves the denominator: the score goes up.
 
 ## Decision
 
 ### The limit
 Under mutmut's run of a mutant (`MUTANT_UNDER_TEST` names one), `tests/conftest.py` times each test
-call against `30 s + 5 x` that test's clean call duration, read from the `duration_by_test` mutmut
+call against `45 s + 5 x` that test's clean call duration, read from the `duration_by_test` mutmut
 records in its stats run. A call past its limit writes every thread's stack and a log line next to
 mutmut's stats, then exits with status 36, which mutmut records as a timeout. A test mutmut has no
 clean duration for, and every run that is not a mutant's, is left exactly as before. The limit is
 an extra, earlier stop: mutmut's own limit still applies, so no mutant runs longer than it did.
+Only the test call is timed, the phase mutmut's clean durations measure: a fixture's setup or
+teardown that hangs still waits out mutmut's own limit. `GDMUTANT_HANG_GUARD=0` switches the guard
+off. The merge job's re-test of a lost survivor sets it, so a timeout the guard called is confirmed
+there under mutmut's own limit, not by the same guard again.
+
+The floor was 30 s at first, which equals the longest wait the product itself makes: `--jobs auto`
+waits up to `_LOAD_THROTTLE_MAX_WAIT_SECS` (30 s) for the load average before each extra worker. A
+mutant can send a pool test into that wait without hanging it. Both the cause and the margin are
+now fixed: an autouse fixture in `tests/conftest.py` makes the load average read idle in every test
+that does not set it itself, so no test waits on how busy the machine is under any mutant, and the
+floor is 45 s, which `tests/test_hang_guard.py` pins at 1.5 times that wait or more.
 
 It is in `tests/` rather than in mutmut's settings because mutmut has no per-test limit, and a
 lower `timeout_multiplier` would cut every mutant's limit by the same share (see below).
 
 ### Why it cannot inflate the score
-A timeout counts as detected, the same as a kill, so the only verdict this can get wrong is a
-survivor recorded as a timeout. That needs a test that passes under the mutant but takes longer
-than its limit. Three things rule that out or show it:
+A timeout is left out of the score, and a survivor is in it, so the only verdict this can get
+wrong in the score's favour is a survivor recorded as a timeout. That needs a test that passes
+under the mutant but takes longer than its limit. Three things rule that out or show it:
 
 1. The limit only ever adds a stop to a test that is still running at its limit. A test that ends
    earlier is untouched, so kills, survivors and "no tests" verdicts from runs under the limit stay
    what they were.
-2. A test's limit is never below 30 s, and the suite's own waits are bounded below that. In the
+2. A test's limit is never below 45 s, and the waits a test can pass after are bounded below that:
+   the product's own load wait is 30 s and no test reaches the real load average any more, and the
+   suite's minute-long commands assert they were stopped within 30 s. In the
    reference sweep every survivor's whole run, all its tests together, took under 47 s except one,
    `_wait_bounded` 34 (157 s), and that one is closed here: two tests start a command that sleeps a
    minute with a timeout of 1 or 2 s, and with the mutant (`process.wait(timeout=None)`) they waited
    the minute out and still passed, because the output readers then timed out instead. Both now
    assert the command was stopped within 30 s, like the other minute-long tests in that file
    already do, so this mutant is killed rather than passing slowly.
-3. Every run logs the passing test that came closest to its limit (`mutmut-hang-guard.jsonl`), so a
-   sweep shows its margin, not only its verdicts. A closest call near 1 is the sign the limit is
-   too tight, before a survivor is misread.
+3. Every run that pytest finishes, or the guard stops, logs the timed call that came closest to its
+   limit, passed or failed (`mutmut-hang-guard.jsonl`). A run mutmut's own limit ends logs nothing.
+   Each shard uploads that log and the stacks, and the merge job prints the largest share of a run
+   the guard did not stop, warns above 0.5, and fails when a mutant that ran tests has no line, so
+   a guard that silently stopped running (as it did on this change's first sweep) is loud.
 
 What it measures: per mutant, whether a test was stopped (which, how long it ran, its clean time and
-limit), and the closest passing call as a share of its limit.
+limit), and its closest timed call as a share of its limit.
 
 ### What was considered and left out
 - **A lower `timeout_multiplier`.** It cuts every mutant's limit by the same share, and the margin
@@ -89,20 +106,23 @@ limit), and the closest passing call as a share of its limit.
   too. It would also be a new dependency for a few dozen lines.
 
 ## Consequences
-Measured on two cold sweeps of the same code on one 4-core runner, with the guard off (CI run
-46356446500) and on (CI run 46365374571):
+Measured on two cold sweeps of the same code on one 4-core runner, before the sharded sweep, with
+the guard off (CI run 46356446500) and on with a 30 s floor (CI run 46365374571). Each column is
+one sweep. Only the timeout rows follow from the guard; the whole-sweep rows are single samples
+that runner load also moves:
 
 | | Guard off | Guard on |
 |---|---|---|
 | Timeouts | 18 | 22 |
 | Core-minutes spent on timeouts | 33.6 | 12.3 |
 | Longest single mutant | 732 s (`_StreamTail._feed` 59) | 76 s (`_run_pool` 131, stopped by mutmut's own limit) |
-| Core-minutes for the whole sweep | 159.9 | 102.2 |
-| Mutmut step, wall clock | 57 min | 37 min |
+| Core-minutes for the whole sweep (one sample each) | 159.9 | 102.2 |
+| Mutmut step, wall clock (one sample each) | 57 min | 37 min |
 
 - The guard stopped 19 runs, every one after about 30 to 35 s, and wrote each one's thread stacks.
-  The passing test that came closest to its limit used a third of it (10.0 s of 30.0 s), and 8,512
-  of the 8,557 runs that logged a passing test stayed under a tenth.
+  The timed call that came closest to its limit in a run it did not stop used a third of it (10.0 s
+  of 30.0 s), and 8,512 of those 8,557 runs stayed under a tenth. With the 45 s floor every stop
+  comes about 15 s later.
 - Four verdicts changed, none of them a survivor turned detected by the guard alone. Three were
   kills that now end as timeouts sooner (`_wait_bounded` 34 and `run_bounded` 11, whose tests assert
   a stop within 30 s; `_run_pool` 131, a kill in 0.3 s before that this time waited on the runner's
@@ -111,12 +131,12 @@ Measured on two cold sweeps of the same code on one 4-core runner, with the guar
   `queue.get` and the join waiting on it. It is a race the mutant opens: it timed out in the
   reference sweep too (84 s) and survived the guard-off sweep in 5 s.
 - The timeout count does not fall on its own: a hang is still a timeout, only a shorter one.
-- A hang leaves its thread stacks in `mutants/mutmut-hang-guard/`, so the next diagnosis starts
-  from where it hung instead of from the mutated source.
+- A hang leaves its thread stacks in `mutants/mutmut-hang-guard/`, uploaded with its shard's
+  results, so the next diagnosis starts from where it hung instead of from the mutated source.
 
 ## When to revisit
 - A sweep's closest call goes above half its limit, or a survivor of an earlier sweep comes back as
   a timeout without stacks that show a hang: raise the floor or the factor.
 - mutmut gains a per-test limit of its own.
-- A test whose command or wait runs longer than 30 s without asserting how long it took: either
-  give it that assertion or raise the floor above its wait.
+- A test whose command or wait runs longer than 30 s without asserting how long it took, or a
+  product wait longer than the load throttle's: give it that assertion or raise the floor above it.

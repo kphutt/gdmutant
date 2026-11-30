@@ -184,6 +184,19 @@ _GIT_ENV_LEAKS = (
 
 
 @pytest.fixture(autouse=True)
+def _idle_load_average(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: the machine's load average reads idle, wherever the platform has one.
+
+    `--jobs auto` waits up to 30 s for the real load average before each extra worker. A test
+    that means to reach that wait patches the reading itself. Any other test could still reach it
+    through a mutant (one that turns the throttle on for every run, say), and then its time would
+    depend on how busy the runner was, which is how no-op mutants once timed out under mutmut and
+    counted as detected (docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md)."""
+    if hasattr(os, "getloadavg"):
+        monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0))
+
+
+@pytest.fixture(autouse=True)
 def _isolate_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Autouse: scrub inherited GIT_* location vars so any git subprocess a test drives (production
     code included) acts on its own tmp repo, never the repo of a hook that spawned pytest."""

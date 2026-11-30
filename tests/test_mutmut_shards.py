@@ -886,3 +886,82 @@ def test_the_small_shard_warning_shows_only_without_last_run_verdicts(
     costs.unlink()
     assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
     assert "barely fire" in capsys.readouterr().out
+
+
+# --- the hang guard's log (tests/hang_guard.py, ADR-0023) ----------------------------------------
+
+
+def _guard_root(tmp_path: Path, codes: dict[str, int | None]) -> Path:
+    root = tmp_path / "merged"
+    meta = root / "mutants" / "gdmutant" / "m.py.meta"
+    meta.parent.mkdir(parents=True)
+    meta.write_text(json.dumps({"exit_code_by_key": codes}), encoding="utf-8")
+    return root
+
+
+def _guard_log(shard: Path, lines: list[dict[str, Any]]) -> None:
+    log = shard / "mutants" / "mutmut-hang-guard.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text("".join(json.dumps(line) + "\n" for line in lines) + "not json\n", "utf-8")
+
+
+def _call(test: str, secs: float, limit: float) -> dict[str, Any]:
+    return {"test": test, "secs": secs, "clean": 0.1, "limit": limit}
+
+
+def test_the_guard_check_names_a_mutant_that_ran_tests_but_left_no_line() -> None:
+    codes = {"a": 0, "b": 1, "c": 36, "d": 3, "e": -24, "f": 33, "g": None}
+    lines = [{"mutant": "a", "stopped": None, "closest": None}]
+    missing, share, call = shards.guard_problems(codes, lines)
+    # mutmut's own limit (-24), no tests (33) and no verdict (None) never get to write a line.
+    assert missing == ["b", "c", "d"]
+    assert share is None and call is None
+
+
+def test_the_guard_check_reports_the_closest_call_of_a_run_it_did_not_stop() -> None:
+    lines = [
+        {"mutant": "a", "stopped": None, "closest": _call("t1", 3.0, 45.0)},
+        {"mutant": "b", "stopped": None, "closest": _call("t2", 9.0, 45.0)},
+        {"mutant": "c", "stopped": _call("t3", 50.0, 45.0), "closest": _call("t4", 40.0, 45.0)},
+    ]
+    missing, share, call = shards.guard_problems({"a": 1, "b": 0, "c": 36}, lines)
+    assert missing == []
+    assert share == pytest.approx(0.2)
+    assert call == {"mutant": "b", **_call("t2", 9.0, 45.0)}
+
+
+def test_the_guard_step_fails_an_inert_guard_and_passes_a_logged_sweep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _guard_root(tmp_path, {"a": 0, "b": 36})
+    one, two = tmp_path / "s1", tmp_path / "s2"
+    _guard_log(one, [{"mutant": "a", "stopped": None, "closest": _call("t", 30.0, 45.0)}])
+    out = tmp_path / "all.jsonl"
+    assert shards.main(["guard", str(root), str(out), str(one)]) == 1
+    assert "left no hang-guard line, e.g. b" in capsys.readouterr().out
+    _guard_log(two, [{"mutant": "b", "stopped": _call("t", 46.0, 45.0), "closest": None}])
+    assert shards.main(["guard", str(root), str(out), str(one), str(two)]) == 0
+    said = capsys.readouterr().out
+    assert "2 run(s) logged, 1 stopped" in said
+    assert "closest passing call used 0.667 of its limit" in said
+    assert "::warning::" in said  # above half its limit
+    assert [json.loads(t)["mutant"] for t in out.read_text("utf-8").splitlines()] == ["a", "b"]
+
+
+def test_the_guard_step_with_no_logs_at_all_fails(tmp_path: Path) -> None:
+    root = _guard_root(tmp_path, {"a": 1})
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl")]) == 1
+
+
+def test_the_sweep_keeps_the_guards_evidence_checks_it_and_retests_without_it() -> None:
+    shard_steps = _workflow()["jobs"]["shard"]["steps"]
+    upload = next(s for s in shard_steps if s.get("name") == "Upload the shard's results")
+    assert "mutants/mutmut-hang-guard.jsonl" in upload["with"]["path"]
+    assert "mutants/mutmut-hang-guard/" in upload["with"]["path"]
+    merge = _workflow()["jobs"]["merge"]["steps"]
+    names = [s.get("name", "") for s in merge]
+    guard = names.index("Check the hang guard ran on every mutant")
+    assert names.index("Merge the shards") < guard < names.index("Re-test them in a fresh process")
+    assert "mutmut_shards.py guard . mutmut-hang-guard.jsonl" in merge[guard]["run"]
+    retest = merge[names.index("Re-test them in a fresh process")]
+    assert retest["env"]["GDMUTANT_HANG_GUARD"] == "0"
