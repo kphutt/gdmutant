@@ -72,10 +72,13 @@ SUPPORTED_FORMATS = {4}
 # What to change in a file of an older format, so an old file gets steps, not just a refusal.
 UPGRADE_STEPS = {
     3: (
-        "set the marker to `<!-- backlog-format: 4 -->` in all three files and, if the backlog "
-        "has a Features table, list every open row under exactly one feature, and drop archived "
-        "IDs from the Rows cells, then copy the rules-block bullets, the notes opening line and "
-        "an optional Decisions section, and the AGENTS.md step, per HOW-TO-START Format versions"
+        "set the marker to `<!-- backlog-format: 4 -->` in all three files. Put every open "
+        "row (Needs definition, On hold and Research included) in exactly one feature's Rows "
+        "cell. Rows cells hold open IDs only, so drop archived IDs. Copy the template's rules "
+        "block verbatim, except the prefix, with a source line, and put repo-specific rules "
+        "under their own heading. Copy the notes opening line, plus an optional Decisions "
+        "section. Update the AGENTS.md backlog step. If your repo keeps its own tests for "
+        "check_backlog.py, copy the kit's tests at the same commit."
     ),
 }
 KIT_VERSION = f"backlogs kit, backlog format {max(SUPPORTED_FORMATS)}"
