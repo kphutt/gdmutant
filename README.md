@@ -219,6 +219,25 @@ Every input and output, and how to pin a version, is in
 | Godot | 4.7.2 | 4.3+ |
 | Runner | GUT 9.7.1, gdUnit4 6.2.3 | GUT 9.x, gdUnit4 6.x, any headless command |
 
+## How changes are made
+
+Every change lands as a reviewed pull request. The maintainer's own pull requests get an automated
+review, which checks each one against its stated intent, and against the backlog row it cites when
+it cites one. Each finding is fixed before merge, deferred to a follow-up, or declined,
+and the PR's thread says which. A few of the times review caught something real:
+
+- [#417](https://github.com/kphutt/gdmutant/pull/417) (merged as
+  [#421](https://github.com/kphutt/gdmutant/pull/421)): the suite's work-count check missed a new
+  test's sleep hidden in a conditional expression. The test now uses a fake clock and never sleeps.
+- [#423](https://github.com/kphutt/gdmutant/pull/423): a failed drift check also skipped saving the
+  costs file, so every later sweep would fail. A stale costs file now warns for one sweep.
+- [#427](https://github.com/kphutt/gdmutant/pull/427): the hang-guard check passed when the guard
+  ran but timed no test call. That case now fails the check.
+- [#431](https://github.com/kphutt/gdmutant/pull/431): replacing a timing test left two retry
+  branches in the worker pool untested. A new test forces each timeout path at once.
+- [#440](https://github.com/kphutt/gdmutant/pull/440): a mutant caught by the type check would
+  be counted as pending, so two summaries would disagree. Both now share one definition of pending.
+
 ## Documentation
 
 - [Survivor reference](docs/survivors/README.md): every operator explained, the score formula, how to kill or justify each.
