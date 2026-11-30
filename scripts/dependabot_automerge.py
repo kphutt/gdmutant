@@ -20,10 +20,10 @@ and the next run looks again.
   the head SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line
   that is a prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and at least one
   `P1 n, P2 n, P3 n` line, every one of them all zero, and no P1, P2 or P3 tag anywhere else in
-  the body (any case). So a clean review that names a tag in prose ("no P1 or P2") waits for a
-  person; on the 88 real 5/5 reviews on #340 to #453, 42 of the 56 clean ones pass and all 32
-  others refuse. Every such review on the head has to pass, not just the newest. No review on the
-  pull request may be requesting changes.
+  the body (any case, even inside other text). So a clean review that names a tag in prose
+  ("no P1 or P2") waits for a person; on the 88 real 5/5 reviews on #340 to #453, 42 of the 56
+  clean ones pass and all 32 others refuse. Every such review on the head has to pass, not just
+  the newest. No review on the pull request may be requesting changes.
 - Every review thread is resolved, read through GraphQL, which refuses past one page.
 - Every required check, derived from the workflow files by `scripts/harden_github.py` (the script
   that sets branch protection), has a successful newest run from the expected app on the head, and
@@ -92,9 +92,11 @@ _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 _COUNTS = re.compile(
     r"\bP1\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P2\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P3\b[\s*:]*(\d+)"
 )
-#: Any P1, P2 or P3 tag, any case, plural included ("P3s"), as a whole word. Once the strict
-#: all-zero counts lines are cut out of a review, any tag left over refuses it.
-_TAG = re.compile(r"\bP[123]s?\b", re.IGNORECASE)
+#: Any P1, P2 or P3 tag, any case, wherever it sits: inside markdown emphasis (`_P3_`,
+#: `__P2__`), glued to other text (`1xP3`) or in a plural ("P3s"). Only a digit right before
+#: or after it ("P10", "2P3") stops it being a tag. Once the strict all-zero counts lines are
+#: cut out of a review, any tag left over refuses it.
+_TAG = re.compile(r"(?<![0-9])P[123](?![0-9])", re.IGNORECASE)
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(

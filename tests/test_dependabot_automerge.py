@@ -551,6 +551,11 @@ def test_number_first_findings_line_with_a_finding_refuses() -> None:
         "- P3 x1 on the lockfile comment.",
         "- two P3s, both small.",
         "- 1 P1 open.",
+        # Round 6: a tag inside markdown emphasis or glued to other text is still a tag.
+        "- _P3_ GROUNDED: off-by-one in the loop.",
+        "- __P2__ OPINION: rename this.",
+        "- 1xP3 left open.",
+        "- The log names it xP3 2.",
     ],
 )
 def test_any_tag_outside_the_counts_lines_refuses(mention: str) -> None:
@@ -573,8 +578,10 @@ def test_a_clean_review_that_names_a_tag_in_prose_waits_for_a_person(prose: str)
     assert verdict == am.REFUSE and "outside its counts lines" in reason
 
 
-@pytest.mark.parametrize("text", ["- The log names it xP3 2.", "- P4 is not a tag here.", "- P10"])
-def test_only_a_whole_word_p1_p2_or_p3_is_a_tag(text: str) -> None:
+@pytest.mark.parametrize(
+    "text", ["- P4 is not a tag here.", "- P10", "- Version 2P30.", "- Part 12P3x."]
+)
+def test_a_digit_next_to_it_is_all_that_stops_a_tag(text: str) -> None:
     assert _decide(_review(_snap(), body=REVIEW_BODY + text + "\n")) == (am.MERGE, "")
 
 
