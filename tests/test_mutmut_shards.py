@@ -1397,7 +1397,7 @@ def test_check_tree_removes_bytecode_another_python_compiled(
     assert not pyc.exists()
     # Not fatal, since it costs time and never a verdict, but loud: an annotation in the summary.
     assert "::warning::removed 1 bytecode file(s)" in capsys.readouterr().out
-    # A tree whose bytecode is all kept warns about nothing.
+    # A run that removes nothing warns about nothing.
     record["python"] = sys.version
     (plan / "tree.json").write_text(json.dumps(record))
     assert shards.main(["check-tree", str(plan), str(root)]) == 0

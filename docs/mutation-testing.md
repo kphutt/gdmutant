@@ -73,31 +73,30 @@ measurement behind it). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
 A full mutmut sweep on one CI runner took 58 and 84 minutes in the two of five runs that finished,
-both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before
-it finished; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in
-`mutants/`: a hash of each function's source and each mutant's result. Per its README (the version
-pinned in `uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source
-changed. CI does not reuse that: an edited test or a changed file a test reads would leave old
-verdicts standing, and a reuse rule that catches those re-tested a median 98% of mutants over the
-last ten pushes to `main` anyway. Instead, CI shards the sweep. A plan job generates the mutants
-and collects mutmut's stats once, several runners each run stock `mutmut run` on their own slice at
-the same commit, and a merge job checks that every mutant got exactly one verdict from the shard it
-was assigned to before it scores the whole. The only thing kept between runs is each mutant's
-measured cost, which decides where it runs and never what it is judged to be. The plan picks the
-fewest shards that should finish within a target wall time, capped at a runner limit, and balances
-them by cost. Known timeouts get shards of their own, as few as hold their measured cost, so one
-sweep can use up to 12 runners. GitHub runs a limited number of an account's jobs at once (20 on
-the Free plan, 40 on Pro) and queues the rest. The plan also hands its mutated copy of the source,
-and the bytecode compiled for it, to every shard, which checks each file against the plan's record
-and keeps it rather than generating and compiling it again. `scripts/mutmut_shards.py` has the
-details, including the classes and the pending state that later stages can use. A pull request never gets a sweep, even when
-the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying
-that cost on every push for a number that mostly doesn't move isn't worth it. Only a push to `main`
-(a change that already landed) can trigger the full sweep, and even then only if that diff touches
-`gdmutant/`, `tests/`, `corpus/`, `pyproject.toml`, or `uv.lock`. Those are the only paths that can
-move the score at all.
-Every other push or PR gets a plain `pytest` run instead, which still catches a doc file
-(`also_copy` in `pyproject.toml`) breaking a test that reads it.
+both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before it
+finished; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in `mutants/`: a
+hash of each function's source and each mutant's result. Per its README (the version pinned in
+`uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source changed. CI
+does not reuse that: an edited test or a changed file a test reads would leave old verdicts
+standing, and a reuse rule that catches those re-tested a median 98% of mutants over the last ten
+pushes to `main` anyway. Instead, CI shards the sweep. A plan job generates the mutants and collects
+mutmut's stats once, several runners each run stock `mutmut run` on their own slice at the same
+commit, and a merge job checks that every mutant got exactly one verdict from the shard it was
+assigned to before it scores the whole. The only thing kept between runs is each mutant's measured
+cost, which decides where it runs and never what it is judged to be. The plan picks the fewest
+shards that should finish within a target wall time, capped at a runner limit, and balances them by
+cost. Known timeouts get shards of their own, as few as hold their measured cost, so one sweep can
+use up to 12 runners. GitHub runs a limited number of an account's jobs at once (20 on the Free
+plan, 40 on Pro) and queues the rest. The plan also hands its mutated copy of the source, and the
+bytecode compiled for it, to every shard, which checks each file against the plan's record and keeps
+it rather than generating and compiling it again. `scripts/mutmut_shards.py` has the details,
+including the classes and the pending state that later stages can use. A pull request never gets a
+sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
+review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
+Only a push to `main` (a change that already landed) can trigger the full sweep, and even then only
+if that diff touches `gdmutant/`, `tests/`, `corpus/`, `pyproject.toml`, or `uv.lock`. Those are the
+only paths that can move the score at all. Every other push or PR gets a plain `pytest` run instead,
+which still catches a doc file (`also_copy` in `pyproject.toml`) breaking a test that reads it.
 
 A mutant that hangs one test no longer holds a worker for mutmut's whole limit, which grows with
 how many tests reach the function (11 minutes for one of them). Inside mutmut's run of a mutant,
