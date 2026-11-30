@@ -154,7 +154,7 @@ runs of the pass going wrong together, which the argument above cannot see.
 
 | Case | What can go wrong | What the design does |
 |---|---|---|
-| A window of runs in the pass all fail, or a share of them fail, as in GM-10's fault. In run 41665692646 the survivor count stayed flat at 394 from mutant 2,691 to 4,302 (20.8% of the run), where a clean replay of the same commit found 278 survivors, and after the window it found 70 survivors where the clean replay found 215 | Every witness mutant in the window, and some after it, look killed, which is what a witness pass expects | Negative controls sit at the first and last place in the pass's run order and at least every 50 witness mutants between, so any all-fail window of 50 or more holds one, and a partial fault meets several. A control that comes back killed voids the pass, and its mutants run cold. |
+| A window of runs in the pass all fail, or a share of them fail, as in GM-10's fault. In run 41665692646 the survivor count stayed flat at 394 from mutant 2,691 to 4,302 (20.8% of the run), where a clean replay of the same commit found 278 survivors, and after the window it found 70 survivors where the clean replay found 215 | Every witness mutant in the window, and some after it, look killed, which is what a witness pass expects | Negative controls sit at the first and last place in the pass's run order with at most 49 witness mutants between two controls, so any all-fail window of 50 or more witness mutants holds one, and a partial fault meets several. A control that comes back killed voids the pass, and its mutants run cold. |
 | A flaky test fails by chance with `m` active | A false kill | The same exposure a cold sweep has. Contained by the audit and the daily cold sweep below. |
 | A flaky test passes by chance | A miss | `m` runs cold. Costs time only. |
 | `w` failed last time only because of what ran before it | A miss, since `w` now runs in a shorter run | `m` runs cold. Costs time only. |
@@ -206,7 +206,7 @@ So each witness pass carries **negative controls**. Planned:
   order on its own runner, right before the pass, with mutmut's own functions on its own tree and
   the pass's stats, and a test pins that computation against mutmut 3.8.1's sort. Then:
   - the first and the last mutant in the order must be controls;
-  - no run of more than 50 witness mutants in a row may lack a control;
+  - no run of 50 or more witness mutants in a row may lack a control;
   - witness mutants that no placement covers (before the first control, after the last, or in a
     gap no available survivor can fill) leave the pass and run cold.
 
@@ -216,11 +216,11 @@ So each witness pass carries **negative controls**. Planned:
   about 775 (7,746 kills over 10 shards), so it holds at least 3. A partial fault that fails two in
   three runs, as after GM-10's window, meets about 6 controls in a tail of that run's share (44%,
   about 340 mutants), and misses all of them with chance about (1/3)^6, near 0.1%, per shard.
-- **What it costs.** About 16 controls per shard. Each runs its function's cut-down list in full,
+- **What it costs.** About 17 controls per shard (16 gaps of at most 49 in about 775). Each runs its function's cut-down list in full,
   since a survivor never stops early, so it costs at most a survivor's cold run: about 3.7 s on
   average in run 46312995193 (about 71 core-minutes over about 1,150 mutants). That is up to about
   1 core-minute per shard and up to about 10 across 10 shards, against a killed row of 30.6 to 39.9
-  core-minutes in all, which bounds any saving. Step 3 counts it in its go-or-no-go measure. It also needs about 160 last-sweep
+  core-minutes in all, which bounds any saving. Step 3 counts it in its go-or-no-go measure. It also needs about 170 last-sweep
   survivors in functions with witnesses; where they run short, more witness mutants go cold.
 - **What a control's verdict means.** Each control must come back survived. If any does not, the
   whole pass is void: none of its verdicts count, every one of its mutants runs in the cold pass,
@@ -402,11 +402,11 @@ saving may not repay the second pass. Step 3's thresholds decide.
   `MUTATION_MERGE_MINUTES`, measured in run 46387726905), so no reuse rule reaches 5 minutes with
   this job shape.
 - 2026-11-30 — negative controls sized by density (first and last place in the exact computed
-  order, then at least one per 50 witness mutants, never borrowed), not left to rule 3 — data:
+  order, then at most 49 witness mutants between two controls, never borrowed), not left to rule 3 — data:
   GM-10's only record is progress lines (`tests/fixtures/mutmut_progress_faulty_run_41665692646.txt`
   against the clean replay's): a window of 1,611 mutants, 20.8% of the run, then 70 survivors where
   the clean replay found 215. No exit code or failing test of a false kill was recorded, so rule 3
-  cannot be shown to catch it. 50 puts at least 3 controls in a GM-10-sized window of a shard's
+  cannot be shown to catch it. At most 49 between controls puts at least 3 controls in a GM-10-sized window of a shard's
   pass of about 775, at most about 1 core-minute per shard. A borrowed control from a function with
   no witnesses would score "no tests" and void every pass.
 
@@ -470,8 +470,8 @@ Each step is its own pull request, and none changes a verdict until step 4.
    re-proving the kills that witnesses cover costs at most 20% of those kills' full cold cost, the
    median sweep wall time is at least 1 minute below the cold sweeps' at those commits, every
    re-proven kill matches a cold run's verdict at the same commit, a replay of GM-10's two parts in a
-   witness pass's computed order voids the pass each time (an all-fail window of 50 mutants that
-   starts just after one control, and a fault that fails two in three runs from after the
+   witness pass's computed order voids the pass each time (controls placed at the rule's maximum
+   spacing of 49, and an all-fail window of 50 witness mutants that starts just after one control, and a fault that fails two in three runs from after the
    second-to-last control on), a witness pass
    whose clean run fails is voided and its mutants run cold, and the summary prints how many kills were proved by a repeat
    (GM-69's Done when, plus the wall time).
