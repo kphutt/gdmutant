@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="390" viewBox="0 0 820 390" role="img" aria-labelledby="t d" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
 <title id="t">Full mutation sweep of gdmutant's own code</title>
-<desc id="d">Full mutation sweep of gdmutant's own code: 87 CI runs, time in minutes against the date (UTC), with a budget line at 20 min. Data: docs/data/speed-sweep.csv.</desc>
+<desc id="d">Full mutation sweep of gdmutant's own code: 86 CI runs, time in minutes against the date (UTC), with a budget line at 20 min. Data: docs/data/speed-sweep.csv.</desc>
 <rect x="0.5" y="0.5" width="819" height="389" rx="8" fill="#fcfcfb" stroke="#d6d5cf"/>
 <text x="20" y="28" font-size="16" font-weight="600" fill="#0b0b0b">Full mutation sweep of gdmutant's own code</text>
 <text x="20" y="48" font-size="12" fill="#52514e">mutmut step on one runner, or start to score across shards; ubuntu-24.04</text>
@@ -145,7 +145,6 @@
 <circle cx="474.4" cy="303.1" r="4" fill="#fcfcfb" stroke="#eb6834" stroke-width="1.5"><title>run 46327726945 at 16f5d66: 0.533333 min</title></circle>
 <path d="M471.3 292.8L478.3 299.8M471.3 299.8L478.3 292.8" stroke="#2a78d6" stroke-width="2"><title>run 46335853089 at eac21b8: 4.6 min</title></path>
 <path d="M471.3 292.6L478.3 299.6M471.3 299.6L478.3 292.6" stroke="#2a78d6" stroke-width="2"><title>run 46337098883 at 123ab9c: 4.71667 min</title></path>
-<circle cx="474.9" cy="295.1" r="4" fill="#fcfcfb" stroke="#eb6834" stroke-width="1.5"><title>run 46338344124 at 18aa003: 5.33333 min</title></circle>
 <circle cx="474.9" cy="253.7" r="4" fill="#eb6834" stroke="#eb6834" stroke-width="1.5"><title>run 46339188467 at b619e89: 30.1667 min</title></circle>
 <circle cx="475.0" cy="220.9" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 46340907013 at 0985880: 49.85 min</title></circle>
 <circle cx="475.1" cy="253.4" r="4" fill="#eb6834" stroke="#eb6834" stroke-width="1.5"><title>run 46342472675 at b619e89: 30.3833 min</title></circle>
@@ -238,7 +237,6 @@
 <circle cx="631.2" cy="303.1" r="4" fill="#fcfcfb" stroke="#eb6834" stroke-width="1.5"><title>run 46327726945 at 16f5d66: 0.533333 min</title></circle>
 <path d="M645.6 292.8L652.6 299.8M645.6 299.8L652.6 292.8" stroke="#2a78d6" stroke-width="2"><title>run 46335853089 at eac21b8: 4.6 min</title></path>
 <path d="M648.4 292.6L655.4 299.6M648.4 299.6L655.4 292.6" stroke="#2a78d6" stroke-width="2"><title>run 46337098883 at 123ab9c: 4.71667 min</title></path>
-<circle cx="654.8" cy="295.1" r="4" fill="#fcfcfb" stroke="#eb6834" stroke-width="1.5"><title>run 46338344124 at 18aa003: 5.33333 min</title></circle>
 <circle cx="656.6" cy="253.7" r="4" fill="#eb6834" stroke="#eb6834" stroke-width="1.5"><title>run 46339188467 at b619e89: 30.1667 min</title></circle>
 <circle cx="660.3" cy="220.9" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 46340907013 at 0985880: 49.85 min</title></circle>
 <circle cx="663.6" cy="253.4" r="4" fill="#eb6834" stroke="#eb6834" stroke-width="1.5"><title>run 46342472675 at b619e89: 30.3833 min</title></circle>

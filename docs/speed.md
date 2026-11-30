@@ -48,11 +48,11 @@ and a slow run only warns.
 
 Two things in this table are not settled:
 
-- The Linux suite's 10 runs on `main` since [#420](https://github.com/kphutt/gdmutant/pull/420)
+- The Linux suite's 11 runs on `main` since [#420](https://github.com/kphutt/gdmutant/pull/420)
   took 33 to 59 s. The first five, which give the now figure, took 58, 54, 40, 33 and 42 s, so the
   first two were above the pull request's 33 s median and close to the 60 s budget.
 - One of the five GdUnit4 runs in [#422](https://github.com/kphutt/gdmutant/pull/422) took 149 s,
-  over the 2-minute budget, and one of the 9 runs on `main` since took 143 s. The median is under
+  over the 2-minute budget, and one of the 10 runs on `main` since took 143 s. The median is under
   the budget.
 - The sweep meets its time budget on its latest run only. The budget is judged on a median of at
   least 3 runs, and one has finished on `main` since [#432](https://github.com/kphutt/gdmutant/pull/432).
@@ -166,18 +166,19 @@ so they start at once instead of last. No verdict is reused from another commit.
 Before the merge, seven sharded runs finished on its branch: 30.2, 30.4, 22.1, 25.9, 25.7, 24.9 and
 18.4 minutes, from the first job starting to the last job ending (median 25.7). They ran 6
 different commits of the pull request. The last five, 22.1, 25.9, 25.7, 24.9 and 18.4 minutes
-(median 24.9), use the current design, with timeouts in shards of their own. Three other runs failed, at 5.3, 23.7 and 21.9 minutes. The time spent waiting for a free
+(median 24.9), use the current design, with timeouts in shards of their own. Two other runs
+failed, at 23.7 and 21.9 minutes. The time spent waiting for a free
 machine is left out of those figures; it was over 5 minutes for three runs: 28.2, 17.6 and 18.4
 minutes.
 
-Three more changes then landed, each measured by the next sweep on `main`, from the first job
+Three more changes then landed, each measured by a sweep on `main`, from the first job
 starting to the last job ending:
 
 | Change | Run on `main` | Time | What it did |
 |---|---|---|---|
 | [#423](https://github.com/kphutt/gdmutant/pull/423) | 46369586763 | 26.2 min | the first sharded sweep on `main`, cold |
 | [#427](https://github.com/kphutt/gdmutant/pull/427) | 46379816778 | 20.0 min | stops a hung test at a per-test limit, so one hung mutant no longer holds a shard |
-| [#432](https://github.com/kphutt/gdmutant/pull/432) | 46416767371 | 12.7 min | the plan hands its mutated tree to every shard and sizes the timeout shards by cost; under the 20 min budget |
+| [#432](https://github.com/kphutt/gdmutant/pull/432) | 46416767371 | 12.7 min | the plan hands its mutated tree to every shard and sizes the timeout shards by cost; the first finished sweep after both #432 and #431, and under the 20 min budget |
 
 Two more sharded runs on `main` finished between them: 18.8 minutes (run 46383389650, after #427)
 and 15.8 minutes (run 46391257761, a scheduled run). Two failed, at 18.4 and 12.8 minutes (runs

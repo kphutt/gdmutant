@@ -96,7 +96,7 @@ SWEEP_SENTENCES = {
     "sharded finished median": r"to the last job ending \(median " + _N + r"\)",
     "sharded current design": rf"The last five, {_N}, {_N}, {_N}, {_N} and {_N} minutes \(median",
     "sharded current design median": rf"The last five, [^()]* minutes \(median {_N}\)",
-    "sharded failed": rf"Three other runs failed, at {_N}, {_N} and {_N} minutes",
+    "sharded failed": rf"Two other runs failed, at {_N} and {_N} minutes",
     "sharded waits over 5 min": (
         rf"it was over 5 minutes for three runs: {_N}, {_N} and {_N} minutes"
     ),

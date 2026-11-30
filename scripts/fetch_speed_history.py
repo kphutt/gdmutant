@@ -207,6 +207,8 @@ def _sharded(run: dict[str, Any], run_jobs: list[dict[str, Any]], source: str) -
         return []
     first, last = min(started, key=_when), max(ended, key=_when)
     shards = [j for j in run_jobs if re.search(r"\bshard \d+", j["name"])]
+    if not shards:  # a plan job but no numbered shard jobs: the run decided not to sweep
+        return []
     return [
         {
             **_base(run),
