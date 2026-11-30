@@ -711,7 +711,8 @@ def guard_problems(
     codes: dict[str, int | None], lines: list[dict[str, Any]]
 ) -> tuple[list[str], float | None, dict[str, Any] | None]:
     """The mutants that should have a hang-guard line and have none, the largest closest-call
-    share of a run the guard did not stop, and that call."""
+    share of a run the guard did not stop, and that call. A share of ``None`` with lines present
+    means the guard ran but timed no call at all."""
     logged = {line.get("mutant") for line in lines}
     missing = sorted(n for n, c in codes.items() if c in GUARD_LOGGED and n not in logged)
     best: tuple[float, dict[str, Any]] | None = None
@@ -748,6 +749,14 @@ def cmd_guard(root: Path, out: Path, shard_dirs: list[Path]) -> int:
         print(
             f"::error::{len(missing)} mutant(s) ran tests but left no hang-guard line, "
             f"e.g. {missing[0]}: the guard did not run"
+        )
+        return 1
+    if lines and share is None and not stopped:
+        # Every line is `closest: null, stopped: null`: the guard ran, but no test ID matched a
+        # clean duration (a moved root or a prefix), so it timed nothing.
+        print(
+            f"::error::the hang guard logged {len(lines)} run(s) but timed no call in any of them: "
+            "no test ID matched mutmut's clean durations"
         )
         return 1
     return 0

@@ -340,3 +340,38 @@ def test_loading_reads_the_stats_keeps_the_log_beside_them_and_skips_an_unchange
     assert (tmp_path / "mutmut-hang-guard" / f"{MUTANT}.txt").is_file()
     guard.load(None)
     assert not guard.active()
+
+
+def test_a_call_that_fails_is_not_the_closest_call(tmp_path: Path) -> None:
+    # The margin is about passing tests: a failed call already makes the mutant a kill.
+    exit = _Exit()
+    clock = _clock(0.0, 3.0, 10.0, 50.0)  # "a" passes in 3 s of 45.5; "b" fails after 40 s of 55
+    guard = _guard(tmp_path, {"a": 0.1, "b": 2.0}, {"MUTANT_UNDER_TEST": MUTANT}, clock, exit)
+    with guard.watching("a"):
+        pass
+    with pytest.raises(AssertionError), guard.watching("b"):
+        raise AssertionError("the test failed")
+    guard.finish()
+    assert exit.codes == []
+    (line,) = _log(tmp_path)
+    assert line["closest"] == {"test": "a", "secs": 3.0, "clean": 0.1, "limit": 45.5}
+
+
+@pytest.mark.parametrize(
+    ("key", "nodeid"),
+    [
+        ("tests/t.py::a", "tests/t.py::a"),
+        ("mutants/tests/t.py::a", "tests/t.py::a"),
+        ("tests/t.py::a", "mutants/tests/t.py::a"),
+    ],
+)
+def test_a_test_is_matched_to_its_clean_duration_with_or_without_the_mutants_prefix(
+    tmp_path: Path, key: str, nodeid: str
+) -> None:
+    stats = tmp_path / "mutmut-stats.json"
+    stats.write_text(json.dumps({"duration_by_test": {key: 0.1}}), encoding="utf-8")
+    exit = _Exit()
+    guard = HangGuard({}, environ={"MUTANT_UNDER_TEST": MUTANT}, exit=exit, clock=_jump())
+    guard.load(stats)
+    with guard.watching(nodeid):
+        assert exit.called.wait(10), "the test was not matched, so it was never timed"

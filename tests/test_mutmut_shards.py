@@ -965,3 +965,15 @@ def test_the_sweep_keeps_the_guards_evidence_checks_it_and_retests_without_it() 
     assert "mutmut_shards.py guard . mutmut-hang-guard.jsonl" in merge[guard]["run"]
     retest = merge[names.index("Re-test them in a fresh process")]
     assert retest["env"]["GDMUTANT_HANG_GUARD"] == "0"
+
+
+def test_the_guard_step_fails_a_guard_that_ran_but_timed_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # What a test ID that no longer matches mutmut's clean durations looks like: a line per run,
+    # every one empty.
+    root = _guard_root(tmp_path, {"a": 0, "b": 1})
+    shard = tmp_path / "s1"
+    _guard_log(shard, [{"mutant": n, "stopped": None, "closest": None} for n in ("a", "b")])
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 1
+    assert "timed no call in any of them" in capsys.readouterr().out

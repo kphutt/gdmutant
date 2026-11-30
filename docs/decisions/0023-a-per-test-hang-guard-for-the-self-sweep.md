@@ -83,14 +83,18 @@ under the mutant but takes longer than its limit. Three things rule that out or 
    the minute out and still passed, because the output readers then timed out instead. Both now
    assert the command was stopped within 30 s, like the other minute-long tests in that file
    already do, so this mutant is killed rather than passing slowly.
-3. Every run that pytest finishes, or the guard stops, logs the timed call that came closest to its
-   limit, passed or failed (`mutmut-hang-guard.jsonl`). A run mutmut's own limit ends logs nothing.
+3. Every run that pytest finishes, or the guard stops, logs a line (`mutmut-hang-guard.jsonl`):
+   the call it stopped, if any, and the passing call that came closest to its limit. A failed call
+   is left out of the closest call, since the margin is about tests that pass. A run mutmut's own
+   limit ends logs nothing.
    Each shard uploads that log and the stacks, and the merge job prints the largest share of a run
    the guard did not stop, warns above 0.5, and fails when a mutant that ran tests has no line, so
-   a guard that silently stopped running (as it did on this change's first sweep) is loud.
+   a guard that silently stopped running (as it did on this change's first sweep) is loud. It also
+   fails when there are lines but none of them timed a call, which is what a test ID that no longer
+   matches mutmut's clean durations would look like.
 
 What it measures: per mutant, whether a test was stopped (which, how long it ran, its clean time and
-limit), and its closest timed call as a share of its limit.
+limit), and its closest passing call as a share of its limit.
 
 ### What was considered and left out
 - **A lower `timeout_multiplier`.** It cuts every mutant's limit by the same share, and the margin

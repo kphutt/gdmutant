@@ -86,11 +86,19 @@ def limit_secs(clean_secs: float) -> float:
     return FLOOR_SECS + FACTOR * clean_secs
 
 
+def _test_id(nodeid: str) -> str:
+    """A test's ID without a leading ``mutants/``. mutmut keys its clean durations by the node ID
+    pytest reports from inside ``mutants/`` (``tests/...``, as ``--rootdir=.`` there makes it), and
+    strips that prefix itself only where it records which tests reach a function. Stripping it on
+    both sides keeps the two matched should the root ever move up a folder."""
+    return nodeid.removeprefix("mutants/")
+
+
 def clean_durations(stats: Path) -> dict[str, float]:
     """Each test's clean call duration from mutmut's stats file, or nothing if it cannot be read."""
     try:
         durations = json.loads(stats.read_text(encoding="utf-8"))["duration_by_test"]
-        return {str(test): float(secs) for test, secs in durations.items()}
+        return {_test_id(str(test)): float(secs) for test, secs in durations.items()}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
 
@@ -199,23 +207,27 @@ class HangGuard:
     @contextmanager
     def watching(self, test: str) -> Iterator[None]:
         """Time one test call against its limit; a call that passes it ends the run as a timeout."""
-        clean = self._durations.get(test) if self.active() else None
+        clean = self._durations.get(_test_id(test)) if self.active() else None
         if clean is None:
             yield
             return
         watch = Watch(test, clean, limit_secs(clean), self._clock())
         self._watchdog.arm(watch)
+        passed = False
         try:
             yield
+            passed = True
         finally:
             self._watchdog.disarm()
+        # Only a call that returned: the margin that matters is how close a passing test came.
+        if passed:
             secs = self._clock() - watch.started
             share = secs / watch.limit_secs
             if self._closest is None or share > self._closest[0]:
                 self._closest = (share, _record(watch, secs))
 
     def finish(self) -> None:
-        """Log the run's closest passing test, once the session is over."""
+        """Log the run's closest passing call, once the session is over."""
         if self.active():
             self._write(stopped=None)
 
