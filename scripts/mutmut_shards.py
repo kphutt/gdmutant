@@ -568,7 +568,8 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
         if s["kind"] == "normal" and s["mutants"] < 2 * FLAT_STRETCH_LIMIT
     ]
     # Only when it matters: with last-run verdicts, the merge job's drift re-test guards every
-    # shard; without them (a first sweep), the flat-stretch check is all a shard has.
+    # shard that holds a last-run survivor (cmd_drift names the normal shards that hold none);
+    # without them (a first sweep), the flat-stretch check is all a shard has.
     if small and not info["restored"]:
         print(
             f"::warning::{len(small)} normal shard(s) hold fewer than {2 * FLAT_STRETCH_LIMIT} "
@@ -1069,6 +1070,29 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
     )
     info = plan.get("costs", {})
     _set_output("lost", str(len(lost)))
+    # The drift re-test guards a shard only through the survivors it compares there. A normal
+    # shard with none has only the flat-stretch backstop this sweep, so name it. A plan without
+    # a shard's kind counts it as normal, so a missing field lists more, never less.
+    bare = [
+        s["id"]
+        for s in plan.get("shards", [])
+        if s.get("kind", "normal") == "normal" and s["id"] not in shards_with
+    ]
+    if bare:
+        print(
+            f"- **Normal shards that compared no survivor:** {', '.join(map(str, bare))}. "
+            "The drift re-test does not guard them this sweep; the flat-stretch check is all "
+            "they have."
+        )
+    if info.get("restored") and compared and bare:
+        # A warning, never a failure: survivors are few and land on shards by cost, so a shard
+        # can hold none for a real reason, and a red sweep would save no costs to fix it with.
+        print(
+            f"::warning::the restored costs file is in use, yet normal shard(s) "
+            f"{', '.join(map(str, bare))} compared no last-run survivor, so the drift re-test "
+            "does not guard them this sweep",
+            file=sys.stderr,
+        )
     if info.get("restored") and compared == 0:
         # Loud for one sweep, never red for good. Either every restored entry is stale (a
         # refactor, a mutmut bump that renames mutants), the last sweep had no survivor in an
@@ -1092,8 +1116,17 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
         )
         return 0
     if not info.get("restored"):
-        # Allowed-empty, on purpose: a first sweep has no last verdicts to compare with.
-        print("- No costs from a last sweep, so there were no survivors to compare with.")
+        # Allowed-empty, on purpose: a first sweep, or the first after the cost cache is lost,
+        # has no last verdicts to compare with. Loud, so the missing guard is seen, never red.
+        print(
+            "::warning::no costs from a last sweep, so this sweep has no drift guard: the "
+            "flat-stretch check is every shard's only guard against survivors counted as killed",
+            file=sys.stderr,
+        )
+        print(
+            "- **No drift guard this sweep:** no costs from a last sweep, so there were no "
+            "survivors to compare with; the flat-stretch check is every shard's only guard."
+        )
     return 0
 
 
