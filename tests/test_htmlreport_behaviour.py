@@ -16,10 +16,14 @@ import json
 import os
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import two_sessions
+from launch_budget import COUNTER
+from template_cache import scratch_dir, session_root
 
 from gdmutant.engine.htmlreport import finding_key, render_html, report_view
 
@@ -186,10 +190,30 @@ KEYS = [
 ]
 
 
-@pytest.fixture(scope="module")
-def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+@pytest.fixture
+def observed() -> dict[str, Any]:
     """What the page displayed while the harness drove it."""
-    out = tmp_path_factory.mktemp("page")
+    root = session_root()
+    if root not in _OBSERVED:
+        _OBSERVED[root] = _observe()
+    return _OBSERVED[root]
+
+
+#: The harness run each pytest session's tests read, by `session_root`.
+#:
+#: Kept here rather than in a module-scoped fixture, because pytest-xdist can hand a worker this
+#: module's tests in more than one run of tests, and pytest sets a module fixture up again each
+#: time. Keyed on the session rather than kept for the process (``functools.cache``), because
+#: mutmut runs several sessions in one process: a page rendered in the first would be what every
+#: later session's tests read, so a mutant in `render_html` or `report_view` would never reach them.
+_OBSERVED: dict[Path, dict[str, Any]] = {}
+
+
+def _observe() -> dict[str, Any]:
+    """Render the pages and drive them once. Each session that runs any of these tests does this
+    exactly once in each process, so the launch is booked as work done once per process
+    (`tests/launch_budget.py`), not against whichever test asked first."""
+    out = scratch_dir()
     page = out / "report.html"
     multi, unscored = out / "multi.html", out / "unscored.html"
     nocov = out / "nocov.html"
@@ -199,8 +223,15 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     unscored.write_text(render_html(_unscored_report()), encoding="utf-8")
     nocov.write_text(render_html(_no_coverage_report()), encoding="utf-8")
     nocov_sort.write_text(render_html(_no_coverage_sort_report()), encoding="utf-8")
-    result = subprocess.run(
-        ["node", str(HARNESS), str(page), str(multi), str(unscored), str(nocov), str(nocov_sort)],
+    with COUNTER.once_per_process("the page harness, once per module"):
+        result = _run_harness(page, multi, unscored, nocov, nocov_sort)
+    parsed: dict[str, Any] = json.loads(result.stdout)
+    return parsed
+
+
+def _run_harness(*pages: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["node", str(HARNESS), *map(str, pages)],
         capture_output=True,
         text=True,
         # Explicit, because the harness prints UTF-8 and Windows would otherwise decode its output
@@ -219,8 +250,6 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}),
         },
     )
-    parsed: dict[str, Any] = json.loads(result.stdout)
-    return parsed
 
 
 def test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel(
@@ -681,3 +710,25 @@ def test_every_mark_is_a_real_button_so_tab_reaches_it() -> None:
     )
     assert 'class="mark ' not in page.replace('<button type="button" class="mark ', "")
     assert '<button type="button" class="mark ' in page.split("function paintSource", 1)[1]
+
+
+def test_a_second_session_in_one_process_renders_the_page_again() -> None:
+    """mutmut runs several pytest sessions in one process. A page kept for the whole process
+    would be the first session's, so a mutant in `render_html` or `report_view` would never reach
+    these tests in a later one, and they would pass whatever it broke. Between the two sessions,
+    `report_view` is replaced by a mutant that raises, so only a page rendered again fails."""
+    test = test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel.__name__
+    codes = two_sessions(
+        f"tests/test_htmlreport_behaviour.py::{test}",
+        textwrap.dedent(
+            """
+            from gdmutant.engine import htmlreport
+
+            def mutant(*args, **kwargs):
+                raise RuntimeError("a mutant in report_view")
+
+            htmlreport.report_view = mutant
+            """
+        ),
+    )
+    assert codes == (0, 1)

@@ -250,8 +250,10 @@ jobs:
         run: uv run mypy gdmutant
 
       # --durations=30 prints the slowest tests, so a slow suite shows which tests own the time.
+      # --numprocesses=auto runs it on every core (pytest-xdist). Most of a test's time here is
+      # not a process it starts, so fewer launches alone left Windows over its budget.
       - name: Tests + coverage
-        run: uv run pytest --durations=30
+        run: uv run pytest --durations=30 --numprocesses=auto
         env:
           # The commit the log history check compares against: a pull request's base, or the
           # commit main was at before this push. Empty on other events, where it reads origin/main.

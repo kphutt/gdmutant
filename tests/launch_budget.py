@@ -17,10 +17,12 @@ Counting uses a Python audit hook (`sys.addaudithook`), not a patched `subproces
 that swaps `subprocess.Popen` or `subprocess.run` for a fake starts no process and is rightly not
 counted, and no test can undo the hook by restoring what it patched.
 
-Launches made while no test runs (collection, import-time probes) and launches made while building
-a shared template (`template_cache.py`) are booked apart, as work done once per process. Under
-pytest-xdist each worker does that work again, while the per-test counts only add up, so the two
-are judged differently (`tests/test_speed_budget.py`).
+Launches made while no test runs (collection, import-time probes), launches made while building
+a shared template (`template_cache.py`) and the one ``git status`` whose answer `conftest.py` reuses
+outside any repository are booked apart, as work done once per process, each under a label. Under
+pytest-xdist each worker does again the part of that work its own tests need, while the per-test
+counts only add up, so the two are combined differently (`tests/test_speed_budget.py`). The
+workers themselves, which the controller starts, are not counted at all.
 
 The state lives here, not in `conftest.py` or a test module, for the reason `template_cache.py`
 gives: mutmut runs several pytest sessions in one process and pytest imports `conftest.py` again
@@ -48,6 +50,11 @@ import pytest
 #: through `Popen`, so it has its own event.
 LAUNCH_EVENTS = frozenset({"subprocess.Popen", "os.system"})
 
+#: The ``-c`` script pytest-xdist's workers start with (execnet's ``popen_bootstrapline``;
+#: `tests/test_speed_budget.py` pins it to execnet's own). The controller starts one per worker,
+#: so how many it starts is the ``--numprocesses`` asked for, not work the suite does.
+XDIST_WORKER_BOOTSTRAP = "import sys;exec(eval(sys.stdin.readline()))"
+
 #: Where a launch made while no test is running is booked: collection, or a hook between tests.
 OUTSIDE = "<outside any test>"
 
@@ -74,6 +81,15 @@ def program(argv: Sequence[str]) -> str:
         return "?"
     name = re.split(r"[\\/]", argv[0])[-1].lower()
     return name[:-4] if name.endswith(".exe") else name
+
+
+def is_xdist_worker(argv: Sequence[Any]) -> bool:
+    """Whether a command line starts a pytest-xdist worker: ``python -c XDIST_WORKER_BOOTSTRAP``."""
+    words = _words(argv)
+    return any(
+        flag == "-c" and script == XDIST_WORKER_BOOTSTRAP
+        for flag, script in zip(words, words[1:], strict=False)
+    )
 
 
 def is_gdmutant(argv: Sequence[Any]) -> bool:
@@ -107,6 +123,8 @@ class LaunchCounter:
         self.collected: set[str] = set()
         #: What each pytest-xdist worker counted, sent back to the controller.
         self.workers: list[dict[str, Any]] = []
+        #: pytest-xdist workers this process started (`XDIST_WORKER_BOOTSTRAP`), never judged.
+        self.xdist_workers = 0
         #: Per thread: the test `booked_to` names (``test``), and what `once_per_process` is
         #: booking (``once``), if any. Both per thread, so one thread's block never books another
         #: thread's launches.
@@ -145,11 +163,15 @@ class LaunchCounter:
             self._book(program(argv), argv)
 
     def _book(self, name: str, argv: list[str]) -> None:
+        if is_xdist_worker(argv):
+            self.xdist_workers += 1
+            return
         self.programs[name] += 1
         if name == "uname":
-            # The `platform` module runs `uname` itself, once per process, and caches the answer,
-            # in whichever test first asks; on POSIX only. It is the stdlib's work, not a test's.
-            self.once["the platform module's uname"] += 1
+            # The `platform` module runs `uname` itself, at most once per process, and caches the
+            # answer; on POSIX only. It is the stdlib's work, not the suite's, and it showed up in
+            # a serial run's count but in no pytest-xdist worker's (on CI, ubuntu-24.04), so
+            # whether it is counted is not the suite's to decide. It is shown, never judged.
             return
         test = self.test()
         once = getattr(self._booked, "once", None)
@@ -194,6 +216,7 @@ class LaunchCounter:
             "programs": dict(self.programs),
             "top": tests.most_common(8),
             "top_gdmutant": cli.most_common(8),
+            "xdist_workers": self.xdist_workers,
             "narrowed": narrowed,
         }
 

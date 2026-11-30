@@ -102,7 +102,7 @@ repos:
       # the local-vs-CI parity check stay strict about everything else.
       - id: pytest
         name: pytest (manual, the slow leg of Verify)
-        entry: uv run pytest --durations=30
+        entry: uv run pytest --durations=30 --numprocesses=auto
         language: system
         pass_filenames: false
         always_run: true
