@@ -62,22 +62,6 @@ from gdmutant.engine.loop import (
 from gdmutant.engine.runner import CommandRunner, Runner, SuiteResult
 
 _GODOT = os.environ.get("GDMUTANT_GODOT")
-# TEMPORARY probe, GM-50: log every Godot process's CPU and arguments.
-_PROBE_LOG = Path("/tmp/gm50-godot.log")
-if _GODOT and sys.platform == "linux":
-    _real = shutil.which(_GODOT) or _GODOT
-    _wrapper = Path("/tmp/gm50-godot")
-    _wrapper.write_text(
-        "#!" + sys.executable + "\n"
-        "import json, resource, subprocess, sys\n"
-        f"done = subprocess.run([{_real!r}, *sys.argv[1:]])\n"
-        "r = resource.getrusage(resource.RUSAGE_CHILDREN)\n"
-        f"with open({str(_PROBE_LOG)!r}, 'a') as log:\n"
-        "    log.write(json.dumps([r.ru_utime + r.ru_stime, sys.argv[1:]]) + '\\n')\n"
-        "sys.exit(done.returncode)\n"
-    )
-    _wrapper.chmod(0o755)
-    _GODOT = str(_wrapper)
 
 pytestmark = pytest.mark.skipif(
     not _GODOT, reason="set GDMUTANT_GODOT=<godot path> to run the live self-test"
@@ -134,9 +118,9 @@ def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
 # Each project copy gets a ``user://`` of its own (`_isolated`), the way gdmutant's own ``--jobs``
 # workers do, because tests that overlap must not share one.
 
-#: Tests running ahead at once: two per core. A Godot run spends part of its time waiting, on
-#: process start, on disk, and on the timers some fixtures await, so one per core leaves cores idle.
-_AHEAD_WORKERS = int(os.environ.get("GM50_WORKERS", "0")) or 2 * (os.cpu_count() or 4)
+#: Tests running ahead at once: two per core, so a core is not left idle while a Godot run waits on
+#: process start, on disk, or on a timer a fixture awaits.
+_AHEAD_WORKERS = 2 * (os.cpu_count() or 4)
 
 #: The slowest tests, slowest first, which start before the rest (which start in file order), so
 #: that no long test starts last and runs on alone. Measured on CI on 2026-11-29. Where two tests
@@ -158,8 +142,6 @@ _SLOWEST = (
     "test_command_runner_against_real_godot",
     "test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly",
 )
-
-_T0: list[float] = []
 
 #: The run each test marked `_ahead` was started as, by node id, until its turn takes it.
 _STARTED: dict[str, Future[Any]] = {}
@@ -270,7 +252,6 @@ def _gdmutant_runs_per_session(
     the committed number; elsewhere only a count above it fails. On CI a session that checked no
     group at all fails too, since a check that judged nothing must not look like a pass.
     """
-    _T0[:] = [time.monotonic()]
     _STARTED.clear()
     _MADE.clear()
     _TEMPLATES[:] = [tmp_path_factory.mktemp("templates")]
@@ -304,43 +285,6 @@ def _gdmutant_runs_per_session(
     reporter = request.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:  # said on every run, pass or fail, so a CI log shows the count
         reporter.write_line(line)
-        try:  # TEMPORARY probe, GM-50: child CPU against wall clock
-            import resource
-
-            kids = resource.getrusage(resource.RUSAGE_CHILDREN)
-            me = resource.getrusage(resource.RUSAGE_SELF)
-            reporter.write_line(
-                f"PROBE cpus={os.cpu_count()} child_cpu={kids.ru_utime + kids.ru_stime:.1f}s "
-                f"self_cpu={me.ru_utime + me.ru_stime:.1f}s wall={time.monotonic() - _T0[0]:.1f}s"
-            )
-        except ImportError:
-            pass
-        if _PROBE_LOG.is_file():
-            import json as _json
-            from collections import defaultdict
-
-            cpu: dict[str, float] = defaultdict(float)
-            count: Counter[str] = Counter()
-            for raw in _PROBE_LOG.read_text().splitlines():
-                seconds, argv = _json.loads(raw)
-                text = " ".join(argv)
-                kind = (
-                    "import"
-                    if "--import" in argv
-                    else "gdunit"
-                    if "GdUnitCmdTool" in text
-                    else "gut"
-                    if "gut_cmdln" in text
-                    else "check-only"
-                    if "--check-only" in argv
-                    else "harness"
-                    if "run_tests.gd" in text
-                    else "other:" + text[-60:]
-                )
-                cpu[kind] += seconds
-                count[kind] += 1
-            for kind in sorted(cpu, key=cpu.get, reverse=True)[:12]:
-                reporter.write_line(f"PROBE {kind}: {count[kind]} runs, {cpu[kind]:.1f}s cpu")
     if problems:
         pytest.fail("\n\n".join(problems))
 
@@ -369,7 +313,9 @@ EXPECTED_SURVIVORS: set[tuple[int, int, str]] = {
 _TEMPLATES: list[Path] = []
 
 
-def _imported_copy(dst: Path, key: tuple[Any, ...], build: Callable[[Path], None]) -> Path:
+def _imported_copy(
+    dst: Path, key: tuple[Any, ...], build: Callable[[Path], None], addons: bool = True
+) -> Path:
     """`dst`: a copy of the corpus that `build` has changed and Godot has imported.
 
     The import scan is what writes each ``class_name`` into
@@ -377,11 +323,17 @@ def _imported_copy(dst: Path, key: tuple[Any, ...], build: Callable[[Path], None
     runs once a session per `key`, which must name everything `build` writes, on a template that
     `dst` is then copied from, ``.godot`` and all; the repo copy is never touched. ``.godot`` and
     ``reports`` from earlier local runs are left out, so every template starts clean.
+
+    Without `addons`, the copy leaves out the installed GdUnit4 and GUT addons too: for a project
+    only the command runner or a plain Godot script runs, which never loads them. Every import scan
+    of a project with them in it reads every script they hold, about 4 CPU-seconds on CI, and the
+    marker run's own scan of its copy pays that again.
     """
 
     def template() -> Path:
         made = _TEMPLATES[0] / uuid.uuid4().hex[:12]
-        shutil.copytree(CORPUS, made, ignore=shutil.ignore_patterns(".godot", "reports"))
+        left_out = (".godot", "reports") if addons else (".godot", "reports", "addons")
+        shutil.copytree(CORPUS, made, ignore=shutil.ignore_patterns(*left_out))
         _isolated(made)  # importing runs Godot too, beside other tests' runs
         build(made)
         # Its exit code is ignored (--import returns non-zero on benign addon/import chatter across
@@ -397,14 +349,14 @@ def _imported_copy(dst: Path, key: tuple[Any, ...], build: Callable[[Path], None
         assert (made / ".godot").is_dir(), "Godot --import did not create the .godot cache"
         return made
 
-    shutil.copytree(_once(("imported", *key), template), dst)
+    shutil.copytree(_once(("imported", addons, *key), template), dst)
     return _isolated(dst)  # a user:// of its own, not the template's
 
 
-def _corpus_copy(tmp_path: Path) -> Path:
-    """An imported copy of the corpus as it is (`_imported_copy`). GdUnit4 references TurnOrder by
-    class_name, which only the import scan registers."""
-    return _imported_copy(tmp_path / "corpus", ("corpus",), lambda _: None)
+def _corpus_copy(tmp_path: Path, addons: bool = True) -> Path:
+    """An imported copy of the corpus as it is (`_imported_copy`), its addons left out unless
+    `addons`. GdUnit4 references TurnOrder by class_name, which only the import scan registers."""
+    return _imported_copy(tmp_path / "corpus", ("corpus",), lambda _: None, addons)
 
 
 def _pre_imported[R: GdUnit4Runner | GutRunner](runner: R) -> R:
@@ -495,7 +447,7 @@ def _corpus_report(runner: str, tmp_path: Path) -> dict[str, Any]:
 
     def make() -> dict[str, Any]:
         args, name = _pinned_args(runner)
-        project = _corpus_copy(tmp_path / "pinned")
+        project = _corpus_copy(tmp_path / "pinned", addons=runner != "command")
         return _run_gdmutant(project, args, tmp_path / "pinned" / name)
 
     return _once(("corpus", runner), make)
@@ -939,7 +891,7 @@ def test_command_harness_fails_fast_on_an_uncompilable_target(tmp_path: Path) ->
     NON-ZERO promptly — not exit 0 (a false PASS that would let a broken mutant survive) and not
     hang. The reference harness gates on ``GDScript.can_instantiate()`` before calling the target.
     The ``timeout=`` here doubles as the hang guard: a hang raises TimeoutExpired and fails."""
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     harness = ["--headless", "--path", str(project), "--script", "res://harness/run_tests.gd"]
 
     healthy = subprocess.run(
@@ -1069,7 +1021,9 @@ func _initialize() -> void:
 """
 
 
-def _marker_project(tmp_path: Path, name: str, extra: dict[str, str], marked: bool) -> Path:
+def _marker_project(
+    tmp_path: Path, name: str, extra: dict[str, str], marked: bool, addons: bool = True
+) -> Path:
     """A copy of the corpus with `extra` files added, the recorder installed, and, if `marked`,
     every .gd file that has mutants replaced by its marked source. The unmarked copy gets the same
     recorder so the markers are the only difference between the two."""
@@ -1094,7 +1048,7 @@ def _marker_project(tmp_path: Path, name: str, extra: dict[str, str], marked: bo
                 path.write_text(result.source, encoding="utf-8", newline="\n")
 
     key = ("marker", tuple(sorted(extra.items())), marked)
-    return _imported_copy(tmp_path / name, key, build)
+    return _imported_copy(tmp_path / name, key, build, addons)
 
 
 def _marked_corpus_file(relative: str) -> MarkedSource:
@@ -1170,7 +1124,9 @@ def test_the_marked_corpus_passes_its_tests_exactly_as_before(
 
 @_ahead
 def test_every_spot_fires_when_every_function_is_called(tmp_path: Path) -> None:
-    project = _marker_project(tmp_path, "all", {"_call.gd": _CALL_EVERYTHING}, marked=True)
+    project = _marker_project(
+        tmp_path, "all", {"_call.gd": _CALL_EVERYTHING}, marked=True, addons=False
+    )
     output = _run_scene(project, "res://_call.gd")
     assert "SCRIPT ERROR" not in output, output
     result = _marked_corpus_file("turn_order.gd")
@@ -1183,7 +1139,11 @@ def test_an_elif_condition_marker_fires_on_a_path_that_skips_the_elif_body(
     tmp_path: Path,
 ) -> None:
     project = _marker_project(
-        tmp_path, "elif", {"grade.gd": _GRADE, "_call.gd": _CALL_GRADE_50}, marked=True
+        tmp_path,
+        "elif",
+        {"grade.gd": _GRADE, "_call.gd": _CALL_GRADE_50},
+        marked=True,
+        addons=False,
     )
     output = _run_scene(project, "res://_call.gd")
     assert "GRADE|C" in output, output
@@ -1205,7 +1165,7 @@ def test_marked_code_reports_errors_on_the_same_lines(tmp_path: Path) -> None:
     files = {"boom.gd": _RUNTIME_ERROR, "bad.gd": _COMPILE_ERROR, "_call.gd": _CALL_BOOM}
     lines: dict[bool, list[tuple[str, str]]] = {}
     for marked in (False, True):
-        project = _marker_project(tmp_path, f"errors-{marked}", files, marked)
+        project = _marker_project(tmp_path, f"errors-{marked}", files, marked, addons=False)
         output = _run_scene(project, "res://_call.gd")
         lines[marked] = re.findall(r"res://(boom|bad)\.gd:(\d+)", output)
     # Both errors really happened, on the lines the fixtures put them on.
@@ -1228,7 +1188,7 @@ _GODOT_EXE = _GODOT or ""
 
 
 def _coverage_project(
-    tmp_path: Path, name: str, extra: dict[str, str], autoloads: str = ""
+    tmp_path: Path, name: str, extra: dict[str, str], autoloads: str = "", addons: bool = True
 ) -> Path:
     """A corpus copy with `extra` files and any `autoloads` lines added, then imported."""
 
@@ -1246,7 +1206,7 @@ def _coverage_project(
             )
 
     key = ("coverage", tuple(sorted(extra.items())), autoloads)
-    return _imported_copy(tmp_path / name, key, build)
+    return _imported_copy(tmp_path / name, key, build, addons)
 
 
 def _runner_args(runner: str, tests: str | None = None) -> list[str]:
@@ -1337,7 +1297,7 @@ def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
         pytest.skip("GdUnit4 addon not installed")
     if runner == "gut" and not GUT_ADDON.is_dir():
         pytest.skip("GUT addon not installed")
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=runner != "command")
     args = [*_runner_args(runner), "--coverage-analysis", "all"]
     started = time.monotonic()
     done, on = _gdmutant(project, TARGET, args, tmp_path / "all.json")
@@ -1413,7 +1373,7 @@ def _engine_run(project: Path, marker: _Sabotaged, self_check: int | None) -> Mu
 
 @_ahead
 def test_a_map_missing_one_hit_is_caught_by_the_self_check(tmp_path: Path) -> None:
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     # The first spot is acts_before's `return`, whose `>` -> `>=` mutant the suite kills. Dropping
     # its hit makes the map call a killable mutant "no coverage".
     spots = _marked_corpus_file(TARGET).spots
@@ -1428,7 +1388,7 @@ def test_a_map_missing_one_hit_is_caught_by_the_self_check(tmp_path: Path) -> No
 
 @_ahead
 def test_a_recorder_that_never_writes_its_hits_fails_the_marker_run(tmp_path: Path) -> None:
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     with pytest.raises(CoverageRunFailed, match="wrote no hits file"):
         _engine_run(project, _Sabotaged(no_writer=True), self_check=None)
 
@@ -1458,7 +1418,7 @@ func _unused() -> int:
 @_ahead
 def test_load_time_code_is_reached_and_class_level_code_always_runs(tmp_path: Path) -> None:
     project = _coverage_project(
-        tmp_path, "boot", {"boot.gd": _BOOT}, autoloads='Boot="*res://boot.gd"'
+        tmp_path, "boot", {"boot.gd": _BOOT}, autoloads='Boot="*res://boot.gd"', addons=False
     )
     off, on, _, _ = _both_ways(tmp_path, project, "boot.gd", _runner_args("command"))
     uncovered = _assert_two_sided(off, on)
