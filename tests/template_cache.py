@@ -15,6 +15,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from launch_budget import COUNTER
+
 _TEMPLATES: dict[str, tuple[Path, Any]] = {}
 
 #: Where `copy_of_template` builds its templates: pytest's own temporary directory for this run.
@@ -44,7 +46,9 @@ def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
     if key not in _TEMPLATES:
         (root,) = _TEMPLATE_ROOT
         template = Path(tempfile.mkdtemp(dir=root))
-        _TEMPLATES[key] = (template, build(template))
+        # Built once per process, so its launches are booked as such (`launch_budget.py`).
+        with COUNTER.once_per_process(f"template {key}"):
+            _TEMPLATES[key] = (template, build(template))
     template, value = _TEMPLATES[key]
     shutil.copytree(template, dest, dirs_exist_ok=True)
     return value
