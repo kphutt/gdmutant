@@ -615,14 +615,43 @@ def test_cmd_drift_warns_and_passes_when_restored_costs_matched_no_survivor(
     assert "No drift comparison this sweep" in captured.out
 
 
-def test_cmd_drift_fails_when_matched_survivors_never_reached_the_comparison(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_cmd_drift_warns_and_passes_when_every_matched_survivor_is_deferred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # A later stage holds a matched survivor back: it has no verdict this sweep, so nothing is
+    # compared. That is allowed-empty, not broken matching, and must not lock the sweep red.
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
-    plan = _drift_plan({NAMES[0]: "killed"})
-    plan["costs"] |= {"matched": 1, "matched_survivors": 2}  # broken: claimed, then none here
-    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 1})
-    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 1
+    plan = _drift_plan({NAMES[0]: "survived", NAMES[1]: "killed"})
+    plan["deferred"] = [NAMES[0]]
+    plan["costs"] |= {"entries": 2, "survivors_in_file": 1, "matched": 2, "matched_survivors": 1}
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[1]: 1})  # no shard judged the deferred one
+    listing = tmp_path / "lost.txt"
+    assert shards.cmd_drift(plan_dir, tmp_path, listing) == 0
+    captured = capsys.readouterr()
+    assert "::warning::" in captured.err and "compared nothing" in captured.err
+    assert "1 of them survivors" in captured.err and "1 mutant(s) are deferred" in captured.err
+    assert "::error::" not in captured.err
+    assert "compared 0 last-run survivors" in captured.out
+    assert "all deferred" in captured.out
+    assert listing.read_text() == ""
+    assert "lost=0" in (tmp_path / "out").read_text()
+
+
+def test_cmd_drift_compares_the_matched_survivors_that_are_not_deferred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Every matched survivor that is not deferred reaches the comparison, so no warning.
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan(dict.fromkeys(NAMES[:3], "survived"))
+    plan["deferred"] = [NAMES[0]]
+    plan["costs"] |= {"matched": 3, "matched_survivors": 3}
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[1]: 0, NAMES[2]: 1})
+    listing = tmp_path / "lost.txt"
+    assert shards.cmd_drift(plan_dir, tmp_path, listing) == 0
+    captured = capsys.readouterr()
+    assert "compared 2 last-run survivors" in captured.out
+    assert "::warning::" not in captured.err and "::error::" not in captured.err
+    assert listing.read_text().split() == [NAMES[2]]
 
 
 def test_an_all_stale_costs_file_warns_for_one_sweep_and_the_next_compares_again(

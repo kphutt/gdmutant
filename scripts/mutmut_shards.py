@@ -660,28 +660,26 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
     info = plan.get("costs", {})
     _set_output("lost", str(len(lost)))
     if info.get("restored") and compared == 0:
-        if info.get("matched_survivors", 0) > 0:
-            # The plan matched survivors in unchanged functions, yet none reached the comparison:
-            # the matching between the plan and this check is broken, and that stays broken.
-            print(
-                f"::error::the plan matched {info['matched_survivors']} last-run survivor(s) in "
-                "unchanged functions, but the drift check compared none; the matching is broken",
-                file=sys.stderr,
-            )
-            return 1
-        # Loud for one sweep, never red for good: every restored entry is stale (a refactor, a
-        # mutmut bump that renames mutants) or the last sweep had no survivor in an unchanged
-        # function. This sweep's costs are saved as usual, so the next one compares again.
+        # Loud for one sweep, never red for good. Either every restored entry is stale (a
+        # refactor, a mutmut bump that renames mutants), the last sweep had no survivor in an
+        # unchanged function, or every one it had is deferred to a later stage. No error branch
+        # for "the plan matched survivors, yet none were compared": the plan's classes and
+        # matched_survivors come from one costs_for call and this check reads that same
+        # plan.json, so the two cannot disagree, and such an error could only ever fire on
+        # deferred survivors, red for good. This sweep's costs are saved as usual, so the next
+        # one compares again.
+        deferred = len(plan.get("deferred", ()))
         print(
             f"::warning::the restored costs file ({info.get('entries', 0)} entries, "
             f"{info.get('survivors_in_file', 0)} survivors) matched {info.get('matched', 0)} "
-            "mutant(s) and no survivor in an unchanged function, so this sweep's drift check "
+            f"mutant(s), {info.get('matched_survivors', 0)} of them survivors in unchanged "
+            f"functions, and {deferred} mutant(s) are deferred, so this sweep's drift check "
             "compared nothing; the next sweep compares against this one's verdicts",
             file=sys.stderr,
         )
         print(
-            "- **No drift comparison this sweep:** no last-run survivor is in an unchanged "
-            "function (all stale, or none survived)."
+            "- **No drift comparison this sweep:** no last-run survivor in an unchanged "
+            "function has a verdict this sweep (all stale, none survived, or all deferred)."
         )
         return 0
     if not info.get("restored"):
