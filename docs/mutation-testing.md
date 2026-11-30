@@ -61,7 +61,11 @@ merge job's drift re-test: every mutant that survived the last sweep and does no
 is tested again in a fresh process (`scripts/mutmut_shards.py drift`). A sweep whose restored
 costs match no survivor in an unchanged function (every entry stale, none survived, or every one
 deferred to a later stage) compares nothing and only warns, since a red sweep would save no costs
-and the next one could never compare again. One the sweep called
+and the next one could never compare again. The re-test guards a shard only through the
+survivors it compares there, so the merge summary names every normal shard that compared none,
+and warns when a restored costs file is in use yet some normal shard compared none. A first sweep,
+or the first after the costs cache is lost, warns that it has no drift guard at all. Each of these
+only warns, never fails: a shard can hold no survivor for a real reason. One the sweep called
 killed that survives there fails the job. One it called a timeout, suspicious or a crash that
 survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
 score; confirming timeouts is GM-51's job. A kill that only happens under a shard's load and not
