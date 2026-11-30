@@ -115,12 +115,15 @@ The payoff may be small. Step 3 of the rollout measures it and decides whether t
 **History chooses which test to try. The current commit decides the verdict.**
 
 A mutant `m` that the last sweep scored killed, with a recorded witness `w`, is re-proved at the new
-commit `C'` by running `w`, and only tests like it, against `m` at `C'`. It is scored killed at
-`C'` only when all of these hold at `C'`:
+commit `C'` by running `m`'s function's cut-down witness list against `m` at `C'`: `w` and the
+witnesses of the function's other killed mutants (see [Where it runs](#where-it-runs-inside-the-shards)).
+Call `t` the test the run's log line names as failing; it is `w` or another witness in that list.
+`m` is scored killed at `C'` only when all of these hold at `C'`:
 
-1. `w` is still a test at `C'`, and the plan's own stats run at `C'` says `w` reaches `m`'s function.
-2. `w` passed in that pass's clean (unmutated) test run, which mutmut runs before any mutant.
-3. `w` failed with `m` active, and the run's log line names that failing test.
+1. `t` is still a test at `C'`, and the plan's own stats run at `C'` says `t` reaches `m`'s function.
+   Every test in the cut-down list is chosen that way.
+2. `t` passed in that pass's clean (unmutated) test run, which mutmut runs before any mutant.
+3. `t` failed with `m` active, and the run's log line names it.
 4. The shard's negative controls all survived (see [Negative controls](#negative-controls)).
 
 Anything else is a **miss**: `m` is run cold, against all its covering tests, in the same shard and
@@ -131,7 +134,7 @@ A cold sweep at `C'` scores `m` killed when, with `m` active, some test among `m
 fails, in a run whose clean tests passed. A witness kill gives exactly that: a test that reaches
 `m`'s function at `C'` (rule 1), passes unmutated at `C'` (rule 2) and fails with `m` active at
 `C'` (rule 3). Run cold, `m`'s run either stops earlier at another failing test, which is also a
-kill, or reaches `w`, which fails. Either way the cold verdict is killed.
+kill, or reaches `t`, which fails. Either way the cold verdict is killed.
 
 Every fact the proof uses is observed at `C'`. The old sweep only suggested which test to try. That
 is why the proof does not care whether `w`'s code, `m`'s function or anything else changed since:
@@ -151,23 +154,24 @@ whole pass going wrong at once, which the argument above cannot see.
 
 | Case | What can go wrong | What the design does |
 |---|---|---|
-| The whole pass fails every mutant, as in GM-10's fault (run 41665692646 counted 464 survivors where a clean run counted 901) | Every witness mutant looks killed, which is what a witness pass expects | The negative controls come back killed, so the pass is void and its mutants run cold. |
+| Every run in the pass fails from some point on, as in GM-10's fault (run 41665692646's survivor count stayed flat from mutant 2,691 to 4,302, and it counted 464 survivors where a clean replay of the same commit found 901) | Every witness mutant from that point on looks killed, which is what a witness pass expects | A negative control placed after the onset comes back killed, so the pass is void and its mutants run cold. The controls are placed so the last function group always holds one. |
 | A flaky test fails by chance with `m` active | A false kill | The same exposure a cold sweep has. Contained by the audit and the daily cold sweep below. |
 | A flaky test passes by chance | A miss | `m` runs cold. Costs time only. |
 | `w` failed last time only because of what ran before it | A miss, since `w` now runs in a shorter run | `m` runs cold. Costs time only. |
 | `w` fails in a short run even unmutated | A false kill, if the pass's clean run of the shard's witnesses happens to pass | The negative controls run in the same short runs, and one that fails voids the pass. The audit and the daily cold sweep catch the rest. |
 | `w` was edited since the last sweep | Nothing unsound: the proof uses `w` as it is at `C'` | Run it. A changed witness that still kills is still a proof. |
-| `w` was deleted or renamed, or no longer reaches `m`'s function | `w` cannot be run, or a failure would not come from `m` | Rule 1 fails, so `m` runs cold. |
+| `w` was deleted or renamed, or no longer reaches `m`'s function | `w` cannot be run, or a failure would not come from `m` | Rule 1 keeps `w` out of the cut-down list. `m` runs against the function's other witnesses, if any, and otherwise runs cold. |
 | `m`'s function changed, so the name `m` may now be a different mutation | Nothing unsound: the proof is about the mutant at `C'` | Keep the witness as a hint (see [The costs file](#the-costs-file)). |
 | `m` times out, or the hang guard stops it, in the witness pass | No proof | A miss: `m` runs cold. |
 | `m`'s last cold run took longer than the witness pass would allow it | It would time out in the witness pass and then run cold, paying twice | The plan sends it straight to the cold pass. |
 | The run ends with exit 3 (pytest's internal error) or exit 1 with no failing test named | mutmut would count it a kill, but nothing names a witness | A miss: `m` runs cold. A kill proved by a repeat always names its test. |
-| `w` fails in the clean run | The pass's baseline fails | The same as today: a red baseline fails the job, since `main` is meant to be green. |
+| A witness fails the witness pass's clean run | mutmut exits with status 1 before any mutant runs. That clean run is only the union of the shard's witness lists in one short session, so an order-dependent witness can fail it while `main` is green under the full lists | The pass is void and its mutants run cold, and the summary names the failing witness. The cold pass's own clean run, over the shard's full test lists, stays the real baseline, and a red one fails the job as today. |
 | The costs file is lost | No witnesses | Every mutant runs cold, as today. Safe and slower. |
 
 ### Negative controls
-A witness pass expects every mutant to die. So a fault that makes every run fail looks exactly
-like success there. GM-10's fault was that shape, and the sweep's other guards cannot see it in this
+A witness pass expects every mutant to die. So a fault that makes every run fail from some point on
+looks exactly like success there. GM-10's fault was that shape: in run 41665692646 the survivor
+count was normal, then flat from mutant 2,691 to 4,302, and the sweep's other guards cannot see it in this
 pass: the drift check compares only last sweep's survivors, which run cold; the flat-stretch check
 needs 640 mutants in a row, and a cold pass of about 117 mutants per shard can never reach that; and
 an audit of 50 would catch any one flipped mutant about 0.65% of the time.
@@ -175,8 +179,12 @@ an audit of 50 would catch any one flipped mutant about 0.65% of the time.
 So each witness pass carries **negative controls**. Planned:
 
 - The plan picks at least 5 of the shard's last-sweep survivors from functions that have witnesses,
-  in unchanged functions where it can, and spread over the pass's run order (mutmut orders the pass
-  by each mutant's estimated time). They run in the witness pass against the same cut-down test
+  in unchanged functions where it can. mutmut orders a pass by `estimated_worst_case_time`, which is
+  the sum of the *function's* test durations, so a control sorts together with its function's
+  witness mutants, in that function's group. A fault that starts after the last control's group
+  would slip through, so the plan requires at least one control from the function group that sorts
+  last in the witness pass and one from the group that sorts first, and spreads the rest between.
+  Parallel workers blur the order, but they do not remove the tail. The controls run in the witness pass against the same cut-down test
   lists as the witness mutants. A shard with no such survivor borrows them from another function
   the shard holds; a pass with no possible control at all is not run, and its mutants run cold.
 - Each control must come back survived. If any does not, the whole pass is void: none of its
@@ -417,12 +425,14 @@ Each step is its own pull request, and none changes a verdict until step 4.
    line that says why, like the suite's launch ratchet. Done when: on 3 pushes to `main`,
    re-proving the kills that witnesses cover costs at most 20% of those kills' full cold cost, the
    median sweep wall time is at least 1 minute below the cold sweeps' at those commits, every
-   re-proven kill matches a cold run's verdict at the same commit, a replayed all-fail pass voids
-   itself through its controls, and the summary prints how many kills were proved by a repeat
+   re-proven kill matches a cold run's verdict at the same commit, a replayed fault whose onset
+   begins after the second-to-last control voids the pass through the last one, a witness pass
+   whose clean run fails is voided and its mutants run cold, and the summary prints how many kills were proved by a repeat
    (GM-69's Done when, plus the wall time).
 5. **Keep the cold sweeps, and compare.** Scheduled and manual sweeps skip the witness pass, compare
    with the push sweep at the same commit as described above, and the shard settings
-   (`MUTATION_SHARD_OVERHEAD_MINUTES`, `MUTATION_RUNNER_SPREAD`, `MUTATION_TARGET_MINUTES`) are
+   (`MUTATION_SHARD_OVERHEAD_MINUTES`, `MUTATION_RUNNER_SPREAD`, `MUTATION_TARGET_MINUTES`, and
+   `MUTATION_MERGE_MINUTES`, which step 4's audit grows) are
    measured again for both kinds of sweep. Done when: a scheduled sweep at a commit a push already
    swept prints the comparison, a test shows a disagreement fails it and names the mutant, and the
    re-measured settings are committed with the runs they came from.
