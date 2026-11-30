@@ -545,7 +545,15 @@ def test_run_mutation_resumes_and_refuses_a_changed_source(
     )
     again = capsys.readouterr()
     assert f"Resuming {journal}." in again.err
-    assert again.out.split("Mutation score:")[1] == first.out.split("Mutation score:")[1]
+
+    # A resumed mutant has no time of its own in this run, so the time lines are the one part of
+    # the summary that is allowed to differ.
+    def tally(out: str) -> str:
+        lines = out.split("Mutation score:")[1].splitlines()
+        return "\n".join(line for line in lines if "time per" not in line)
+
+    assert tally(again.out) == tally(first.out)
+    assert "time per" in first.out and "time per" not in again.out
     path.write_text(_SOURCE.replace("a > b", "a >= b"), encoding="utf-8")
     assert (
         run_mutation(str(path), str(tmp_path), MarkerRunner(str(path), ">="), resume=journal) == 2
