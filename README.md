@@ -221,10 +221,10 @@ Every input and output, and how to pin a version, is in
 
 ## How changes are made
 
-Every change lands as a small reviewed pull request. An automated reviewer checks each one against
-its stated intent, and against the backlog row it cites when it cites one. Its findings are fixed
-before merge, or deferred to a follow-up with the reason written on the PR. A few of the times
-review caught something real:
+Every change lands as a small reviewed pull request. The maintainer's own pull requests also get an
+automated review, which checks each one against its stated intent, and against the backlog row it
+cites when it cites one. Each finding is fixed before merge, deferred to a follow-up, or declined,
+and the PR's thread says which. A few of the times review caught something real:
 
 - [#417](https://github.com/kphutt/gdmutant/pull/417) (merged as
   [#421](https://github.com/kphutt/gdmutant/pull/421)): the suite's work-count check missed a new
