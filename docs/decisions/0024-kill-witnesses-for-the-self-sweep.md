@@ -7,8 +7,9 @@ created: 2026-11-30
 # Kill witnesses for gdmutant's own mutmut sweep
 
 ## Status
-Proposed. This is a design for review. Of the steps under [Rollout](#rollout), step 2 is built:
-the sweep records each kill's witness and uses it for nothing. Every other step is planned work
+Proposed. This is a design for review. Of the steps under [Rollout](#rollout), steps 1 and 2 are
+built: the score counts a pending mutant as not killed, and the sweep records each kill's witness
+and uses it for nothing. Every other step is planned work
 (GM-69 in [`gdmutant-backlog.md`](../../gdmutant-backlog.md)), and each one lands as its own pull
 request. Step 3 is a go or no-go: its measurement may show the saving is too small to build, and
 then the work stops there.
@@ -364,10 +365,10 @@ becomes real when a stage defers work to stay inside a budget, which is GM-70's 
 score. A pending mutant is listed as pending, never as killed, survived or timed out.
 
 **How it is scored, and why pending never inflates the score.** The score
-`scripts/check_mutmut_stats.py` prints today is killed / (killed + survived). A "not checked"
-mutant falls out of both counts. That is harmless only while nothing is pending: if the pending
-mutants include survivors, leaving them out raises the score. So, planned, before anything can be
-pending:
+`scripts/check_mutmut_stats.py` printed before step 1 is killed / (killed + survived). A "not
+checked" mutant falls out of both counts. That is harmless only while nothing is pending: if the
+pending mutants include survivors, leaving them out raises the score. So, built in step 1, before
+anything can be pending:
 
 - the score counts each pending mutant as not killed: killed / (killed + survived + pending);
 - that number is printed as a lower bound ("at least"), with the pending count beside it;
@@ -453,6 +454,11 @@ saving may not repay the second pass. Step 3's thresholds decide.
   records a witness only from this sweep's kills, and the carry-over rules of
   [The costs file](#the-costs-file) wait for step 4, the first step whose plan reads a witness —
   judgment call: no plan reads one before then, and nothing is pending.
+- 2026-11-30 — step 1: `check_mutmut_stats.py` reads the pending count from the stats file it
+  already reads, as mutmut's `total` less every outcome bucket (its "not checked"), the same
+  mutants the merge summary counts as pending; the summary names the first 10 — judgment call: the
+  merge fails unless every scheduled mutant has a verdict, so in a sweep only a deferred mutant is
+  left "not checked", and a partial local run that leaves more is scored lower, never higher.
 
 ## Alternatives considered
 

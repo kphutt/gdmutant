@@ -90,7 +90,12 @@ use up to 12 runners. GitHub runs a limited number of an account's jobs at once 
 plan, 40 on Pro) and queues the rest. The plan also hands its mutated copy of the source, and the
 bytecode compiled for it, to every shard, which checks each file against the plan's record and keeps
 it rather than generating and compiling it again. `scripts/mutmut_shards.py` has the details,
-including the classes and the pending state that later stages can use. A pull request never gets a
+including the classes and the pending state that later stages can use. A pending mutant has no
+verdict from the sweep, and `scripts/check_mutmut_stats.py` counts it as not killed: the score is
+killed / (killed + survived + pending), printed as "at least" with the pending count beside it, and
+no number from such a sweep goes into the notes, the README or a badge. With nothing pending, which
+is every sweep today, that is killed / (killed + survived), printed as before
+([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A pull request never gets a
 sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
 review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
 Only a push to `main` (a change that already landed) can trigger the full sweep, and even then only

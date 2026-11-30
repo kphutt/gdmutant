@@ -293,7 +293,32 @@ def test_summary_counts_pending_and_classes(
     assert shards.cmd_summary(plan_dir, tmp_path) == 0
     out = capsys.readouterr().out
     assert "Pending: 1" in out and "none is shown from an earlier one" in out
+    assert f"First pending: `{held}`." in out
     assert shards.cmd_summary(tmp_path / "noplan", tmp_path) == 1
+
+
+def test_summary_names_the_first_pending_mutants_and_no_line_when_none_is_pending(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shards, "PENDING_NAMES_SHOWN", 2)
+    (tmp_path / "some").mkdir()
+    (tmp_path / "none").mkdir()
+    held = tuple(sorted(NAMES)[:3])
+    plan = _plan(ASSIGN, held)
+    plan_dir = _plan_dir(tmp_path / "some", plan)
+    merged, _ = shards.merge(plan, _shard_results(ASSIGN, skip=held))
+    _write_tree(tmp_path / "some", merged)
+    assert shards.cmd_summary(plan_dir, tmp_path / "some") == 0
+    out = capsys.readouterr().out
+    assert f"First pending: `{held[0]}`, `{held[1]}`, and 1 more." in out
+
+    plan = _plan(ASSIGN)
+    plan_dir = _plan_dir(tmp_path / "none", plan)
+    merged, _ = shards.merge(plan, _shard_results(ASSIGN))
+    _write_tree(tmp_path / "none", merged)
+    assert shards.cmd_summary(plan_dir, tmp_path / "none") == 0
+    out = capsys.readouterr().out
+    assert "Pending: 0" in out and "First pending" not in out
 
 
 def test_main_rejects_unknown_usage() -> None:

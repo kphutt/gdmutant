@@ -120,6 +120,9 @@ READABLE_COSTS_FORMATS = (2, 3)
 #: The one stage version 1 has. A later stage would get its own name and its own shards.
 COLD = "cold"
 
+#: How many pending mutants the job summary names beside the pending count (ADR-0024).
+PENDING_NAMES_SHOWN = 10
+
 #: GM-10's whole-sweep limit (scripts/check_mutmut_progress.py), which every shard also applies.
 FLAT_STRETCH_LIMIT = 640
 
@@ -1391,6 +1394,11 @@ def cmd_summary(plan_dir: Path, root: Path) -> int:
         f"- **Pending: {len(pending)}** mutant(s) have no verdict from this run, and none is shown "
         "from an earlier one."
     )
+    if pending:
+        # ADR-0024: a pending mutant is listed as pending, by name, never with a verdict.
+        shown = ", ".join(f"`{n}`" for n in pending[:PENDING_NAMES_SHOWN])
+        more = len(pending) - PENDING_NAMES_SHOWN
+        lines.append(f"  First pending: {shown}" + (f", and {more} more." if more > 0 else "."))
     lines.append("")
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print("\n".join(lines))

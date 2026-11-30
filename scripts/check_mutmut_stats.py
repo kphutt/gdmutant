@@ -8,6 +8,14 @@ them. That is how the sweep went green while testing nothing from 2026-11-14 on.
 question is how many mutants got an outcome, and the stats file spells those out one bucket at a
 time. "Not checked" is the part of `total` those buckets leave over.
 
+In a sweep that tested some mutants, a "not checked" one is **pending** (ADR-0024): it has no
+verdict from this sweep, and no older one is shown in its place. The sharded merge fails unless
+every mutant the plan scheduled has a verdict, so only a mutant the plan deferred is left without
+one. Leaving pending mutants out of the score would raise it whenever they hide survivors, so the
+score counts each one as not killed, killed / (killed + survived + pending), and calls it a lower
+bound ("at least") with the pending count beside it. With nothing pending that is
+killed / (killed + survived), printed exactly as it was before pending existed.
+
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
 Prints the Markdown summary, and exits 1 when no mutant has an outcome or there is no stats file.
 """
@@ -48,12 +56,23 @@ def summarize(stats: dict[str, int] | None) -> tuple[str, int]:
             1,
         )
     killed, survived = stats.get("killed", 0), stats.get("survived", 0)
-    scored = killed + survived
+    pending = max(stats.get("total", 0) - recorded, 0)
+    scored = killed + survived + pending
     score = f"{100 * killed / scored:.1f}%" if scored else "n/a"
+    if pending:
+        score_lines = (
+            f"- **Score:** at least {score}  ({killed} killed / {scored} killable or pending, "
+            f"with **{pending} pending** counted as not killed)\n"
+            f"- **Pending:** {pending} mutant(s) have no verdict from this sweep, so the score is "
+            "a lower bound. Copy no number from this sweep into the notes, the README or a "
+            "badge.\n"
+        )
+    else:
+        score_lines = f"- **Score:** {score}  ({killed} killed / {scored} killable)\n"
     return (
         "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
-        f"- **Score:** {score}  ({killed} killed / {scored} killable)\n"
-        f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
+        + score_lines
+        + f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
         "`docs/mutation-testing.md`\n",
         0,
     )
