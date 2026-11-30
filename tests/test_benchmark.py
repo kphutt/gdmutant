@@ -12,14 +12,16 @@ script defines dataclasses, which look their own module up while being created.
 from __future__ import annotations
 
 import collections
-import functools
 import importlib.util
 import json
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import two_sessions
+from template_cache import session_root
 
 from gdmutant.adapters.gdscript import is_valid_gdscript
 from gdmutant.engine.operators import CATALOG
@@ -34,11 +36,21 @@ _spec.loader.exec_module(benchmark)
 CORPUS = benchmark.Workload("corpus", benchmark.CORPUS_FILE.read_text(encoding="utf-8"))
 
 
-@functools.cache
 def _corpus(scenario: str) -> Any:
-    """One measurement per scenario for the whole module: each costs a real engine pass, and this
-    file runs inside every mutation-sweep trial, so no test pays for the same one twice."""
-    return benchmark.measure(scenario, CORPUS, repeat=1, warmup=False)
+    """One measurement per scenario for each pytest session: each costs a real engine pass, and
+    this file runs inside every mutation-sweep trial, so no test pays for the same one twice.
+
+    Kept per session (`template_cache.session_root`), not for the process: mutmut runs several
+    sessions in one process, and a measurement kept from the first would be what every later
+    session's tests read, so a mutant in the engine would never reach them."""
+    key = (session_root(), scenario)
+    if key not in _CORPUS:
+        _CORPUS[key] = benchmark.measure(scenario, CORPUS, repeat=1, warmup=False)
+    return _CORPUS[key]
+
+
+#: `_corpus`'s measurements, by pytest session and scenario.
+_CORPUS: dict[tuple[Path, str], Any] = {}
 
 
 # --- the synthetic workload ---------------------------------------------------------------------
@@ -312,3 +324,21 @@ def test_main_rejects_bad_settings(bad: list[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         benchmark.main(bad)
     assert exc.value.code == 2
+
+
+def test_a_second_session_in_one_process_measures_the_corpus_again() -> None:
+    """mutmut runs several pytest sessions in one process. A measurement kept for the whole
+    process would be the first session's, so a mutant in the engine would never reach these tests
+    in a later one. Between the two sessions, `generate_mutants` is replaced by one that drops a
+    mutant, so only a corpus measured again fails."""
+    codes = two_sessions(
+        "tests/test_benchmark.py::test_each_engine_scenario_measures_the_corpus",
+        textwrap.dedent(
+            """
+            bench = sys.modules["benchmark"]
+            real = bench.generate_mutants
+            bench.generate_mutants = lambda *args: real(*args)[1:]
+            """
+        ),
+    )
+    assert codes == (0, 1)

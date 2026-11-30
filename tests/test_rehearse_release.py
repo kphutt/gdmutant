@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import copy_of_template
 
 REPO = Path(__file__).resolve().parent.parent
 PUBLISH_WORKFLOW = REPO / ".github" / "workflows" / "publish.yml"
@@ -347,28 +348,47 @@ def test_a_crash_deciding_what_to_rehearse_is_reported_not_raised(
 # --- Refusing to start, rather than rehearsing something that is not the release path -----------
 
 
-def _repo(path: Path, version: str = "0.1.3") -> Path:
-    path.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", "--quiet", "-b", "main"], cwd=path, check=True)
-    (path / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
-    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
-    subprocess.run(
-        ["git", *rehearse_release.COMMITTER, "commit", "--quiet", "-m", "first"],
-        cwd=path,
-        check=True,
-    )
+def _repo(
+    path: Path, version: str = "0.1.3", tags: tuple[str, ...] = (), *, then_commit: bool = False
+) -> Path:
+    """`path` turned into a repository whose one commit packages `version`, with `tags` on that
+    commit and, when `then_commit`, an empty commit on top of them.
+
+    These tests are about what `plan_rehearsal` and `make_origin` read from the tags, not about
+    making them. So the commit is built once per test run for each version and copied per test
+    (`copy_of_template` in conftest.py), and each tag is written as the loose ref file that
+    `git tag NAME` writes for a lightweight tag: ``.git/refs/tags/NAME``, holding the commit's
+    hash. That saves three git launches per test, and one more per tag.
+
+    A loose ref file is what git reads only with its default ``files`` ref store. ``git init
+    --ref-format=files`` would say so outright, but needs git 2.45 or later, newer than some
+    machines this suite runs on, so the build checks for the other store, ``.git/reftable``,
+    instead and fails there, naming it, rather than letting every tag go unseen."""
+    commit = ["git", *rehearse_release.COMMITTER, "commit", "--quiet"]
+
+    def build(template: Path) -> str:
+        subprocess.run(["git", "init", "--quiet", "-b", "main"], cwd=template, check=True)
+        assert not (template / ".git" / "reftable").exists(), (
+            "this git keeps refs in a reftable, so the tag files `_repo` writes would be ignored"
+        )
+        (template / "pyproject.toml").write_text(
+            f'[project]\nversion = "{version}"\n', encoding="utf-8"
+        )
+        subprocess.run(["git", "add", "-A"], cwd=template, check=True)
+        subprocess.run([*commit, "-m", "first"], cwd=template, check=True)
+        return rehearse_release.run(["git", "rev-parse", "HEAD"], template).stdout.strip()
+
+    head = copy_of_template(path, f"test_rehearse_release repo {version}", build)
+    for tag in tags:
+        (path / ".git" / "refs" / "tags" / tag).write_text(f"{head}\n", encoding="ascii")
+    if then_commit:
+        subprocess.run([*commit, "--allow-empty", "-m", "next"], cwd=path, check=True)
     return path
 
 
 def test_a_checkout_with_tags_plans_the_next_release(tmp_path: Path) -> None:
     # The positive control: the two refusals below mean nothing if the happy path never runs.
-    work = _repo(tmp_path / "ok")
-    subprocess.run(["git", "tag", "v0.1.3"], cwd=work, check=True)
-    subprocess.run(
-        ["git", *rehearse_release.COMMITTER, "commit", "--quiet", "--allow-empty", "-m", "next"],
-        cwd=work,
-        check=True,
-    )
+    work = _repo(tmp_path / "ok", tags=("v0.1.3",), then_commit=True)
     plan = rehearse_release.plan_rehearsal(work)
     assert (plan.version, plan.last, plan.tag) == ("0.1.4", "0.1.3", "v0.1.4")
     assert not plan.released_here
@@ -380,9 +400,7 @@ def test_a_commit_carrying_its_own_versions_tag_is_rehearsed_as_that_release(
     """Release day: the tag is pushed, and the release guard wants a green rehearsal of this commit.
     Planning the next patch here can never pass (the changelog is already dated for this version),
     so a re-run after the tag would be red forever. It is the release in progress instead."""
-    work = _repo(tmp_path / "released")
-    subprocess.run(["git", "tag", "v0.1.2", "HEAD"], cwd=work, check=True)
-    subprocess.run(["git", "tag", "v0.1.3"], cwd=work, check=True)
+    work = _repo(tmp_path / "released", tags=("v0.1.2", "v0.1.3"))
     plan = rehearse_release.plan_rehearsal(work)
     assert (plan.version, plan.last, plan.tag, plan.released_here) == (
         "0.1.3",
@@ -399,10 +417,7 @@ def test_the_throwaway_origin_drops_only_a_released_commits_own_tag(
     """The other half of the release-day fix. A kept tag makes the rehearsal's own `git tag`
     fail, so every re-run after the tag push would be red. An earlier release's tag must stay:
     it is what tells the rehearsal which version comes next."""
-    work = _repo(tmp_path / "src")
-    subprocess.run(["git", "tag", "v0.1.2"], cwd=work, check=True)
-    if released_here:
-        subprocess.run(["git", "tag", "v0.1.3"], cwd=work, check=True)
+    work = _repo(tmp_path / "src", tags=("v0.1.2", "v0.1.3") if released_here else ("v0.1.2",))
     plan = rehearse_release.plan_rehearsal(work)
     assert plan.released_here is released_here
     origin = tmp_path / "origin.git"
@@ -420,12 +435,10 @@ def test_the_throwaway_origin_drops_only_a_released_commits_own_tag(
 
 
 def test_only_the_packaged_versions_own_tag_counts_as_this_release(tmp_path: Path) -> None:
-    work = _repo(tmp_path / "other-tag")  # packaged 0.1.3
-    subprocess.run(["git", "tag", "v0.1.3"], cwd=work, check=True)
-    subprocess.run(["git", "tag", "v9.9.9"], cwd=work, check=True)  # another tag on HEAD
+    # Packaged 0.1.3, with another tag on HEAD as well as its own.
+    work = _repo(tmp_path / "other-tag", tags=("v0.1.3", "v9.9.9"))
     assert rehearse_release.plan_rehearsal(work).released_here
-    work = _repo(tmp_path / "older", version="0.1.4")
-    subprocess.run(["git", "tag", "v0.1.3"], cwd=work, check=True)  # not 0.1.4's own tag
+    work = _repo(tmp_path / "older", version="0.1.4", tags=("v0.1.3",))  # not 0.1.4's own tag
     plan = rehearse_release.plan_rehearsal(work)
     assert (plan.version, plan.released_here) == ("0.1.4", False)
 
@@ -456,8 +469,7 @@ def test_a_mutation_tools_copy_inside_the_checkout_refuses_too(tmp_path: Path) -
     instead: mutmut's `mutants/` and a poodle run's temp directory live INSIDE the repository, so
     they are inside a work tree. They are still copies, with a `pyproject.toml` of their own and
     no commit of their own, and a rehearsal there would rehearse the copy."""
-    checkout = _repo(tmp_path / "checkout")
-    subprocess.run(["git", "tag", "v0.1.3"], cwd=checkout, check=True)
+    checkout = _repo(tmp_path / "checkout", tags=("v0.1.3",))
     copy = checkout / "mutants"
     copy.mkdir()
     (copy / "pyproject.toml").write_text('[project]\nversion = "0.1.3"\n', encoding="utf-8")
@@ -551,16 +563,20 @@ def test_the_edit_helper_keeps_line_endings_it_was_given(tmp_path: Path) -> None
 
 
 def _repo_with_windows_checkout_settings(tmp_path: Path) -> Path:
-    """A committed LF file in a clone configured the way Git for Windows is: `autocrlf=true`."""
+    """A committed LF file in a clone configured the way Git for Windows is: `autocrlf=true`.
+    Built once per test run and copied per test (`copy_of_template` in conftest.py)."""
+
+    def build(template: Path) -> None:
+        for args in (["init", "--quiet"], ["config", "core.autocrlf", "true"]):
+            rehearse_release.run(["git", *args], template)
+        (template / "f.txt").write_bytes(b"one\ntwo\n")
+        rehearse_release.run(["git", "add", "f.txt"], template)
+        rehearse_release.run(
+            ["git", *rehearse_release.COMMITTER, "commit", "--quiet", "-m", "base"], template
+        )
+
     work = tmp_path / "work"
-    work.mkdir()
-    for args in (["init", "--quiet"], ["config", "core.autocrlf", "true"]):
-        rehearse_release.run(["git", *args], work)
-    (work / "f.txt").write_bytes(b"one\ntwo\n")
-    rehearse_release.run(["git", "add", "f.txt"], work)
-    rehearse_release.run(
-        ["git", *rehearse_release.COMMITTER, "commit", "--quiet", "-m", "base"], work
-    )
+    copy_of_template(work, "test_rehearse_release autocrlf repo", build)
     return work
 
 

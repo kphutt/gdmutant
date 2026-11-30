@@ -31,6 +31,21 @@ def start_template_session(root: Path) -> None:
     _TEMPLATES.clear()
 
 
+def session_root() -> Path:
+    """This pytest session's template root. It is new for every session, so a test's cache keyed
+    on it lasts one session, as `_TEMPLATES` does: mutmut runs several sessions in one process, and
+    a cache that outlived the first would hand later sessions, and the mutants they test, what the
+    first session computed."""
+    (root,) = _TEMPLATE_ROOT
+    return root
+
+
+def scratch_dir() -> Path:
+    """A new, empty directory under this session's template root, for work done once per
+    process."""
+    return Path(tempfile.mkdtemp(dir=session_root()))
+
+
 def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
     """Fill `dest` with a copy of a directory built once per test run, and return what `build`
     returned when it built it.
@@ -38,17 +53,18 @@ def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
     For fixtures that are slow to build and identical every time, like a git repository with a
     commit in it: each git launch costs tens of milliseconds on Windows, and a mutation sweep runs
     the whole suite once per surviving mutant. Every test still gets its own copy, so no test can
-    see another test's changes. Nothing writes to the template after `build` returns.
+    see another test's changes. No test writes to a template after `build` returns. git's own
+    background upkeep could, so `conftest.py` turns it off for every git the suite starts
+    (`QUIET_GIT`), and a ``*.lock`` file, which only a git still at work leaves, is never copied.
 
     `build` gets an empty directory and must not return a path inside it, because the caller only
     ever sees the copy. Anything that must point between the copied files, like a git remote, has to
     be relative for the same reason."""
     if key not in _TEMPLATES:
-        (root,) = _TEMPLATE_ROOT
-        template = Path(tempfile.mkdtemp(dir=root))
+        template = scratch_dir()
         # Built once per process, so its launches are booked as such (`launch_budget.py`).
         with COUNTER.once_per_process(f"template {key}"):
             _TEMPLATES[key] = (template, build(template))
     template, value = _TEMPLATES[key]
-    shutil.copytree(template, dest, dirs_exist_ok=True)
+    shutil.copytree(template, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.lock"))
     return value

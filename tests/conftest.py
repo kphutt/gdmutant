@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 import tempfile
 import tracemalloc
 from collections.abc import Callable, Sequence
@@ -12,7 +13,7 @@ from typing import Any
 import coverage
 import pytest
 from launch_budget import COUNTER, OUTSIDE, narrowed
-from template_cache import copy_of_template, start_template_session
+from template_cache import copy_of_template, scratch_dir, start_template_session
 
 from gdmutant.engine.runner import (
     CAPTURE_ENCODING,
@@ -31,9 +32,31 @@ def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
 __all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
 
 
+#: Git settings for every git the suite starts, given through git's own ``GIT_CONFIG_COUNT``
+#: variables so they reach production code's git calls too. A commit can start git's background
+#: upkeep, which goes on writing into the repository (``.git/objects/maintenance.lock``) after the
+#: commit returns: that raced `copy_of_template` copying a fresh template, and failed a CI run.
+QUIET_GIT = (("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def quiet_git(environ: Any) -> None:
+    """Add `QUIET_GIT` to `environ`'s ``GIT_CONFIG_*`` settings, after any already there, unless a
+    key is set there already."""
+    count = int(environ.get("GIT_CONFIG_COUNT") or 0)
+    have = {environ.get(f"GIT_CONFIG_KEY_{i}") for i in range(count)}
+    for key, value in QUIET_GIT:
+        if key not in have:
+            environ[f"GIT_CONFIG_KEY_{count}"] = key
+            environ[f"GIT_CONFIG_VALUE_{count}"] = value
+            count += 1
+    environ["GIT_CONFIG_COUNT"] = str(count)
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Start this session's launch count from zero (`tests/launch_budget.py`)."""
+    """Start this session's launch count from zero (`tests/launch_budget.py`), and turn off git's
+    background upkeep for every git started from here on (`QUIET_GIT`)."""
     COUNTER.start_session()
+    quiet_git(os.environ)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -156,6 +179,124 @@ def _isolate_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(var, raising=False)
 
 
+#: `subprocess.run` as the suite found it, so a test that swapped it for a fake can be told apart.
+_REAL_RUN = subprocess.run
+
+#: What git answered, once per process, when `cli._git_backup` asked about a file in a directory
+#: with no repository above it. Empty until git has given that answer: a probe that could not get
+#: it (git missing, or the temporary directory sits inside a repository) is tried again next time,
+#: so one failure cannot change how the rest of a process runs.
+_NOT_A_REPO: list[subprocess.CompletedProcess[str]] = []
+
+
+def _outside_any_repo(path: str) -> bool:
+    """Whether no directory from `path`'s own up to the root holds a ``.git``. git then has no
+    repository to find, so its answer cannot depend on the file: it is "not a git repository"."""
+    folder = Path(os.path.realpath(path)).parent
+    return not any((d / ".git").exists() for d in (folder, *folder.parents))
+
+
+def _not_a_repo_answer(git_backup: Callable[[str], Any]) -> subprocess.CompletedProcess[str] | None:
+    """git's real answer to `git_backup` (the real `cli._git_backup`) outside any repository,
+    recorded once per process, or None when it could not be had this time."""
+    if not _NOT_A_REPO:
+        from gdmutant import cli
+
+        probe = scratch_dir() / "probe.gd"
+        probe.write_text("", encoding="utf-8")
+        recorded: list[subprocess.CompletedProcess[str]] = []
+
+        def record(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            recorded.append(_REAL_RUN(*args, **kwargs))
+            return recorded[-1]
+
+        if _outside_any_repo(str(probe)):
+            with COUNTER.once_per_process("git's answer outside any repository"):
+                _with_run(cli, record, lambda: git_backup(str(probe)))
+            if recorded and recorded[0].returncode != 0:
+                _NOT_A_REPO.append(recorded[0])
+    return _NOT_A_REPO[0] if _NOT_A_REPO else None
+
+
+def _with_run[T](module: Any, run: Callable[..., Any], call: Callable[[], T]) -> T:
+    """`call()` with `module`'s own name `subprocess` pointing at a stand-in whose `run` is `run`.
+    Only that module's view changes, so a thread elsewhere starting a process is unaffected."""
+    real = module.subprocess
+    module.subprocess = type("RecordedSubprocess", (), {"run": staticmethod(run)})
+    try:
+        return call()
+    finally:
+        module.subprocess = real
+
+
+@pytest.fixture(autouse=True)
+def _git_status_outside_a_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: answer gdmutant's pre-run ``git status`` for a source with no repository above it
+    from git's own answer, recorded once per process, instead of starting git again.
+
+    Most tests run gdmutant on a file in a bare temporary directory, so before each run
+    `cli._git_backup` asks git about it and git says "not a git repository", the same every time:
+    the suite started git over a hundred times for that one answer. The function itself still runs
+    whole, in-process, on the recorded result, so every decision it makes from git's answer is the
+    one it makes for real. A source with a ``.git`` anywhere above it, and any test that swapped
+    `subprocess.run` for a fake or spy of its own, gets the real call. The tests of `_git_backup`
+    itself import it by name, so they always run git for real."""
+    from gdmutant import cli
+
+    real = cli._git_backup
+
+    def backup(source_path: str) -> Any:
+        if subprocess.run is not _REAL_RUN or not _outside_any_repo(source_path):
+            return real(source_path)
+        answer = _not_a_repo_answer(real)
+        if answer is None:
+            return real(source_path)
+
+        def run(command: Sequence[str], *args: Any, **kwargs: Any) -> Any:
+            if list(command[:2]) != ["git", "status"]:
+                return _REAL_RUN(command, *args, **kwargs)
+            return answer
+
+        return _with_run(cli, run, lambda: real(source_path))
+
+    monkeypatch.setattr(cli, "_git_backup", backup)
+
+
+_TWO_SESSIONS = """
+import sys
+import pytest
+
+args = ["--no-cov", "-p", "no:cacheprovider", "-q", sys.argv[1]]
+first = int(pytest.main(args))
+exec(sys.argv[2])
+second = int(pytest.main(args))
+print("CODES", first, second)
+"""
+
+
+def two_sessions(test: str, between: str) -> tuple[int, int]:
+    """The exit codes of two pytest sessions run on `test` in one new Python process, the way
+    mutmut runs the suite, with the Python statements `between` run between them.
+
+    A test cache that outlived the first session (AGENTS.md) would hand the second what the first
+    computed. So `between` plants a mutant, and a second session that still passes never ran
+    the mutated code. Run in a child process so neither session disturbs this one."""
+    done = subprocess.run(
+        [sys.executable, "-c", _TWO_SESSIONS, test, between],
+        cwd=Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    codes = [line.split()[1:] for line in done.stdout.splitlines() if line.startswith("CODES ")]
+    assert len(codes) == 1, done.stdout[-3000:] + done.stderr[-3000:]
+    first, second = (int(code) for code in codes[0])
+    return first, second
+
+
 def shares_nothing(_copy_dir: str, _token: str) -> None:
     """`Adapter.isolate_copy` for a fake adapter: a language whose test run touches nothing outside
     the project directory, so a copy of the project already is an isolated copy.
@@ -261,14 +402,19 @@ def peak_traced_bytes[T](run: Callable[[], T]) -> tuple[T, int]:
     suite runs under it. Its tracer adds its own allocations to the count, and in CI it made a
     flood of short lines cost about 2 s a MiB, each line passing through traced Python code. The
     code these tests run is also run, and covered, by smaller tests, and the coverage gate fails
-    if it ever is not."""
-    tracer = coverage.Coverage.current()
-    if tracer is not None:
+    if it ever is not.
+
+    Every started Coverage is stopped, not only the newest. A pytest-xdist worker has two, the
+    older paused under the newer, and stopping the newer resumes the older: with only the newest
+    stopped, these tests still ran traced, about 6 s each instead of under 1 s."""
+    tracers = []
+    while (tracer := coverage.Coverage.current()) is not None:
         tracer.stop()
+        tracers.append(tracer)
     tracemalloc.start()
     try:
         return run(), tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-        if tracer is not None:
+        for tracer in reversed(tracers):
             tracer.start()

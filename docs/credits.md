@@ -41,6 +41,7 @@ binaries and the `uvx` / `uv run --with` invocations are listed alongside the de
 | [zizmor](https://docs.zizmor.sh) | Static-analysis security lint for the GitHub Actions workflows (`zizmor.yml`, via `uvx` at a pinned version) | MIT |
 | ruff · mypy · pytest · pip-audit | Lint / typecheck / test / audit | MIT / MIT / MIT / Apache-2.0 |
 | [pytest-cov](https://github.com/pytest-dev/pytest-cov) | Coverage measurement during `pytest`, and the 100% line+branch floor | MIT |
+| [pytest-xdist](https://github.com/pytest-dev/pytest-xdist) | Runs the suite on every core in `ci.yml`'s Verify (`--numprocesses=auto`) | MIT |
 | [mutmut](https://github.com/boxed/mutmut) | Mutation-tests gdmutant's own Python suite (the dogfood check) | BSD-3-Clause |
 | [poodle](https://github.com/WiredNerd/poodle) | Mutation-tests the class-method bodies mutmut 3.x does not reach (`poodle.toml`) | MIT |
 | [pip-licenses](https://github.com/raimon49/pip-licenses) | Reads dependency license metadata for the license gate (`scripts/check_licenses.py`) | MIT |

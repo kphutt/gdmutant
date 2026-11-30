@@ -90,10 +90,13 @@ import subprocess
 import sys
 import warnings
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from launch_budget import COUNTER
+from template_cache import session_root
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -758,19 +761,38 @@ def _tracked_files() -> list[Path]:
     `git ls-files` rather than a walk: a new directory is in scope the moment it is committed,
     and there is no ignore list here to fall out of date. Git failing raises instead of returning
     nothing, because "no answer" and "no files" are different facts and only one of them is safe.
+
+    An answer is kept for the rest of the pytest session, per root: a dozen checks read the same
+    list, and nothing in the suite commits a file. It is kept per session, not per process, as every
+    test cache of a result is (`template_cache.session_root`). A refusal is never kept, so each
+    check that meets one meets it from git itself. The one launch for this repository is booked as
+    work done once per process (`tests/launch_budget.py`), not against whichever check happened to
+    ask first, so the suite's launch count does not depend on which tests a process runs.
     """
+    key = (session_root(), REPO_ROOT)
+    if key in _TRACKED:
+        return list(_TRACKED[key])
+    once = REPO_ROOT == _REPOSITORY
     try:
-        out = subprocess.run(
-            ["git", "ls-files", "-z"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            check=True,
-        ).stdout
+        with COUNTER.once_per_process("git ls-files of this repository") if once else nullcontext():
+            out = subprocess.run(
+                ["git", "ls-files", "-z"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=True,
+            ).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
         raise _GitCannotAnswer(str(exc)) from exc
-    return [REPO_ROOT / name for name in out.split("\0") if name]
+    _TRACKED[key] = [REPO_ROOT / name for name in out.split("\0") if name]
+    return list(_TRACKED[key])
+
+
+#: `_tracked_files`'s answers so far, by pytest session and the root git was asked about.
+_TRACKED: dict[tuple[Path, Path], list[Path]] = {}
+#: The repository itself, before any test points `REPO_ROOT` at a throwaway tree.
+_REPOSITORY = REPO_ROOT
 
 
 def _scan_targets() -> list[Path]:
@@ -1939,3 +1961,25 @@ def test_an_address_on_a_real_host_is_a_hit_in_a_tracked_file(tree: Path) -> Non
     found = [m.matched for m in _matches(_EMAIL, [planted])]
     assert found == [_ADDRESS_ON_A_REAL_HOST]
     assert not _is_a_documentation_address(found[0])
+
+
+def test_the_tracked_file_list_is_kept_for_one_pytest_session_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mutmut runs several pytest sessions in one process, and every test cache lasts one."""
+    import template_cache
+
+    asked: list[object] = []
+
+    def ls_files(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        asked.append(args)
+        return subprocess.CompletedProcess([], 0, "a.txt\0", "")
+
+    monkeypatch.setattr(_MODULE, "_TRACKED", {})
+    monkeypatch.setattr(subprocess, "run", ls_files)
+    listed = "a.txt"  # a name, not a file this test reads
+    assert _tracked_files() == _tracked_files() == [REPO_ROOT / listed]
+    assert len(asked) == 1, "within a session the list is asked for once"
+    monkeypatch.setattr(template_cache, "_TEMPLATE_ROOT", [tmp_path])  # what a new session does
+    _tracked_files()
+    assert len(asked) == 2, "a new session asks git again"
