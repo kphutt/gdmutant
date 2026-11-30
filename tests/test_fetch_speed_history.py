@@ -64,6 +64,12 @@ def test_a_run_that_skipped_its_sweep_gives_no_row(fetch: ModuleType) -> None:
     assert fetch._sharded(RUN, jobs, "main-sharded") == []
 
 
+def test_a_failed_run_with_no_shards_is_kept(fetch: ModuleType) -> None:
+    jobs = [_job(fetch.PLAN_JOB, "2026-11-30T02:00:00Z", "2026-11-30T02:05:00Z")]
+    (row,) = fetch._sharded({**RUN, "conclusion": "failure"}, jobs, "branch-sharded")
+    assert (row["run_conclusion"], row["shards"], row["seconds"]) == ("failure", 0, 300)
+
+
 def test_a_run_with_numbered_shards_gives_one_row(fetch: ModuleType) -> None:
     jobs = [
         _job(fetch.PLAN_JOB, "2026-11-30T12:00:00Z", "2026-11-30T12:05:00Z"),

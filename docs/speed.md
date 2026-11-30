@@ -166,8 +166,8 @@ so they start at once instead of last. No verdict is reused from another commit.
 Before the merge, seven sharded runs finished on its branch: 30.2, 30.4, 22.1, 25.9, 25.7, 24.9 and
 18.4 minutes, from the first job starting to the last job ending (median 25.7). They ran 6
 different commits of the pull request. The last five, 22.1, 25.9, 25.7, 24.9 and 18.4 minutes
-(median 24.9), use the current design, with timeouts in shards of their own. Two other runs
-failed, at 23.7 and 21.9 minutes. The time spent waiting for a free
+(median 24.9), use the current design, with timeouts in shards of their own. Three other runs
+failed, at 5.3, 23.7 and 21.9 minutes. The time spent waiting for a free
 machine is left out of those figures; it was over 5 minutes for three runs: 28.2, 17.6 and 18.4
 minutes.
 
