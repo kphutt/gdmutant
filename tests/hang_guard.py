@@ -213,18 +213,16 @@ class HangGuard:
             return
         watch = Watch(test, clean, limit_secs(clean), self._clock())
         self._watchdog.arm(watch)
-        passed = False
         try:
             yield
-            passed = True
         finally:
             self._watchdog.disarm()
-        # Only a call that returned: the margin that matters is how close a passing test came.
-        if passed:
-            secs = self._clock() - watch.started
-            share = secs / watch.limit_secs
-            if self._closest is None or share > self._closest[0]:
-                self._closest = (share, _record(watch, secs))
+        # Reached only when the call returned: a failed call re-raises out of the `finally` above,
+        # so only passing calls are recorded, and the margin that matters is how close one came.
+        secs = self._clock() - watch.started
+        share = secs / watch.limit_secs
+        if self._closest is None or share > self._closest[0]:
+            self._closest = (share, _record(watch, secs))
 
     def finish(self) -> None:
         """Log the run's closest passing call, once the session is over."""
