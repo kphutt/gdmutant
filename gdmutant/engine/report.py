@@ -17,6 +17,8 @@ Locations are 1-based line + column with an exclusive end column, which is exact
 
 from __future__ import annotations
 
+import math
+import statistics
 from pathlib import Path
 from typing import Any
 
@@ -237,6 +239,7 @@ def console_summary(run: MutationRun) -> str:
         f"  error:    {run.errors}",
     ]
     lines += _budget_lines(run)
+    lines += _time_lines(run)
     if run.coverage_analysis or run.no_coverage:
         lines.append(f"  no coverage: {run.no_coverage}  (no test reaches it, scored as survived)")
     if run.coverage_analysis:
@@ -273,6 +276,30 @@ def _budget_lines(run: MutationRun) -> list[str]:
         checked = run.confirmed_timeouts
         how = "confirmed by a second, longer run" if checked else "not confirmed by a second run"
         lines.append(f"  of the timeouts, {checked} {how}")
+    return lines
+
+
+def _percentile(sorted_secs: list[float], share: float) -> float:
+    """The nearest-rank percentile of an ascending, non-empty list."""
+    rank = max(1, math.ceil(share * len(sorted_secs)))
+    return sorted_secs[rank - 1]
+
+
+def _time_lines(run: MutationRun) -> list[str]:
+    """How long one mutant took, split by verdict, for each verdict that has timed mutants.
+
+    Median and 90th percentile, because the question a reader asks is whether a kill costs much
+    less than a survivor, and a mean would let one long hang answer it. A resumed mutant has no
+    time of its own in this run, so it is left out and a fully resumed run prints nothing.
+    """
+    lines: list[str] = []
+    for verdict in (Verdict.KILLED, Verdict.SURVIVED, Verdict.TIMEOUT):
+        secs = sorted(run.elapsed_by_verdict(verdict))
+        if secs:
+            lines.append(
+                f"  time per {verdict.value} mutant: median {statistics.median(secs):.2f}s, "
+                f"90th percentile {_percentile(secs, 0.9):.2f}s  ({len(secs)} timed)"
+            )
     return lines
 
 

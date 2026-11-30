@@ -242,7 +242,8 @@ Closes #377
    since, and read each one's `Closes:` line from its squash commit body.
 3. Move each closed row to the top of the archive, with the PR number and the full commit hash. For an
    outside contributor's PR, also credit them by @handle in What wrapped up. A PR with no `Closes:`
-   line at all is a finding: report it in the sync PR body.
+   line at all is a finding: report it in the sync PR body. Drop each archived row's ID from its
+   feature's Rows cell.
 4. If a tag now contains a row's commit (`git merge-base --is-ancestor <commit> <tag>`), set the
    row's Release cell to that version's CHANGELOG heading.
 5. Mirror In progress from our own open PRs: read `gh pr list --state open --json number,body,author`
@@ -254,6 +255,7 @@ Closes #377
    the maintainer adds `Closes: GM-NN` to its squash body, and the next sync archives that row with
    the PR and credits the contributor by @handle.
 6. Turn accepted issues into rows. Each new row takes the `Next ID`, and the same commit raises it.
+   Add each new row's ID to exactly one feature's Rows cell.
 7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan on the
    three files. Run the checker locally a second time with the maintainer's private file, by
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.

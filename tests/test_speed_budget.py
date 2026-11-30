@@ -886,7 +886,11 @@ def test_a_missing_log_base_fails_only_where_it_was_named(
 
 def _whole_run_session(items: list[str]) -> Any:
     config = SimpleNamespace(
-        rootpath=REPO,
+        # A real checkout's root, whatever tree this test itself runs from. REPO would be mutmut's
+        # `mutants/` copy during a mutation sweep, where the ratchet rightly stands down, so the
+        # replay would never trip and the sweep's baseline would fail (AGENTS.md, recurring bug
+        # three).
+        rootpath=REPO / "a-checkout",
         args=["tests"],
         args_source=pytest.Config.ArgsSource.TESTPATHS,
         getoption=lambda name, default=None: default,
