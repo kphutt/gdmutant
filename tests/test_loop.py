@@ -2904,8 +2904,12 @@ def test_explicit_jobs_refuses_a_single_file_outside_the_project_before_the_base
 
 
 def test_jobs_auto_runs_a_file_outside_the_project_serially_and_pools_the_rest(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # `--jobs auto` waits for the machine's real load average before starting a second worker, up
+    # to 30 s. A busy machine (this suite under pytest-xdist on a 4-core runner) made this test
+    # wait out the whole 30 s. The throttle has tests of its own; this one is about the pool.
+    monkeypatch.setattr(loop_mod, "_load_average_allows_more_workers", lambda threshold: True)
     project, outside = _project_and_outside_source(tmp_path)
     inside = {_write(project, n, _POOL_SOURCES[n]): _POOL_SOURCES[n] for n in ("a.gd", "b.gd")}
     sources = {str(outside): outside.read_text(encoding="utf-8"), **inside}

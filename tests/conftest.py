@@ -345,14 +345,19 @@ def peak_traced_bytes[T](run: Callable[[], T]) -> tuple[T, int]:
     suite runs under it. Its tracer adds its own allocations to the count, and in CI it made a
     flood of short lines cost about 2 s a MiB, each line passing through traced Python code. The
     code these tests run is also run, and covered, by smaller tests, and the coverage gate fails
-    if it ever is not."""
-    tracer = coverage.Coverage.current()
-    if tracer is not None:
+    if it ever is not.
+
+    Every started Coverage is stopped, not only the newest. A pytest-xdist worker has two, the
+    older paused under the newer, and stopping the newer resumes the older: with only the newest
+    stopped, these tests still ran traced, about 6 s each instead of under 1 s."""
+    tracers = []
+    while (tracer := coverage.Coverage.current()) is not None:
         tracer.stop()
+        tracers.append(tracer)
     tracemalloc.start()
     try:
         return run(), tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-        if tracer is not None:
+        for tracer in reversed(tracers):
             tracer.start()
