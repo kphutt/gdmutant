@@ -177,8 +177,8 @@ mutants (20.8% of the run) where the clean replay found 278 survivors. After the
 found 70 survivors where the clean replay found 215, so about two in three survivors there still
 read as killed. The sweep's other guards cannot see either part in this pass: the drift check
 compares only last sweep's survivors, which run cold; the flat-stretch check needs 640 mutants in a
-row, and a cold pass of about 117 mutants per shard can never reach that; and an audit of 50 would
-catch any one flipped mutant about 0.65% of the time.
+row, and a cold pass of about 117 mutants per shard can never reach that; and the audit of about
+500 would catch any one flipped mutant about 6.5% of the time.
 
 **Rule 3 does not settle it.** Rule 3 checks each mutant on its own: its log line has to name the
 failing test. If every GM-10 false kill had ended with no named failure (a crash, a worker error,
@@ -323,7 +323,7 @@ decides how a trace is recorded and what counts as touching a change. This ADR s
 on it:
 
 - **A timeout is never reused.** It is left out of the score, so a survivor kept as a timeout
-  would raise it (ADR-0023). Timeouts are few (the budget is at most 3), so this is cheap.
+  would raise it (ADR-0023). Today that is about 15.0 core-minutes for 20 timeouts (run 46374266097); GM-51's budget of at most 3 timeouts would make it cheap, but it is not met yet.
 - **A kill outside the affected set may be kept without running its witness,** since its witness's
   pair is unchanged. A kill inside it is re-proved by its witness as above.
 - **A verdict GM-70 cannot re-prove within the push's budget is pending,** never its old verdict.
@@ -390,17 +390,18 @@ saving may not repay the second pass. Step 3's thresholds decide.
 
 - 2026-11-30 — no clean run of each witness alone, unmutated — judgment call: the negative controls
   run in the same short runs as the witnesses, so they check the real setup, at no extra pytest
-  start per witness.
+  start per witness. They cover only the functions they are drawn from; a witness that fails
+  unmutated in its own function's short run is left to the audit and the daily cold comparison.
 - 2026-11-30 — audit about 500 witness-proved kills per sweep, in the drift re-test's mutmut run;
   step 3 compares every hit once, and the daily cold sweep is the complete audit — judgment call:
   50 would catch any one flipped mutant about 0.65% of the time (n=7,746 kills, run 46312995193).
 - 2026-11-30 — no cap on witnesses per function in version 1; step 1 records the per-function count,
   and a cap by summed clean duration follows only if the tail is bad — judgment call, no data yet.
 - 2026-11-30 — keep the 5-minute typical-push budget; a single-job fast path belongs in GM-70's ADR —
-  data: the fixed chain of `mutation.yml` is already 9.5 minutes (plan 6, shard overhead 1.5,
-  merge 2, from `MUTATION_PLAN_MINUTES`, `MUTATION_SHARD_OVERHEAD_MINUTES` and
-  `MUTATION_MERGE_MINUTES`, measured in run 46387726905), so no reuse rule reaches 5 minutes with
-  this job shape.
+  data: the fixed chain of `mutation.yml` is already 9.5 minutes as configured (plan 6, shard
+  overhead 1.5, merge 2, from `MUTATION_PLAN_MINUTES`, `MUTATION_SHARD_OVERHEAD_MINUTES` and
+  `MUTATION_MERGE_MINUTES`; 9.2 to 9.4 measured in run 46387726905), so no reuse rule reaches 5
+  minutes with this job shape.
 - 2026-11-30 — negative controls sized by density (first and last place in the exact computed
   order, then at most 49 witness mutants between two controls, never borrowed), not left to rule 3 — data:
   GM-10's only record is progress lines (`tests/fixtures/mutmut_progress_faulty_run_41665692646.txt`
