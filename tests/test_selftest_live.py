@@ -120,7 +120,7 @@ def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
 
 #: Tests running ahead at once: two per core. A Godot run spends part of its time waiting, on
 #: process start, on disk, and on the timers some fixtures await, so one per core leaves cores idle.
-_AHEAD_WORKERS = 2 * (os.cpu_count() or 4)
+_AHEAD_WORKERS = int(os.environ.get("GM50_WORKERS", "0")) or 2 * (os.cpu_count() or 4)
 
 #: The slowest tests, slowest first, which start before the rest (which start in file order), so
 #: that no long test starts last and runs on alone. Measured on CI on 2026-11-29. Where two tests
@@ -142,6 +142,8 @@ _SLOWEST = (
     "test_command_runner_against_real_godot",
     "test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly",
 )
+
+_T0: list[float] = []
 
 #: The run each test marked `_ahead` was started as, by node id, until its turn takes it.
 _STARTED: dict[str, Future[Any]] = {}
@@ -252,6 +254,7 @@ def _gdmutant_runs_per_session(
     the committed number; elsewhere only a count above it fails. On CI a session that checked no
     group at all fails too, since a check that judged nothing must not look like a pass.
     """
+    _T0[:] = [time.monotonic()]
     _STARTED.clear()
     _MADE.clear()
     _TEMPLATES[:] = [tmp_path_factory.mktemp("templates")]
@@ -285,6 +288,17 @@ def _gdmutant_runs_per_session(
     reporter = request.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:  # said on every run, pass or fail, so a CI log shows the count
         reporter.write_line(line)
+        try:  # TEMPORARY probe, GM-50: child CPU against wall clock
+            import resource
+
+            kids = resource.getrusage(resource.RUSAGE_CHILDREN)
+            me = resource.getrusage(resource.RUSAGE_SELF)
+            reporter.write_line(
+                f"PROBE cpus={os.cpu_count()} child_cpu={kids.ru_utime + kids.ru_stime:.1f}s "
+                f"self_cpu={me.ru_utime + me.ru_stime:.1f}s wall={time.monotonic() - _T0[0]:.1f}s"
+            )
+        except ImportError:
+            pass
     if problems:
         pytest.fail("\n\n".join(problems))
 
