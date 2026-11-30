@@ -33,6 +33,8 @@ Subcommands, in the order the workflow runs them:
     merge PLAN_DIR OUT SHARD_DIR...  check every scheduled mutant got exactly one verdict, from its
                                      own shard, every deferred one none, and every shard saw the
                                      same mutants; write the merged `.meta` files under OUT
+    drift PLAN_DIR ROOT              fail when a shard lost too many of the survivors its mutants
+                                     had last time (GM-10's fault, survivors counted as killed)
     costs ROOT OUT                   write the merged run's per-mutant durations and classes, for
                                      the next plan
     summary PLAN_DIR ROOT            the job summary's plan and pending lines
@@ -412,6 +414,57 @@ def cmd_merge(plan_dir: Path, out: Path, shard_dirs: list[Path]) -> int:
     return 0
 
 
+#: A shard fails the drift check when more than this share of the mutants that survived last time
+#: are killed now. Run 41665692646, the fault GM-10 caught, lost about half its survivors (464
+#: reported where a clean replay found 901); a push that adds real tests kills survivors too, but
+#: the plan spreads each module across shards, so one push rarely kills a quarter of any shard's.
+DRIFT_LIMIT = 0.25
+#: Below this many survivors last time, a shard's share is too noisy to judge.
+DRIFT_MIN_SURVIVORS = 20
+
+
+def drift(plan: dict[str, Any], codes: dict[str, int | None]) -> tuple[list[str], list[str]]:
+    """(report lines, problems): per shard, how many of last run's survivors are killed now."""
+    rows: dict[int, list[int]] = {}
+    for name, entry in plan["mutants"].items():
+        if entry.get("class") != "survived":
+            continue
+        row = rows.setdefault(entry["shard"], [0, 0])
+        row[0] += 1
+        if class_of(codes.get(name)) == "killed":
+            row[1] += 1
+    lines, problems = [], []
+    for k in sorted(rows):
+        expected, lost = rows[k]
+        lines.append(f"shard {k}: {lost} of {expected} last-run survivors killed now")
+        if expected >= DRIFT_MIN_SURVIVORS and lost > DRIFT_LIMIT * expected:
+            problems.append(
+                f"shard {k} killed {lost} of the {expected} mutants that survived last time, over "
+                f"{DRIFT_LIMIT:.0%}: mutmut is probably counting surviving mutants as killed "
+                "(GM-10), or a change killed an unusual share of one shard's survivors"
+            )
+    return lines, problems
+
+
+def cmd_drift(plan_dir: Path, root: Path) -> int:
+    plan = _load_plan(plan_dir)
+    if plan is None:
+        print("::error::no readable plan to check")
+        return 1
+    codes = {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
+    if not any(m.get("class") == "survived" for m in plan["mutants"].values()):
+        # Allowed-empty, on purpose: a first sweep has no last verdicts to compare with. The
+        # per-shard flat-stretch check still ran on every shard.
+        print("No last-run verdicts in the plan, so there are no survivors to compare with.")
+        return 0
+    lines, problems = drift(plan, codes)
+    for line in lines:
+        print(line)
+    for problem in problems:
+        print(f"::error::{problem}")
+    return 1 if problems else 0
+
+
 def cmd_costs(root: Path, out: Path) -> int:
     """The merged run's measured cost and class per mutant. A pending mutant gets no entry, so
     the next plan estimates it instead of carrying an old number forward."""
@@ -475,6 +528,8 @@ def main(argv: list[str]) -> int:
         return cmd_check_run(Path(argv[1]))
     if len(argv) >= 3 and argv[0] == "merge":
         return cmd_merge(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
+    if len(argv) == 3 and argv[0] == "drift":
+        return cmd_drift(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "costs":
         return cmd_costs(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "summary":

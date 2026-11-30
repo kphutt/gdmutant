@@ -55,7 +55,8 @@ a *baseline* failure (the suite not running cleanly unmutated, so mutmut evaluat
 is a different thing entirely: that's a real defect, not an advisory signal, so it fails the job (and
 the run) for real. See `.github/workflows/mutation.yml`'s header comment for why that split exists
 and why the job deliberately has no job-level `continue-on-error`. Each shard also fails when its
-survivor count stays flat for 208 or more mutants in a row (640 for a whole, unsharded run). That usually means mutmut counted
+survivor count stays flat for 640 or more mutants in a row, and the merge fails when a shard lost
+more than a quarter of the survivors its mutants had last time (`scripts/mutmut_shards.py drift`). That usually means mutmut counted
 surviving mutants as killed and the score is wrong. The other cause is a jump in the suite's kill
 rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py` has the
 measurement behind it). It complements the coverage gate:

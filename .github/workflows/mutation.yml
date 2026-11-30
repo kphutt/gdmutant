@@ -309,9 +309,11 @@ jobs:
 
       - name: Check the survivor count kept moving
         # GM-10. Run 41665692646 counted surviving mutants as killed partway through and still went
-        # green. A shard sees an eighth of the mutants, so its limit is measured for a shard: see
-        # SHARD_FLAT_STRETCH_LIMIT in scripts/check_mutmut_progress.py.
-        run: uv run python scripts/check_mutmut_progress.py --shard mutmut-run.log
+        # green. A flat stretch of 640 or more mutants fails here, as for a whole sweep. A shard
+        # sees fewer mutants, and its mix depends on the cost-balanced plan (one shard can hold a
+        # long timeout and many cheap kills), so a tighter per-shard limit measured on one mix
+        # fails on another; the merge job's survivor-drop check is the per-shard guard instead.
+        run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
       - name: Check that the shard got through its baseline and finished
         run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log
@@ -369,6 +371,11 @@ jobs:
           shopt -s nullglob
           dirs=(shard-results/mutmut-shard-*)
           uv run python scripts/mutmut_shards.py merge plan/shards . "${dirs[@]}"
+
+      - name: Check no shard lost an unusual share of last run's survivors
+        # GM-10's fault, survivors counted as killed, shows as one shard killing mutants that
+        # survived last time. Allowed-empty on a first sweep, which has no last verdicts.
+        run: uv run python scripts/mutmut_shards.py drift plan/shards .
 
       - name: Summarize the mutation score
         run: |

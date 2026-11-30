@@ -438,3 +438,43 @@ def test_the_merge_finds_shards_by_id_not_by_name_order(tmp_path: Path) -> None:
     assert len(dirs) == 11
     assert shards.cmd_merge(plan_dir, tmp_path / "out", sorted(dirs, key=lambda d: d.name)) == 0
     assert shards.cmd_merge(plan_dir, tmp_path / "bad", dirs[:-1]) == 1  # shard 10 missing
+
+
+def _drift_plan(classes: dict[str, str]) -> dict[str, Any]:
+    plan = _plan(dict.fromkeys(classes, 0))
+    for name, cls in classes.items():
+        plan["mutants"][name]["class"] = cls
+    return plan
+
+
+def test_drift_fails_a_shard_that_killed_too_many_of_last_runs_survivors() -> None:
+    names = [f"gdmutant.m.x_f__mutmut_{i}" for i in range(40)]
+    plan = _drift_plan(dict.fromkeys(names, "survived"))
+    still = dict.fromkeys(names, 0)
+    assert shards.drift(plan, still)[1] == []
+    ten = dict(still) | dict.fromkeys(names[:10], 1)  # a quarter: allowed
+    assert shards.drift(plan, ten)[1] == []
+    eleven = dict(still) | dict.fromkeys(names[:11], 1)
+    lines, problems = shards.drift(plan, eleven)
+    assert lines == ["shard 0: 11 of 40 last-run survivors killed now"]
+    assert len(problems) == 1 and "GM-10" in problems[0]
+
+
+def test_drift_does_not_judge_a_shard_with_few_survivors() -> None:
+    names = [f"gdmutant.m.x_f__mutmut_{i}" for i in range(5)]
+    plan = _drift_plan(dict.fromkeys(names, "survived"))
+    assert shards.drift(plan, dict.fromkeys(names, 1))[1] == []
+
+
+def test_cmd_drift_allows_a_first_sweep_and_needs_a_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert shards.cmd_drift(tmp_path / "noplan", tmp_path) == 1
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))  # every class "new"
+    assert shards.cmd_drift(plan_dir, tmp_path) == 0
+    assert "no survivors to compare with" in capsys.readouterr().out
+
+
+def test_the_merge_job_runs_the_drift_check() -> None:
+    runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
+    assert "mutmut_shards.py drift plan/shards ." in runs

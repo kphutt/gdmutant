@@ -196,19 +196,6 @@ def test_mutation_workflow_runs_the_check_right_after_mutmut_run() -> None:
     names = [step.get("name", "") for step in steps]
     run_at = next(i for i, n in enumerate(names) if n.startswith("Run mutmut"))
     check = steps[run_at + 1]
-    assert "scripts/check_mutmut_progress.py --shard" in check["run"]
+    assert "scripts/check_mutmut_progress.py" in check["run"]
     assert "mutmut-run.log" in check["run"]
     assert check.get("if") == steps[run_at].get("if")  # whenever mutmut ran
-
-
-def test_the_shard_limit_is_used_with_the_flag(tmp_path: Path) -> None:
-    party, frown = "\U0001f389", "\U0001f641"
-    stop = progress.FLAT_STRETCH_LIMIT
-    lines = [f"{d}/9000  {party} 1  {frown} 0" for d in range(0, stop, 10)]
-    log = tmp_path / "shard.log"
-    log.write_text("\n".join(lines), encoding="utf-8")
-    flat = stop - 10
-    assert flat >= progress.SHARD_FLAT_STRETCH_LIMIT  # long enough to trip only the shard limit
-    assert progress.main([str(log)]) == 0
-    assert progress.main(["--shard", str(log)]) == 1
-    assert progress.main(["--shard"]) == 2
