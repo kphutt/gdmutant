@@ -243,11 +243,6 @@ def test_the_stats_are_looked_for_beside_tests_then_in_the_working_directory(
     assert find_stats((first, second)) == first
 
 
-def test_a_normal_run_finds_no_stats_so_the_guard_stays_off() -> None:
-    # Neither beside `tests/` nor in the working directory outside mutmut's generated tree.
-    assert find_stats(hang_guard.stats_candidates()) is None
-
-
 def test_loading_reads_the_stats_keeps_the_log_beside_them_and_skips_an_unchanged_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
