@@ -92,7 +92,7 @@ def test_cmd_plan_writes_a_cost_balanced_plan_with_classes(
     out = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
-    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "6.001")  # 0.001 min of room: one per shard
+    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "13.001")  # 0.001 min left: one per shard
     results, stats = tmp_path / "results.txt", tmp_path / "stats.json"
     results.write_text(_results(dict.fromkeys(NAMES, "not checked")), encoding="utf-8")
     stats.write_text(json.dumps(STATS), encoding="utf-8")
@@ -367,3 +367,28 @@ def test_the_scheduled_sweep_has_its_own_uncancelled_concurrency_group() -> None
     assert "schedule" in concurrency["group"]
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
     assert {"schedule", "workflow_dispatch"} <= set(workflow[True])
+
+
+def test_with_no_time_left_for_mutants_the_plan_uses_the_cap() -> None:
+    assert shards.shard_count(1.0, cap=8, target_min=10, overhead_min=13, cores=4) == 8
+
+
+def test_the_workflow_target_with_measured_plan_and_merge_times_picks_the_cap() -> None:
+    env = _workflow()["env"]
+    fixed = sum(
+        float(env[k])
+        for k in (
+            "MUTATION_PLAN_MINUTES",
+            "MUTATION_MERGE_MINUTES",
+            "MUTATION_SHARD_OVERHEAD_MINUTES",
+        )
+    )
+    # 148 core-minutes: cold sweep 46312995193's measured total.
+    count = shards.shard_count(
+        148 * 60,
+        cap=int(env["MUTATION_MAX_SHARDS"]),
+        target_min=float(env["MUTATION_TARGET_MINUTES"]),
+        overhead_min=fixed,
+        cores=int(env["MUTATION_CORES"]),
+    )
+    assert count == int(env["MUTATION_MAX_SHARDS"])

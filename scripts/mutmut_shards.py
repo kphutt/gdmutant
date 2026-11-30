@@ -37,8 +37,11 @@ Subcommands, in the order the workflow runs them:
     summary PLAN_DIR ROOT            the job summary's plan and pending lines
 
 Settings come from the environment: MUTATION_MAX_SHARDS (the runner cap), MUTATION_TARGET_MINUTES
-(the wall time a shard should finish in), MUTATION_SHARD_OVERHEAD_MINUTES (what a shard spends
-before its first mutant: setup, generation, the clean run) and MUTATION_CORES (cores per runner).
+(the wall time of the whole sweep, from its start to the merged score), MUTATION_PLAN_MINUTES
+and MUTATION_MERGE_MINUTES (what the plan and merge jobs take, measured),
+MUTATION_SHARD_OVERHEAD_MINUTES (what a shard spends before its first mutant: setup, generation,
+the clean run) and MUTATION_CORES (cores per runner). What is left of the target after the
+plan, the merge and a shard's own overhead is the time a shard has for mutants.
 """
 
 from __future__ import annotations
@@ -121,8 +124,13 @@ def costs_for(
 def shard_count(
     total: float, *, cap: int, target_min: float, overhead_min: float, cores: int
 ) -> int:
-    """The fewest shards that should each finish within the target, capped at the runner limit."""
-    budget = max(1.0, (target_min - overhead_min) * 60 * cores)  # core-seconds one shard can do
+    """The fewest shards whose mutants fit in the target once `overhead_min` (everything that is
+    not testing mutants: the plan, the merge, a shard's setup) is taken off, capped at the runner
+    limit. With no time left for mutants at all, that is the cap."""
+    left = target_min - overhead_min
+    if left <= 0:
+        return max(1, cap)
+    budget = max(1.0, left * 60 * cores)  # core-seconds one shard can do
     return max(1, min(cap, math.ceil(total / budget)))
 
 
@@ -174,7 +182,10 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
     costs, classes, source = costs_for(names, stats, last)
     cap = _env_int("MUTATION_MAX_SHARDS", 8)
     target = _env_float("MUTATION_TARGET_MINUTES", 15)
-    overhead = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 6)
+    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6.5)
+    merge_min = _env_float("MUTATION_MERGE_MINUTES", 0.5)
+    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 6)
+    overhead = plan_min + merge_min + shard_min
     cores = _env_int("MUTATION_CORES", 4)
     count = min(
         shard_count(
@@ -190,7 +201,9 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, out: Path) -> in
         "settings": {
             "max_shards": cap,
             "target_minutes": target,
-            "overhead_minutes": overhead,
+            "plan_minutes": plan_min,
+            "merge_minutes": merge_min,
+            "shard_overhead_minutes": shard_min,
             "cores": cores,
         },
         "deferred": [],  # version 1 runs every class now; a later stage lists what it holds back
