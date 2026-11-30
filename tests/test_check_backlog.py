@@ -2195,6 +2195,17 @@ def test_this_repos_rules_block_is_self_contained() -> None:
         assert needle not in rules, needle
 
 
+def test_a_backlog_with_its_overview_filled_in_passes(tmp_path: Path) -> None:
+    overview = (
+        "## Links\n\n- Repo: https://github.com/kphutt/gdmutant\n- Board: this file\n\n"
+        "## Overview\n\n**Goal:** what done means, in one sentence.\n\n"
+        "**Background:** two lines a new agent needs before it reads the rows.\n\n"
+    )
+    text = backlog().replace("Next ID:", overview + "Next ID:", 1)
+    assert text.index("## Links") < text.index("## Overview") < text.index("Next ID")
+    assert run(tmp_path, text) == 0
+
+
 def test_this_repos_rules_block_states_the_format_4_rules() -> None:
     rules = _rules_block()
     for needle in (
