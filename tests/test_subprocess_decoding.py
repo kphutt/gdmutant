@@ -30,13 +30,16 @@ Two halves, because the shape has two ways to come back:
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from template_cache import session_root
 
 from gdmutant import cli
 from gdmutant.engine.runner import CAPTURE_ENCODING, CAPTURE_ERRORS, CommandRunner
@@ -197,13 +200,30 @@ def undecoded_calls(source: str, *, in_the_package: bool) -> list[str]:
     Each finding is one line naming the call's line number and what is wrong with it. An empty
     list means every capturing call in `source` is explicit.
     """
+    return scan(source, in_the_package=in_the_package)[0]
+
+
+def scan(source: str, *, in_the_package: bool) -> tuple[list[str], bool]:
+    """(`undecoded_calls`'s findings, whether any capturing call in `source` is in text mode).
+
+    One parse answers both tests below. A module that never names `subprocess` cannot import it,
+    so it has no spelling to match and both answers are empty without parsing it at all. The
+    parser compares identifiers after NFKC normalization, so the text is normalized the same way
+    before the check, and the shortcut can never skip a file the parse would have found something
+    in. It matters in mutmut's copy of the tree, where the package is about fifty times its real
+    size and a parse of it costs about a minute on a CI runner.
+    """
+    if "subprocess" not in unicodedata.normalize("NFKC", source):
+        return [], False
     found: list[str] = []
+    reached = False
     tree = ast.parse(source)
     spellings = capturing_spellings(tree)
     for node in calls_in(tree):
         if ast.unparse(node.func) not in spellings:
             continue
         given = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+        reached = reached or any(arg in given for arg in _TEXT_MODE_ARGS)
         splat = next((keyword for keyword in node.keywords if keyword.arg is None), None)
         if splat is not None and not {"encoding", "errors"} <= set(given):
             # `**opts` can carry `text=True` without naming it here, so reading this call
@@ -228,19 +248,28 @@ def undecoded_calls(source: str, *, in_the_package: bool) -> list[str]:
                     f"line {node.lineno}: `{arg}={ast.unparse(value)}` — inside the package, use "
                     f"`engine.runner.{_POLICY_NAMES[arg]}` so the policy keeps one home"
                 )
-    return found
+    return found, reached
+
+
+#: Each module's `scan`, for this pytest session. Kept per session (`template_cache.session_root`,
+#: AGENTS.md) and keyed on the module's text, so a file that changes is scanned again.
+_SCANNED: dict[tuple[Path, str, str], tuple[list[str], bool]] = {}
+
+
+def _scanned(module: Path) -> tuple[list[str], bool]:
+    source = module.read_text(encoding="utf-8")
+    rel = module.relative_to(REPO).as_posix()
+    key = (session_root(), rel, hashlib.sha256(source.encode("utf-8")).hexdigest())
+    if key not in _SCANNED:
+        _SCANNED[key] = scan(source, in_the_package=rel.split("/")[0] == "gdmutant")
+    return _SCANNED[key]
 
 
 def test_every_capturing_subprocess_call_decodes_explicitly() -> None:
     offenders = {
         module.relative_to(REPO).as_posix(): findings
         for module in _modules()
-        if (
-            findings := undecoded_calls(
-                module.read_text(encoding="utf-8"),
-                in_the_package=module.relative_to(REPO).parts[0] == "gdmutant",
-            )
-        )
+        if (findings := _scanned(module)[0])
     }
     assert not offenders, (
         "these `subprocess` calls capture their child's output and let the machine's code page "
@@ -254,15 +283,7 @@ def test_the_scan_reaches_the_files_that_read_external_tool_output() -> None:
     # Anti-vacuity. The check above passes just as happily when the scan has stopped matching
     # anything, so name the files that must be in its reach: one per directory, each a place where a
     # real external binary's output is read. If a rename empties the scan, this fails instead.
-    reached = set()
-    for module in _modules():
-        tree = ast.parse(module.read_text(encoding="utf-8"))
-        spellings = capturing_spellings(tree)
-        for node in calls_in(tree):
-            if ast.unparse(node.func) in spellings and any(
-                keyword.arg in _TEXT_MODE_ARGS for keyword in node.keywords
-            ):
-                reached.add(module.relative_to(REPO).as_posix())
+    reached = {module.relative_to(REPO).as_posix() for module in _modules() if _scanned(module)[1]}
     # Not the runners: they read Godot through `engine.runner.run_bounded`, which decodes bytes
     # itself with the same two constants, so the scan has no call there to reach. The behavioural
     # test above covers it instead.

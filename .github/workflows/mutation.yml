@@ -86,16 +86,22 @@ env:
   # The cap on normal shards. Timeout-only shards are capped apart (below), so one sweep can use up
   # to MUTATION_MAX_SHARDS + MUTATION_MAX_TIMEOUT_SHARDS runners. GitHub runs a limited number of
   # an account's jobs at once (20 on the Free plan, 40 on Pro) and queues the rest.
-  MUTATION_MAX_SHARDS: "8"
-  MUTATION_TARGET_MINUTES: "15" # the whole sweep's wall time, from its start to the merged score
-  MUTATION_PLAN_MINUTES: "6.5" # the plan job, measured: run 46339188467 took 6m35s
-  MUTATION_MERGE_MINUTES: "0.5" # the merge job, measured: 20 s in the same run
-  # What a shard spends before its first mutant: 3.2 minutes measured in run 46342472675 (setup
-  # 1.4, generating the mutants 1.1, listing tests and the clean run 1.7), plus a margin.
-  MUTATION_SHARD_OVERHEAD_MINUTES: "4"
-  # Known timeouts (last verdict a timeout) get shards of their own, at most one per core, so each
-  # starts at once instead of after the rest; counted apart from MUTATION_MAX_SHARDS.
-  MUTATION_MAX_TIMEOUT_SHARDS: "6"
+  MUTATION_MAX_SHARDS: "10"
+  # The whole sweep's wall time, from its start to the merged score. Set below the 15 minutes the
+  # sweep aims for (GM-51's budget is 20), so with free runner minutes the plan picks the cap.
+  MUTATION_TARGET_MINUTES: "12"
+  MUTATION_PLAN_MINUTES: "6" # the plan job, measured: run 46387726905 took 6.1 min
+  MUTATION_MERGE_MINUTES: "2" # the merge job with a drift re-test, measured: 1.9 min in the same run
+  # What a shard spends before its first mutant, now that it keeps the plan's mutated tree and
+  # bytecode (setup, checking the tree, listing tests, the clean run): 1.2 to 1.4 minutes measured
+  # in run 46387726905, where it was 2.8 in run 46379816778, plus a margin.
+  MUTATION_SHARD_OVERHEAD_MINUTES: "1.5"
+  # How much slower than its costs the slowest runner of a sweep runs (`shard_budget` in the
+  # script): in run 46379816778 the slowest shard's mutants took a median 1.69 times their cost.
+  MUTATION_RUNNER_SPREAD: "1.7"
+  # Known timeouts (last verdict a timeout) get shards of their own, as few as hold their measured
+  # cost within one shard's budget (GM-72); counted apart from MUTATION_MAX_SHARDS.
+  MUTATION_MAX_TIMEOUT_SHARDS: "2"
   MUTATION_CORES: "4" # cores on one ubuntu-24.04 runner
 
 jobs:
@@ -267,12 +273,19 @@ jobs:
           uv run mutmut results > mutmut-results.txt
           uv run python scripts/mutmut_shards.py plan mutmut-results.txt mutants/mutmut-stats.json .mutmut-costs/costs.json . shards
 
+      # The mutated tree is about fifty times the size of `gdmutant/`. Generating it took a shard
+      # about a minute and compiling it on first import most of another (run 46379816778), so the
+      # plan hands its own copy on: every mutated file with its hash and its source's, and the
+      # bytecode the stats run compiled, made hash-checked so it outlives a new modification time.
+      - name: Record the mutated tree for the shards
+        run: uv run python scripts/mutmut_shards.py tree shards .
+
       - name: Upload the plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutmut-plan
           path: |
-            mutants/**/*.meta
+            mutants/gdmutant/
             mutants/mutmut-stats.json
             shards/
             mutmut-plan.log
@@ -284,7 +297,7 @@ jobs:
     name: Mutation sweep — shard ${{ matrix.shard }}
     needs: plan
     runs-on: ubuntu-24.04
-    # One shard tests about an eighth of the mutants after the stats the plan already collected.
+    # One shard tests its slice of the mutants with the tree and stats the plan already made.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -312,12 +325,22 @@ jobs:
         with:
           name: mutmut-plan
 
+      # Fails unless every mutated file is the plan's, for exactly this checkout's source, then
+      # dates them now: mutmut keeps a mutated copy newer than its source instead of generating it.
+      - name: Keep the plan's mutated tree
+        run: uv run python scripts/mutmut_shards.py check-tree shards .
+
       - name: Check this shard holds the plan's stats
         run: uv run python scripts/mutmut_shards.py check-stats shards mutants/mutmut-stats.json
 
+      # Runners of one sweep differ in speed by about two times (MUTATION_RUNNER_SPREAD), so each
+      # shard names its CPU beside its times.
+      - name: Name this runner's CPU
+        run: grep -m1 "model name" /proc/cpuinfo || true
+
       - name: Run mutmut (report mode)
-        # Stock `mutmut run`, on this shard's names only. It regenerates the mutants from the same
-        # commit, loads the plan's stats instead of collecting them again, runs the clean tests for
+        # Stock `mutmut run`, on this shard's names only. It keeps the plan's mutated tree (checked
+        # above), loads the plan's stats instead of collecting them again, runs the clean tests for
         # its mutants, and tests each named mutant. Surviving mutants make it exit non-zero, which
         # is expected; a baseline failure is caught below and by the check-run step.
         env:
@@ -340,7 +363,7 @@ jobs:
         run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
       - name: Check that the shard got through its baseline and finished
-        run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log
+        run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log shards
 
       # Kept even when the shard failed, timed out or was cancelled, so it still leaves its
       # verdicts, timeouts and per-mutant durations.
@@ -438,12 +461,14 @@ jobs:
         run: |
           mkdir -p .recheck/mutants
           git ls-files -z | xargs -0 cp --parents -t .recheck
+          cp -r plan/mutants/gdmutant .recheck/mutants/
           cp plan/mutants/mutmut-stats.json .recheck/mutants/
           (cd mutants && find . -name '*.meta' -exec cp --parents {} ../.recheck/mutants/ \;)
+          uv run python scripts/mutmut_shards.py check-tree plan/shards .recheck
           uv run python scripts/mutmut_shards.py drift-prepare .recheck lost-survivors.txt
           mapfile -t names < lost-survivors.txt
           (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
-          uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
+          uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log plan/shards
           uv run python scripts/mutmut_shards.py drift-verify .recheck lost-survivors.txt .
 
       - name: Summarize the mutation score

@@ -36,7 +36,13 @@ Subcommands, in the order the workflow runs them:
     plan RESULTS STATS COSTS ROOT OUT list the mutants (`mutmut results`, all "not checked"), cost
                                       them, and write OUT/plan.json and OUT/shard-K.txt; COSTS may
                                       be missing; ROOT holds the freshly generated `mutants/`
-    check-run LOG                     fail unless a mutmut log shows a run that got through its
+    tree OUT ROOT                     record each source file's hash and its mutated copy's in
+                                      OUT/tree.json, and make the stats run's bytecode for the
+                                      mutated tree hash-checked, so a shard can keep both
+    check-tree PLAN_DIR ROOT          fail unless ROOT/mutants holds the plan's mutated tree for
+                                      ROOT's own source, then date it now so mutmut keeps it
+    check-run LOG PLAN_DIR            fail unless a mutmut log shows a run that kept every one of
+                                      the plan's mutated .py files, generated none, got through its
                                       baseline, kept the plan's stats, and finished
     stamp PLAN_DIR SHARD OUT          record which plan and shard a shard's results belong to
     merge PLAN_DIR OUT SHARD_DIR...   check every scheduled mutant got exactly one verdict, from its
@@ -62,9 +68,17 @@ Settings come from the environment: MUTATION_MAX_SHARDS (the cap on normal shard
 MUTATION_MAX_TIMEOUT_SHARDS (the cap on timeout-only shards), MUTATION_TARGET_MINUTES (the wall time
 of the whole sweep, from its start to the merged score), MUTATION_PLAN_MINUTES and
 MUTATION_MERGE_MINUTES (what the plan and merge jobs take, measured),
-MUTATION_SHARD_OVERHEAD_MINUTES (what a shard spends before its first mutant: setup, generation,
-the clean run) and MUTATION_CORES (cores per runner). What is left of the target after the plan,
-the merge and a shard's own overhead is the time a shard has for mutants.
+MUTATION_SHARD_OVERHEAD_MINUTES (what a shard spends before its first mutant: setup, checking the
+plan's tree, the clean run), MUTATION_RUNNER_SPREAD (how much slower than the costs the slowest
+runner of a sweep runs) and MUTATION_CORES (cores per runner). What is left of the target after
+the plan, the merge and a shard's own overhead, on that slowest runner, is the time a shard has
+for mutants.
+
+- **One mutated tree.** The plan generates mutmut's mutated copy of the source once, and every
+  shard and the drift re-test keep it (`tree`, `check-tree`) instead of generating it again, with
+  the bytecode the plan's stats run compiled for it. A shard runs only on a tree whose every file
+  matches the plan's record and whose source matches its own checkout, so it tests the same bytes
+  it would have generated.
 """
 
 from __future__ import annotations
@@ -72,11 +86,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import heapq
+import importlib.util
 import json
 import math
 import os
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +102,10 @@ _RESULT_LINE = re.compile(r"^\s+(?P<name>\S+__mutmut_\d+): (?P<status>.+)$")
 #: The two lines a finished `mutmut run` always prints, before and after its mutant phase.
 _STARTED = "Running mutation testing"
 _FINISHED = re.compile(r"\d+(?:\.\d+)? mutations/second")
+#: The line mutmut prints when it has generated (or kept) the mutated tree.
+_GENERATED = re.compile(
+    r"done in \d+ms \((?P<mutated>\d+) files mutated, \d+ ignored, (?P<kept>\d+) unmodified\)"
+)
 #: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
 #: which tests reach which mutant is no longer the plan's.
 _STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
@@ -226,16 +246,40 @@ def schedule_classes(classes: dict[str, str]) -> dict[str, str]:
     return {n: SCHEDULE.get(n, c) for n, c in classes.items()}
 
 
-def shard_count(
-    total: float, *, cap: int, target_min: float, overhead_min: float, cores: int
-) -> int:
-    """The fewest shards whose mutants fit in the target once `overhead_min` (everything that is
-    not testing mutants: the plan, the merge, a shard's setup) is taken off, capped at the runner
-    limit. With no time left for mutants at all, that is the cap."""
+def shard_budget(
+    *, target_min: float, overhead_min: float, cores: int, spread: float
+) -> float | None:
+    """Core-seconds of measured mutant cost one shard can take and still finish inside the target,
+    or None when the overheads alone fill it.
+
+    `spread` is how much slower than the costs say the slowest runner of a sweep is. The costs are
+    each mutant's own time on whichever runner ran it last, and runners differ: in run 46379816778
+    every mutant of the slowest shard took a median 1.69 times its cost and the fastest 0.77. A
+    shard sized at 1.0 lands on a slow runner as often as not, and the whole sweep waits for it."""
     left = target_min - overhead_min
     if left <= 0:
+        return None
+    return max(1.0, left * 60 * cores / max(spread, 1.0))
+
+
+def shard_count(
+    total: float,
+    *,
+    cap: int,
+    target_min: float,
+    overhead_min: float,
+    cores: int,
+    spread: float = 1.0,
+) -> int:
+    """The fewest shards whose mutants fit in the target once `overhead_min` (everything that is
+    not testing mutants: the plan, the merge, a shard's setup) is taken off, on the slowest runner
+    `spread` allows for (`shard_budget`), capped at the runner limit. With no time left for mutants
+    at all, that is the cap."""
+    budget = shard_budget(
+        target_min=target_min, overhead_min=overhead_min, cores=cores, spread=spread
+    )
+    if budget is None:
         return max(1, cap)
-    budget = max(1.0, left * 60 * cores)  # core-seconds one shard can do
     return max(1, min(cap, math.ceil(total / budget)))
 
 
@@ -253,32 +297,96 @@ def lpt(costs: dict[str, float], shards: int) -> list[list[str]]:
 
 
 def split_timeouts(
-    costs: dict[str, float], classes: dict[str, str], cores: int, cap: int
+    costs: dict[str, float],
+    classes: dict[str, str],
+    cores: int,
+    cap: int,
+    budget: float | None = None,
 ) -> tuple[list[list[str]], list[str]]:
     """(timeout-only shards, known timeouts left for the normal shards).
 
     mutmut tests the named mutants fastest estimate first, so a known timeout (a mutant whose last
     verdict was a timeout) whose tests are quick on paper starts late and then holds its runner long
-    after the rest are done. A shard that holds only known timeouts, at most one per core, starts
-    every one of them at once and runs nothing else, so the order cannot matter and no core is
-    shared. They are balanced by their measured cost. Beyond ``cap`` such shards, the rest of the
-    known timeouts go to the normal shards. Only where a mutant runs changes, never how it is
-    judged.
+    after the rest are done. A shard that holds only known timeouts runs nothing else, so none of
+    them waits behind cheaper mutants. Only where a mutant runs changes, never how it is judged.
+
+    With a `budget` (what one timeout-only shard may take, `timeout_budget`), the timeouts get the
+    fewest such shards that hold their measured cost inside it, at most ``cap``, filled longest
+    first onto the least loaded one. When that packing leaves one over, it is tried again with one
+    more shard, up to ``cap``. A timeout now ends in about 45 s (ADR-0023's hang guard), so
+    a shard holds as many as fit, several per core one after another, rather than one per core:
+    GM-72 measured five one-per-core shards in run 46379816778 that each did 1.6 to 3.1
+    core-minutes of work behind about 2.6 minutes of setup. A timeout that fits no shard (every one
+    is already at the budget and the cap is reached) goes to the normal shards.
+
+    With no budget (the overheads alone fill the target), each shard holds at most one timeout per
+    core, so all of them start at once, and the rest go to the normal shards.
     """
     known = sorted((n for n in costs if classes.get(n) == "timeout"), key=lambda n: (-costs[n], n))
-    count = min(cap, math.ceil(len(known) / cores)) if cores > 0 else 0
-    shards: list[list[str]] = [[] for _ in range(count)]
-    loads = [0.0] * count
-    left = []
-    for name in known:
-        open_shards = [k for k in range(count) if len(shards[k]) < cores]
-        if not open_shards:
-            left.append(name)
-            continue
-        k = min(open_shards, key=lambda j: (loads[j], j))
-        shards[k].append(name)
-        loads[k] += costs[name]
-    return [sorted(x) for x in shards], left
+    if not known or cap <= 0 or cores <= 0:
+        return [], known
+    if budget is None:
+        count = min(cap, math.ceil(len(known) / cores))
+        room = cores
+    else:
+        count = min(cap, max(1, math.ceil(sum(costs[n] for n in known) / budget)))
+        room = len(known)
+
+    def pack(count: int) -> tuple[list[list[str]], list[str]]:
+        shards: list[list[str]] = [[] for _ in range(count)]
+        loads = [0.0] * count
+        left = []
+        for name in known:
+            open_shards = [k for k in range(count) if len(shards[k]) < room]
+            if budget is not None:
+                open_shards = [
+                    k for k in open_shards if not shards[k] or loads[k] + costs[name] <= budget
+                ]
+            if not open_shards:
+                left.append(name)
+                continue
+            k = min(open_shards, key=lambda j: (loads[j], j))
+            shards[k].append(name)
+            loads[k] += costs[name]
+        return [sorted(x) for x in shards if x], left
+
+    shards, left = pack(count)
+    # A total that fits `count` budgets can still fail to pack into them (three 6 s timeouts in
+    # two 10 s budgets), so a leftover gets one more shard while the cap has room.
+    while budget is not None and left and count < cap:
+        count += 1
+        shards, left = pack(count)
+    return shards, left
+
+
+def timeout_budget(
+    costs: dict[str, float],
+    schedules: dict[str, str],
+    budget: float | None,
+    *,
+    cap: int,
+    target_min: float,
+    overhead_min: float,
+    cores: int,
+    spread: float,
+) -> float | None:
+    """What one timeout-only shard may hold: the shard budget, or what each normal shard will
+    hold anyway, whichever is more. The normal shards set the sweep's wall time once the cap binds
+    them, so a timeout-only shard filled to their load finishes no later, and a known timeout
+    that spills into a normal shard instead runs late there. Run 46390227714's plan spilled 4 of
+    its 20 timeouts with the bare budget (353 core-seconds); its normal shards held 537 each."""
+    if budget is None:
+        return None
+    rest = sum(c for n, c in costs.items() if schedules.get(n) != "timeout")
+    count = shard_count(
+        rest,
+        cap=cap,
+        target_min=target_min,
+        overhead_min=overhead_min,
+        cores=cores,
+        spread=spread,
+    )
+    return max(budget, rest / count)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -335,20 +443,43 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     last = _read_costs(costs_path)
     names = sorted(statuses)
     costs, classes, info = costs_for(names, stats, last, function_hashes(_metas(root)))
-    cap = _env_int("MUTATION_MAX_SHARDS", 8)
-    target = _env_float("MUTATION_TARGET_MINUTES", 15)
-    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6.5)
-    merge_min = _env_float("MUTATION_MERGE_MINUTES", 0.5)
-    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 4)
-    timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 6)
+    # The defaults are mutation.yml's own settings (a test holds them equal).
+    cap = _env_int("MUTATION_MAX_SHARDS", 10)
+    target = _env_float("MUTATION_TARGET_MINUTES", 12)
+    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6)
+    merge_min = _env_float("MUTATION_MERGE_MINUTES", 2)
+    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 1.5)
+    timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 2)
+    spread = _env_float("MUTATION_RUNNER_SPREAD", 1.7)
     overhead = plan_min + merge_min + shard_min
     cores = _env_int("MUTATION_CORES", 4)
-    timeout_parts, left = split_timeouts(costs, schedule_classes(classes), cores, timeout_cap)
+    budget = shard_budget(target_min=target, overhead_min=overhead, cores=cores, spread=spread)
+    timeout_parts, left = split_timeouts(
+        costs,
+        schedule_classes(classes),
+        cores,
+        timeout_cap,
+        timeout_budget(
+            costs,
+            schedule_classes(classes),
+            budget,
+            cap=cap,
+            target_min=target,
+            overhead_min=overhead,
+            cores=cores,
+            spread=spread,
+        ),
+    )
     held = {n for part in timeout_parts for n in part}
     rest = {n: c for n, c in costs.items() if n not in held}
     count = min(
         shard_count(
-            sum(rest.values()), cap=cap, target_min=target, overhead_min=overhead, cores=cores
+            sum(rest.values()),
+            cap=cap,
+            target_min=target,
+            overhead_min=overhead,
+            cores=cores,
+            spread=spread,
         ),
         len(rest),
     )
@@ -368,6 +499,7 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
             "shard_overhead_minutes": shard_min,
             "cores": cores,
             "max_timeout_shards": timeout_cap,
+            "runner_spread": spread,
         },
         "timeouts_in_normal_shards": sorted(left),
         "deferred": [],  # version 1 runs every class now; a later stage lists what it holds back
@@ -423,9 +555,23 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     return 0
 
 
-def run_problem(text: str) -> str | None:
-    """None when a mutmut log shows a run that passed its baseline, kept the plan's stats and
-    finished, else why not."""
+def run_problem(text: str, kept: int) -> str | None:
+    """None when a mutmut log shows a run that kept the plan's `kept` mutated `.py` files, passed
+    its baseline, kept the plan's stats and finished, else why not.
+
+    Keeping the plan's tree is only a speed-up, so when it stops working (a mutmut whose keep rule
+    is no longer "the mutated copy is newer than its source", or a run that generates the tree
+    again for any other reason) every verdict is still sound and nothing else would say so. This
+    makes it loud instead."""
+    generated = _GENERATED.search(text)
+    if generated is None:
+        return "mutmut's log does not say how it got its mutated tree"
+    if int(generated["mutated"]) != 0 or int(generated["kept"]) != kept:
+        return (
+            f"mutmut did not keep the plan's mutated tree: it generated {generated['mutated']} "
+            f"file(s) and kept {generated['kept']}, where it should have kept all {kept} of the "
+            "plan's mutated .py files and generated none"
+        )
     if _STARTED not in text:
         return "mutmut never reached its mutation phase (the baseline did not complete)"
     moved = _STATS_MOVED.search(text)
@@ -439,17 +585,24 @@ def run_problem(text: str) -> str | None:
     return None
 
 
-def cmd_check_run(log: Path) -> int:
+def cmd_check_run(log: Path, plan_dir: Path) -> int:
     try:
         text = log.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         print(f"::error::cannot read the mutmut log {log}: {exc}")
         return 1
-    problem = run_problem(text)
+    tree = _read_tree(plan_dir)
+    if tree is None:
+        return 1
+    kept = sum(1 for rel in tree["files"] if rel.endswith(".py"))
+    problem = run_problem(text, kept)
     if problem:
         print(f"::error::{log}: {problem}")
         return 1
-    print(f"{log}: mutmut got through its baseline, kept the plan's stats, and finished.")
+    print(
+        f"{log}: mutmut kept the plan's {kept} mutated files, got through its baseline, kept the "
+        "plan's stats, and finished."
+    )
     return 0
 
 
@@ -485,6 +638,210 @@ def cmd_check_stats(plan_dir: Path, stats: Path) -> int:
         return 1
     print(f"{stats} matches the plan's stats.")
     return 0
+
+
+#: The plan's record of the mutated tree it generated, next to plan.json.
+TREE_NAME = "tree.json"
+TREE_FORMAT = 1
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _source_paths(root: Path) -> list[str]:
+    """mutmut's `source_paths` from `root/pyproject.toml`: the directories it mutates."""
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    paths = config.get("tool", {}).get("mutmut", {}).get("source_paths")
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        raise ValueError(f"{root / 'pyproject.toml'} names no [tool.mutmut] source_paths")
+    return paths
+
+
+def _sources(root: Path, dirs: list[str], pattern: str = "*") -> list[str]:
+    """Every file under `dirs` that mutmut copies or mutates (all of them, `.py` or not), relative
+    to `root`, as posix paths. Bytecode caches are left out: they are not source."""
+    return sorted(
+        p.relative_to(root).as_posix()
+        for d in dirs
+        for p in (root / d).rglob(pattern)
+        if p.is_file() and "__pycache__" not in p.relative_to(root).parts
+    )
+
+
+def relabel_pyc(source: Path) -> bool:
+    """Turn the bytecode the plan's stats run wrote for `source` into a hash-checked one (PEP 552),
+    so a shard can use it although its copy of `source` has a new modification time.
+
+    Python trusts a timestamp-checked `.pyc` while its header names the source's modification
+    second and size, and only then: that is the check this repeats before it changes anything,
+    with one more, that the `.pyc` was written strictly after the source (a rewrite inside the
+    same second, at the same size, passes Python's own check). Strictly, because a file clock
+    ticks coarsely: on a Windows runner a source rewritten just after its `.pyc` was written
+    carried the very same timestamp in 32 of 200 tries, so a tie cannot tell which came first and
+    is refused. The plan compiles long after it generates, so its `.pyc` files are never tied. The
+    compiled code is kept byte for byte; only the header changes, to the form `py_compile`'s
+    ``CHECKED_HASH`` mode writes, which makes every later import hash the source and recompile on
+    any difference. A `.pyc` that fails the check is removed, so nothing stale is handed on.
+    Returns whether `source` now has a hash-checked `.pyc`."""
+    pyc = Path(importlib.util.cache_from_source(str(source)))
+    try:
+        data = pyc.read_bytes()
+    except OSError:
+        return False
+    stat = source.stat()
+    header_ok = (
+        pyc.stat().st_mtime_ns > stat.st_mtime_ns
+        and len(data) > 16
+        and data[:4] == importlib.util.MAGIC_NUMBER
+        and int.from_bytes(data[4:8], "little") == 0
+        and int.from_bytes(data[8:12], "little") == int(stat.st_mtime) & 0xFFFFFFFF
+        and int.from_bytes(data[12:16], "little") == stat.st_size & 0xFFFFFFFF
+    )
+    if not header_ok:
+        pyc.unlink()
+        return False
+    checked_hash = 0b11  # PEP 552: hash-based, and checked against the source on every import
+    flags = checked_hash.to_bytes(4, "little")
+    pyc.write_bytes(data[:4] + flags + importlib.util.source_hash(source.read_bytes()) + data[16:])
+    return True
+
+
+def cmd_tree(out: Path, root: Path) -> int:
+    """Record the mutated tree the plan generated, so a shard can keep it instead of generating
+    it again: each source file's hash, and the hash of mutmut's mutated copy of it.
+
+    mutmut skips generating a file whose mutated copy is newer than its source, so a shard that
+    has the plan's copies runs on exactly the bytes the plan generated, from the same commit.
+    `check-tree` proves that before mutmut sees them. Also makes the bytecode the stats run left
+    hash-checked (`relabel_pyc`), so a shard does not compile the mutated tree again either."""
+    dirs = _source_paths(root)
+    files = {}
+    pycs = {}
+    for rel in _sources(root, dirs):
+        mutated = root / "mutants" / rel
+        if not mutated.is_file():
+            print(f"::error::{rel} has no mutated copy under {root / 'mutants'}")
+            return 1
+        files[rel] = {"source": _sha256(root / rel), "mutated": _sha256(mutated)}
+        if rel.endswith(".py") and relabel_pyc(mutated):
+            pyc = _pyc_of(mutated)
+            pycs[pyc.relative_to(root / "mutants").as_posix()] = _sha256(pyc)
+    if not files:
+        print(f"::error::no source file under {dirs}, so there is no mutated tree to record")
+        return 1
+    out.mkdir(parents=True, exist_ok=True)
+    tree = {
+        "format": TREE_FORMAT,
+        "source_paths": dirs,
+        "files": files,
+        "python": sys.version,
+        "pycs": pycs,
+    }
+    (out / TREE_NAME).write_text(json.dumps(tree, indent=1), encoding="utf-8")
+    print(
+        f"Recorded {len(files)} mutated files; {len(pycs)} of them keep hash-checked bytecode "
+        "for the shards."
+    )
+    return 0
+
+
+def _pyc_of(source: Path) -> Path:
+    return Path(importlib.util.cache_from_source(str(source)))
+
+
+def drop_unrecorded_pycs(tree: dict[str, Any], root: Path) -> tuple[int, int]:
+    """(bytecode files kept, removed) under `root/mutants/`'s source paths.
+
+    A `.pyc` is kept only when the plan recorded it, byte for byte, and this is the Python that
+    compiled it (`sys.version`, patch release included). Its header proves only which source it
+    claims to be for; a `.pyc` with that header and another module's code in it would import
+    the wrong code. Anything else is removed so Python compiles the source again: a damaged cache
+    costs time, never a verdict."""
+    recorded = tree.get("pycs") if tree.get("python") == sys.version else None
+    if not isinstance(recorded, dict):
+        recorded = {}
+    base = root / "mutants"
+    kept = removed = 0
+    for directory in tree.get("source_paths", []):
+        for pyc in sorted((base / directory).rglob("*.pyc")):
+            if recorded.get(pyc.relative_to(base).as_posix()) == _sha256(pyc):
+                kept += 1
+            else:
+                pyc.unlink()
+                removed += 1
+    return kept, removed
+
+
+def tree_problems(tree: dict[str, Any], root: Path) -> list[str]:
+    """Why the mutated tree under `root/mutants/` is not the plan's own for this checkout."""
+    if tree.get("format") != TREE_FORMAT or not isinstance(tree.get("files"), dict):
+        return ["the plan's tree record is not one this version wrote"]
+    files: dict[str, dict[str, str]] = tree["files"]
+    if not files:
+        return ["the plan's tree record lists no file"]
+    problems = []
+    here = set(_sources(root, list(tree.get("source_paths", []))))
+    for rel in sorted(here - set(files)):
+        problems.append(f"{rel} is in this checkout but not in the plan's tree")
+    copies = set(_sources(root / "mutants", list(tree.get("source_paths", [])), "*.py"))
+    for rel in sorted(copies - set(files)):
+        problems.append(f"{rel} is in the mutated tree but is no source file the plan recorded")
+    for rel, want in sorted(files.items()):
+        source, mutated = root / rel, root / "mutants" / rel
+        if not source.is_file():
+            problems.append(f"{rel} is in the plan's tree but not in this checkout")
+        elif _sha256(source) != want.get("source"):
+            problems.append(f"{rel} differs from the source the plan generated its mutants from")
+        if not mutated.is_file():
+            problems.append(f"{rel}'s mutated copy did not arrive with the plan")
+        elif _sha256(mutated) != want.get("mutated"):
+            problems.append(f"{rel}'s mutated copy is not the one the plan generated")
+    return problems
+
+
+def cmd_check_tree(plan_dir: Path, root: Path) -> int:
+    """Fail unless `root/mutants/` holds the plan's mutated tree for exactly this checkout's
+    source, then date every mutated copy now, so mutmut keeps it rather than generating it again.
+
+    Each mutated file is checked against the hash the plan recorded and each source file against
+    the source it was generated from, so a shard tests exactly the mutants the plan listed, and no
+    copy is kept for a source that differs. A file the check cannot vouch for fails the job: it
+    could only come from a different commit or a damaged download."""
+    tree = _read_tree(plan_dir)
+    if tree is None:
+        return 1
+    problems = tree_problems(tree, root)
+    if problems:
+        for problem in problems:
+            print(f"::error::{problem}")
+        return 1
+    for rel in tree["files"]:
+        os.utime(root / "mutants" / rel)
+    kept, removed = drop_unrecorded_pycs(tree, root)
+    if removed:
+        print(
+            f"::warning::removed {removed} bytecode file(s) the plan did not record; "
+            "this shard compiles them again"
+        )
+    print(
+        f"Kept the plan's {len(tree['files'])} mutated files: each matches the plan, from the "
+        f"same source as this checkout. Kept {kept} bytecode file(s) the plan recorded, and "
+        f"removed {removed} it did not, for Python to compile again."
+    )
+    return 0
+
+
+def _read_tree(plan_dir: Path) -> dict[str, Any] | None:
+    try:
+        tree = json.loads((plan_dir / TREE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"::error::cannot read the plan's tree record in {plan_dir}: {exc}")
+        return None
+    if not isinstance(tree, dict) or not isinstance(tree.get("files"), dict):
+        print(f"::error::{plan_dir / TREE_NAME} is not a tree record this version wrote")
+        return None
+    return tree
 
 
 STAMP_NAME = "shard-stamp.json"
@@ -925,8 +1282,8 @@ def main(argv: list[str]) -> int:
         return cmd_last_commit(Path(argv[1]))
     if len(argv) == 6 and argv[0] == "plan":
         return cmd_plan(*(Path(a) for a in argv[1:]))
-    if len(argv) == 2 and argv[0] == "check-run":
-        return cmd_check_run(Path(argv[1]))
+    if len(argv) == 3 and argv[0] == "check-run":
+        return cmd_check_run(Path(argv[1]), Path(argv[2]))
     if len(argv) == 4 and argv[0] == "stamp":
         return cmd_stamp(Path(argv[1]), int(argv[2]), Path(argv[3]))
     if len(argv) >= 3 and argv[0] == "merge":
@@ -944,6 +1301,10 @@ def main(argv: list[str]) -> int:
         return cmd_drift_prepare(Path(argv[1]), Path(argv[2]))
     if len(argv) >= 3 and argv[0] == "guard":
         return cmd_guard(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
+    if len(argv) == 3 and argv[0] == "tree":
+        return cmd_tree(Path(argv[1]), Path(argv[2]))
+    if len(argv) == 3 and argv[0] == "check-tree":
+        return cmd_check_tree(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "summary":
         return cmd_summary(Path(argv[1]), Path(argv[2]))
     print(__doc__, file=sys.stderr)
