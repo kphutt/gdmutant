@@ -93,7 +93,9 @@ it rather than generating and compiling it again. `scripts/mutmut_shards.py` has
 including the classes and the pending state that later stages can use. A pending mutant has no
 verdict from the sweep, and `scripts/check_mutmut_stats.py` counts it as not killed: the score is
 killed / (killed + survived + pending), printed as "at least" with the pending count beside it, and
-no number from such a sweep goes into the notes, the README or a badge. With nothing pending, which
+no number from such a sweep goes into the notes, the README or a badge. It counts pending from the
+`.meta` files beside the stats file, and fails with no score when they do not hold every mutant the
+stats file counts. With nothing pending, which
 is every sweep today, that is killed / (killed + survived), printed as before
 ([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A pull request never gets a
 sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during

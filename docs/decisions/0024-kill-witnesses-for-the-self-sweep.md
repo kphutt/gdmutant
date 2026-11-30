@@ -462,6 +462,14 @@ saving may not repay the second pass. Step 3's thresholds decide.
   scored lower, never higher. Not mutmut's `total` less the stats file's buckets: mutmut 3.8.1
   adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it, so that
   subtraction would score a caught mutant as pending.
+- 2026-11-30 — step 1: `check_mutmut_stats.py` reads the `.meta` files in the stats file's own
+  directory, and when they hold a different number of mutants than the stats file's `total`
+  (none at all included), it prints no score and fails, rather than printing the score marked
+  unverified — judgment call: mutmut's `total` is the number of mutants in those files, so a
+  mismatch means the results are missing, half written or another tree's, and a pending count
+  read from them may be too low, so the score may be too high. A failed step also saves no costs,
+  the same as any other failed check, and a printed number marked unverified could still be copied
+  into the notes. Run 46432870391's files hold 8,951 mutants, its `total`.
 
 ## Alternatives considered
 

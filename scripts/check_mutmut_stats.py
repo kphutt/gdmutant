@@ -11,16 +11,22 @@ time. "Not checked" is the part of `total` those buckets leave over.
 In a sweep that tested some mutants, a mutant with no exit code is **pending** (ADR-0024): it has
 no verdict from this sweep, and no older one is shown in its place. The sharded merge fails unless
 every mutant the plan scheduled has a verdict, so only a mutant the plan deferred is left without
-one. The count comes from the `.meta` files beside the stats file, through the same function the
-merge summary uses (`mutmut_shards.pending_mutants`), and not from `total` less the buckets:
+one. The count comes from the `.meta` files under the stats file's own directory, through the
+same function the merge summary uses (`mutmut_shards.pending_of`), and not from `total` less the
+buckets:
 mutmut 3.8.1 adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it.
 Leaving pending mutants out of the score would raise it whenever they hide survivors, so the score
 counts each one as not killed, killed / (killed + survived + pending), and calls it a lower
 bound ("at least") with the pending count beside it. With nothing pending that is
 killed / (killed + survived), printed exactly as it was before pending existed.
 
+Those `.meta` files must hold exactly the mutants `total` counts (mutmut's `total` is the number
+of mutants in them). When they are missing or hold a different number, the pending count cannot be
+trusted, so no score is printed and the script fails rather than show a score that may be too high.
+
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
-Prints the Markdown summary, and exits 1 when no mutant has an outcome or there is no stats file.
+Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, or
+the `.meta` files beside it do not hold every mutant it counts.
 """
 
 from __future__ import annotations
@@ -57,9 +63,31 @@ def _shards() -> ModuleType:
     return module
 
 
+def read_codes(stats_path: Path) -> dict[str, int | None]:
+    """Each mutant's exit code, from the `.meta` files under the stats file's own directory (the
+    `mutants/` directory mutmut writes both into)."""
+    codes: dict[str, int | None] = _shards().mutant_codes(stats_path.parent)
+    return codes
+
+
 def pending_count(stats_path: Path) -> int:
     """How many mutants have no verdict, from the `.meta` files under the stats file's directory."""
-    return len(_shards().pending_mutants(stats_path.parent.parent))
+    return len(_shards().pending_of(read_codes(stats_path)))
+
+
+def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
+    """The failure when the `.meta` files do not account for every mutant in `total`. mutmut's
+    `total` is the number of mutants in its `.meta` files, so a different count means the files
+    are missing, from another tree or half written, and a pending count read from them could be
+    too low. A score then could be too high, so none is printed, and the job fails."""
+    return (
+        "## Mutation testing (mutmut) \N{EM DASH} SCORE UNVERIFIED\n\n"
+        f"mutmut's stats file counts **{stats.get('total', 0)} mutants**, but the `.meta` files "
+        f"beside it hold **{counted}**, so the number of pending mutants cannot be known and no "
+        "score is printed. This job fails: a score read from missing or mismatched results could "
+        "be higher than the truth.\n",
+        1,
+    )
 
 
 def summarize(stats: dict[str, int] | None, pending: int = 0) -> tuple[str, int]:
@@ -102,7 +130,10 @@ def summarize(stats: dict[str, int] | None, pending: int = 0) -> tuple[str, int]
 def main(argv: list[str]) -> int:
     path = Path(argv[0]) if argv else DEFAULT_STATS
     stats = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    text, code = summarize(stats, pending_count(path) if stats else 0)
+    codes = read_codes(path) if stats else {}
+    text, code = summarize(stats, len(_shards().pending_of(codes)))
+    if code == 0 and stats is not None and len(codes) != stats.get("total", 0):
+        text, code = unverified(stats, len(codes))
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     sys.stdout.write(text)
     return code

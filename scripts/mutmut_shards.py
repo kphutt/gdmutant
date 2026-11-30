@@ -632,7 +632,11 @@ def cmd_check_run(log: Path, plan_dir: Path) -> int:
 
 def _metas(root: Path) -> dict[str, dict]:
     """Relative `.meta` path -> contents, under `root/mutants/`."""
-    base = root / "mutants"
+    return _metas_in(root / "mutants")
+
+
+def _metas_in(base: Path) -> dict[str, dict]:
+    """Relative `.meta` path -> contents, under `base` (a `mutants/` directory)."""
     return {
         p.relative_to(base).as_posix(): json.loads(p.read_text(encoding="utf-8"))
         for p in sorted(base.rglob("*.meta"))
@@ -640,16 +644,30 @@ def _metas(root: Path) -> dict[str, dict]:
 
 
 def _codes(root: Path) -> dict[str, int | None]:
-    return {n: c for meta in _metas(root).values() for n, c in meta["exit_code_by_key"].items()}
+    return mutant_codes(root / "mutants")
+
+
+def mutant_codes(mutants_dir: Path) -> dict[str, int | None]:
+    """Each mutant's exit code (None: no verdict), from the `.meta` files under `mutants_dir`."""
+    return {
+        n: c
+        for meta in _metas_in(mutants_dir).values()
+        for n, c in meta["exit_code_by_key"].items()
+    }
 
 
 def pending_mutants(root: Path) -> list[str]:
-    """The mutants under `root/mutants/` with no verdict: exit code None in their `.meta` file,
-    which mutmut calls "not checked" (ADR-0024's pending). The one definition of pending, used by
-    this script's summary and by `check_mutmut_stats.py`'s score. It is read from the exit codes,
-    not from mutmut's stats file, whose `total` also counts verdicts it writes no bucket for (a
-    mutant its type check caught, exit 37, in mutmut 3.8.1)."""
-    return sorted(n for n, c in _codes(root).items() if c is None)
+    """The mutants under `root/mutants/` with no verdict (see `pending_of`)."""
+    return pending_of(_codes(root))
+
+
+def pending_of(codes: dict[str, int | None]) -> list[str]:
+    """The mutants with no verdict: exit code None in their `.meta` file, which mutmut calls "not
+    checked" (ADR-0024's pending). The one definition of pending, used by this script's summary
+    and by `check_mutmut_stats.py`'s score. It is read from the exit codes, not from mutmut's stats
+    file, whose `total` also counts verdicts it writes no bucket for (a mutant its type check
+    caught, exit 37, in mutmut 3.8.1)."""
+    return sorted(n for n, c in codes.items() if c is None)
 
 
 def _plan_sha(plan_dir: Path) -> str:

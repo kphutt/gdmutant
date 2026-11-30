@@ -64,7 +64,11 @@ def test_a_sweep_with_nothing_scorable_has_no_score_but_is_not_a_failure() -> No
 def test_main_reads_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "stats.json"
     assert stats_check.main([str(path)]) == 1  # no file
-    path.write_text(json.dumps({**FAILED_BASELINE, "killed": 1}), encoding="utf-8")
+    path.write_text(json.dumps({**FAILED_BASELINE, "killed": 1, "total": 1}), encoding="utf-8")
+    # The `.meta` files sit in the stats file's own directory and hold every mutant it counts.
+    (tmp_path / "x.py.meta").write_text(
+        json.dumps({"exit_code_by_key": {"x.x_f__mutmut_1": 1}}), encoding="utf-8"
+    )
     assert stats_check.main([str(path)]) == 0
     assert "Score" in capsys.readouterr().out
 
@@ -184,10 +188,10 @@ def test_nothing_pending_prints_exactly_what_the_last_sweep_printed(
 ) -> None:
     # The same counts read both ways: with every mutant judged, the summary is byte for byte the
     # one run 46432870391 printed, and only a mutant with no verdict turns it into a lower bound.
-    judged = _sweep(tmp_path / "judged", _codes(3, 1), SWEEP_46432870391)
+    judged = _sweep(tmp_path / "judged", _codes(8950, 1), SWEEP_46432870391)
     assert stats_check.main([str(judged)]) == 0
     assert capsys.readouterr().out == SWEEP_46432870391_SUMMARY
-    held = _sweep(tmp_path / "held", _codes(3, 1, held=None), SWEEP_46432870391)
+    held = _sweep(tmp_path / "held", _codes(8950, 0, held=None), SWEEP_46432870391)
     assert stats_check.main([str(held)]) == 0
     assert "at least" in capsys.readouterr().out
 
@@ -199,3 +203,48 @@ def test_pending_alone_still_scores_and_a_failed_baseline_is_not_pending() -> No
     # Every mutant without a verdict is a failed baseline, never a sweep that is all pending.
     text, code = stats_check.summarize(FAILED_BASELINE, pending=7730)
     assert code == 1 and "pending" not in text
+
+
+def test_no_meta_files_beside_the_stats_file_prints_no_score_and_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Nothing to count pending from: a score here could hide pending survivors, so none is shown.
+    path = tmp_path / "mutants" / "mutmut-cicd-stats.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 101}),
+        encoding="utf-8",
+    )
+    assert stats_check.main([str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "SCORE UNVERIFIED" in out and "**101 mutants**" in out and "hold **0**" in out
+    assert "**Score:**" not in out
+
+
+def test_meta_files_that_miss_a_mutant_the_stats_count_print_no_score_and_fail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stats = {**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 101}
+    path = _sweep(tmp_path, _codes(90, 10), stats)  # 100 mutants in the `.meta` files, not 101
+    assert stats_check.main([str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "SCORE UNVERIFIED" in out and "hold **100**" in out and "**Score:**" not in out
+
+
+def test_meta_files_are_read_from_the_stats_files_own_directory_whatever_its_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The stats file need not sit in a directory called `mutants`: its `.meta` files are the ones
+    # beside it, never `<its grandparent>/mutants`, which may be missing or another tree's.
+    out_dir = tmp_path / "out"
+    meta = out_dir / "gdmutant" / "x.py.meta"
+    meta.parent.mkdir(parents=True)
+    meta.write_text(json.dumps({"exit_code_by_key": _codes(90, 10, held=None)}), encoding="utf-8")
+    path = out_dir / "stats.json"
+    path.write_text(
+        json.dumps({**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 101}),
+        encoding="utf-8",
+    )
+    assert stats_check.pending_count(path) == 1
+    assert stats_check.main([str(path)]) == 0
+    assert "**Score:** at least 89.1%" in capsys.readouterr().out
