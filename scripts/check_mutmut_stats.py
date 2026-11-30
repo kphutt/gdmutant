@@ -26,7 +26,7 @@ trusted, so no score is printed and the script fails rather than show a score th
 
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
 Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, or
-the `.meta` files beside it do not hold every mutant it counts.
+the `.meta` files beside it hold a different number of mutants than it counts.
 """
 
 from __future__ import annotations
@@ -76,10 +76,10 @@ def pending_count(stats_path: Path) -> int:
 
 
 def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
-    """The failure when the `.meta` files do not account for every mutant in `total`. mutmut's
-    `total` is the number of mutants in its `.meta` files, so a different count means the files
-    are missing, from another tree or half written, and a pending count read from them could be
-    too low. A score then could be too high, so none is printed, and the job fails."""
+    """The failure when the `.meta` files hold a different number of mutants than `total` counts.
+    mutmut's `total` is the number of mutants in its `.meta` files, so a different count means the
+    files are missing, from another tree or half written, and a pending count read from them could
+    be too low. A score then could be too high, so none is printed, and the job fails."""
     return (
         "## Mutation testing (mutmut) \N{EM DASH} SCORE UNVERIFIED\n\n"
         f"mutmut's stats file counts **{stats.get('total', 0)} mutants**, but the `.meta` files "
