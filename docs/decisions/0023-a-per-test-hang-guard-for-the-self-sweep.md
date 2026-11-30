@@ -89,15 +89,34 @@ limit), and the closest passing call as a share of its limit.
   too. It would also be a new dependency for a few dozen lines.
 
 ## Consequences
-- The longest single mutant in the reference sweep goes from 699 s to at most about 63 s for the
-  hanging test plus the tests that ran before it. The pool mutants stop at about 40 s instead of 80.
+Measured on two cold sweeps of the same code on one 4-core runner, with the guard off (CI run
+46356446500) and on (CI run 46365374571):
+
+| | Guard off | Guard on |
+|---|---|---|
+| Timeouts | 18 | 22 |
+| Core-minutes spent on timeouts | 33.6 | 12.3 |
+| Longest single mutant | 732 s (`_StreamTail._feed` 59) | 76 s (`_run_pool` 131, stopped by mutmut's own limit) |
+| Core-minutes for the whole sweep | 159.9 | 102.2 |
+| Mutmut step, wall clock | 57 min | 37 min |
+
+- The guard stopped 19 runs, every one after about 30 to 35 s, and wrote each one's thread stacks.
+  The passing test that came closest to its limit used a third of it (10.0 s of 30.0 s), and 8,512
+  of the 8,557 runs that logged a passing test stayed under a tenth.
+- Four verdicts changed, none of them a survivor turned detected by the guard alone. Three were
+  kills that now end as timeouts sooner (`_wait_bounded` 34 and `run_bounded` 11, whose tests assert
+  a stop within 30 s; `_run_pool` 131, a kill in 0.3 s before that this time waited on the runner's
+  real load average past mutmut's own limit, with no single test past the guard's). One survivor
+  became a timeout: `_run_pool` 69 (`work.get(timeout=None)`), whose stacks show a worker blocked in
+  `queue.get` and the join waiting on it. It is a race the mutant opens: it timed out in the
+  reference sweep too (84 s) and survived the guard-off sweep in 5 s.
+- The timeout count does not fall on its own: a hang is still a timeout, only a shorter one.
 - A hang leaves its thread stacks in `mutants/mutmut-hang-guard/`, so the next diagnosis starts
   from where it hung instead of from the mutated source.
-- The timeout count does not fall on its own: a hang is still a timeout, only a shorter one.
 
 ## When to revisit
 - A sweep's closest call goes above half its limit, or a survivor of an earlier sweep comes back as
-  a timeout: raise the floor or the factor.
+  a timeout without stacks that show a hang: raise the floor or the factor.
 - mutmut gains a per-test limit of its own.
 - A test whose command or wait runs longer than 30 s without asserting how long it took: either
   give it that assertion or raise the floor above its wait.
