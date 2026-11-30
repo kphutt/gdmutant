@@ -175,6 +175,17 @@ def estimates(names: list[str], stats: dict[str, Any]) -> dict[str, float]:
     return {n: sum(durations.get(t, 0.0) for t in reach.get(function_of(n), ())) for n in names}
 
 
+def is_seconds(value: Any) -> bool:
+    """Whether `value` is a usable number of seconds: a finite, non-negative int or float. A bool is
+    an int to Python, and NaN or infinity compare false with 0, so each is ruled out by name."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    )
+
+
 def valid_costs(data: Any) -> dict[str, Any] | None:
     """`data` when it is a costs file this version can read, else None (the plan then estimates)."""
     if not isinstance(data, dict) or data.get("format") not in READABLE_COSTS_FORMATS:
@@ -185,16 +196,14 @@ def valid_costs(data: Any) -> dict[str, Any] | None:
     for entry in mutants.values():
         if not isinstance(entry, dict):
             return None
-        seconds = entry.get("seconds")
-        if not isinstance(seconds, (int, float)) or seconds < 0:
+        if not is_seconds(entry.get("seconds")):
             return None
         if not isinstance(entry.get("class"), str):
             return None
         if "witness" in entry or "witness_seconds" in entry:
-            secs = entry.get("witness_seconds")
-            if not isinstance(entry.get("witness"), str) or not isinstance(secs, (int, float)):
+            if not isinstance(entry.get("witness"), str):
                 return None
-            if secs < 0:
+            if not is_seconds(entry.get("witness_seconds")):
                 return None
     return data
 
@@ -1317,7 +1326,11 @@ def cmd_costs(
     for meta in metas.values():
         durations = meta.get("durations_by_key", {})
         for name, code in meta["exit_code_by_key"].items():
-            if code is not None and name in durations and hashes.get(name) is not None:
+            if (
+                code is not None
+                and is_seconds(durations.get(name))
+                and hashes.get(name) is not None
+            ):
                 mutants[name] = {
                     "seconds": round(float(durations[name]), 3),
                     "class": class_of(code),
@@ -1326,14 +1339,14 @@ def cmd_costs(
                 if name in unconfirmed and isinstance(unconfirmed[name], str):
                     mutants[name]["schedule"] = unconfirmed[name]
                 witness = found.get(name)
-                if class_of(code) == "killed" and witness is not None:
-                    secs = witness.get("secs")
+                # A witness without a usable time is left out whole, so the pair stays matched.
+                if (
+                    class_of(code) == "killed"
+                    and witness is not None
+                    and is_seconds(witness.get("secs"))
+                ):
                     mutants[name]["witness"] = witness["test"]
-                    mutants[name]["witness_seconds"] = (
-                        round(float(secs), 3)
-                        if isinstance(secs, (int, float)) and secs >= 0
-                        else 0.0
-                    )
+                    mutants[name]["witness_seconds"] = round(float(witness["secs"]), 3)
     if not mutants:
         print("::error::no measured mutant to record a cost for")
         return 1

@@ -491,6 +491,45 @@ def test_a_costs_file_with_a_bad_witness_is_refused(entry: dict[str, Any]) -> No
     assert shards.valid_costs(data) is None
 
 
+#: What JSON can carry that is not a usable number of seconds, though Python's checks for a
+#: non-negative number let it through: `true` is an int to Python, and NaN and Infinity compare
+#: false with 0.
+_NOT_SECONDS = [
+    pytest.param(True, id="true"),
+    pytest.param(float("nan"), id="nan"),
+    pytest.param(float("inf"), id="inf"),
+]
+
+
+@pytest.mark.parametrize("bad", _NOT_SECONDS)
+@pytest.mark.parametrize("field", ["seconds", "witness_seconds"])
+def test_a_costs_file_with_a_time_that_is_not_seconds_is_refused(bad: Any, field: str) -> None:
+    entry = {"seconds": 1.0, "class": "killed", "hash": "h", "witness": "t", "witness_seconds": 0.1}
+    data = json.loads(json.dumps(_costs_file({NAMES[0]: {**entry, field: bad}})))
+    assert shards.valid_costs(data) is None
+    assert shards.valid_costs(json.loads(json.dumps(_costs_file({NAMES[0]: entry})))) is not None
+
+
+@pytest.mark.parametrize("bad", _NOT_SECONDS)
+def test_costs_never_write_a_time_that_is_not_seconds(tmp_path: Path, bad: Any) -> None:
+    # The writer refuses what the reader refuses: a witness with such a time is left out whole, and
+    # so is a mutant whose own duration is one, so the file it writes is always readable.
+    codes = {NAMES[0]: 1, NAMES[1]: 1}
+    meta = _meta(codes)
+    meta["durations_by_key"][NAMES[1]] = bad
+    _write_tree(tmp_path, {"gdmutant/m.py.meta": meta})
+    log = tmp_path / "guard.jsonl"
+    line = {"mutant": NAMES[0], "failed": {"test": "tests/t.py::a", "when": "call", "secs": bad}}
+    log.write_text(json.dumps(line) + "\n", "utf-8")
+    out = tmp_path / "costs.json"
+    assert shards.cmd_costs(tmp_path, out, None, log) == 0
+    data = json.loads(out.read_text())
+    assert shards.valid_costs(data) is not None
+    assert set(data["mutants"]) == {NAMES[0]}
+    assert "witness" not in data["mutants"][NAMES[0]]
+    assert "witness_seconds" not in data["mutants"][NAMES[0]]
+
+
 def test_the_plan_reads_format_2_and_format_3_costs_the_same_way() -> None:
     # Format 3 only adds the witness (ADR-0024), which no plan uses yet; a format-2 file from a
     # sweep before it still gives costs and classes.
@@ -648,12 +687,12 @@ def test_costs_keep_each_kills_witness_from_the_merged_guard_log(
     out = tmp_path / "costs.json"
     unconfirmed = tmp_path / "none.json"
     assert shards.main(["costs", str(tmp_path), str(out), str(unconfirmed), str(log)]) == 0
-    assert "the cost of 5 mutants, 2 with a kill witness" in capsys.readouterr().out
+    # NAMES[4]'s witness has no usable time, so it is left out whole.
+    assert "the cost of 5 mutants, 1 with a kill witness" in capsys.readouterr().out
     mutants = json.loads(out.read_text())["mutants"]
     assert mutants[NAMES[0]]["witness"] == "tests/t.py::b"
     assert mutants[NAMES[0]]["witness_seconds"] == 0.41
-    assert mutants[NAMES[4]]["witness_seconds"] == 0.0
-    for name in (NAMES[1], NAMES[2], NAMES[3]):
+    for name in (NAMES[1], NAMES[2], NAMES[3], NAMES[4]):
         assert "witness" not in mutants[name] and "witness_seconds" not in mutants[name]
     assert shards.valid_costs(json.loads(out.read_text())) is not None
     # Without the log, the same sweep's costs carry no witness at all.

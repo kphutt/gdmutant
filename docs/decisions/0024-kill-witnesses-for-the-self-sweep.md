@@ -10,8 +10,8 @@ created: 2026-11-30
 Proposed. This is a design for review. Of the steps under [Rollout](#rollout), step 2 is built:
 the sweep records each kill's witness and uses it for nothing. Every other step is planned work
 (GM-69 in [`gdmutant-backlog.md`](../../gdmutant-backlog.md)), and each one lands as its own pull
-request. Step 3 is a go or no-go: its measurement may show the
-saving is too small to build, and then the work stops there.
+request. Step 3 is a go or no-go: its measurement may show the saving is too small to build, and
+then the work stops there.
 
 This is about the self sweep only: mutmut mutating gdmutant's own Python source, as
 [mutation-testing.md](../mutation-testing.md) describes. The same idea for users' GDScript projects
@@ -240,8 +240,8 @@ So each witness pass carries **negative controls**. Planned:
   before the cold pass, which gives each its one real verdict.
 
 ### Recording the witness
-Built (rollout step 2). A `pytest_runtest_logreport` hook in `tests/conftest.py` keeps the first report that
-failed, in any phase (setup, call or teardown):
+Built (rollout step 2). A `pytest_runtest_logreport` hook in `tests/conftest.py` keeps the first
+report that failed, in any phase (setup, call or teardown):
 
 - It records only while a mutant is active (`MUTANT_UNDER_TEST` names a mutant), never in the clean
   run, the stats run or the forced-fail run.
