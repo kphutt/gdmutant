@@ -535,56 +535,53 @@ def test_number_first_findings_line_with_a_finding_refuses() -> None:
 
 
 @pytest.mark.parametrize(
-    ("mention", "near"),
+    "mention",
     [
-        ("Findings: 0 P1, 0 P2, 1 P3.", "'1'"),
-        ("Open: P3: 1", "'1'"),
-        ("There is one P3 opinion note.", "'one'"),
-        ("One P3 note on the docstring.", "'One'"),
-        ("Findings: **P3** 2", "'2'"),
-        ("P3 x1 on the lockfile comment.", "'x1'"),
-        ("P3 = 1", "'1'"),
-        ("P2 | 1", "'1'"),
-        ("a P3 OPINION note on wording.", "'a'"),
-        ("several P3s, all opinion.", "'several'"),
-        ("two P3s, both small.", "'two'"),
-        ("Findings: 10 P3", "'10'"),
-        ("Findings: P3 9", "'9'"),
-        ("1 P1 open.", "'1'"),
+        # The reviewer's six round-5 lines on #453, each of which merged under the old scan.
+        "- P3 GROUNDED, `scripts/x.py:12`: off-by-one in the loop.",
+        "- P2 OPINION, `scripts/x.py:3`: rename this.",
+        "- `P3`: 1 open",
+        "- P3 (1): stale docstring.",
+        "- P3, 1 open.",
+        "- p3: 1",
+        # Spellings earlier rounds named.
+        "- Findings: 0 P1, 0 P2, 1 P3.",
+        "- There is one P3 opinion note.",
+        "- Findings: **P3** 2",
+        "- P3 x1 on the lockfile comment.",
+        "- two P3s, both small.",
+        "- 1 P1 open.",
     ],
 )
-def test_a_tag_next_to_a_count_anywhere_in_the_body_refuses(mention: str, near: str) -> None:
-    body = REVIEW_BODY + f"- {mention}\n"
-    verdict, reason = _decide(_review(_snap(), body=body))
-    assert verdict == am.REFUSE and "mentions P" in reason and f"next to {near}" in reason
+def test_any_tag_outside_the_counts_lines_refuses(mention: str) -> None:
+    verdict, reason = _decide(_review(_snap(), body=REVIEW_BODY + mention + "\n"))
+    assert verdict == am.REFUSE and "outside its counts lines" in reason
 
 
 @pytest.mark.parametrize(
     "prose",
     [
         "- Findings: none; no P1 or P2, and nothing at P3.",
-        "- Findings: 0 P1, 0 P2, 0 P3 open.",
-        f"- Counts again: P1 0 {DOT} P2 0 {DOT} P3 0",
-        "- The round-1 P3 (a stale comment) is fixed in abc1234, and its thread is resolved.",
-        "- Round-2 P2 (a race): fixed. All three round 1 P3s are fixed too.",
+        "- The round-1 P3 (a stale comment) is fixed in abc1234.",
         "- P1 = blocks the merge, P2 = should fix, P3 = optional.",
-        "- The P3 on line 182 is fixed.",
-        # Only `:`, `*`, `=`, spaces and `|` join a tag to its neighbour; a comma ends it.
-        "- Findings: none at P3, a clean run.",
-        # A tag is a whole word: `xP3` is not one.
-        "- The log names it xP3 2.",
+        "- Findings: 0 P1, 0 P2, 0 P3 open.",
     ],
 )
-def test_real_clean_review_shapes_still_merge(prose: str) -> None:
-    body = REVIEW_BODY + prose + "\n"
-    assert _decide(_review(_snap(), body=body)) == (am.MERGE, "")
+def test_a_clean_review_that_names_a_tag_in_prose_waits_for_a_person(prose: str) -> None:
+    # The intended cost of failing closed: the rule cannot tell this prose from a finding.
+    verdict, reason = _decide(_review(_snap(), body=REVIEW_BODY + prose + "\n"))
+    assert verdict == am.REFUSE and "outside its counts lines" in reason
 
 
-def test_only_a_round_number_is_allowlisted() -> None:
-    # "Round 4 of 6:" is cut away, but a count after the label still refuses.
-    body = REVIEW_BODY + "Round 2: 1 P3 left open\n"
+@pytest.mark.parametrize("text", ["- The log names it xP3 2.", "- P4 is not a tag here.", "- P10"])
+def test_only_a_whole_word_p1_p2_or_p3_is_a_tag(text: str) -> None:
+    assert _decide(_review(_snap(), body=REVIEW_BODY + text + "\n")) == (am.MERGE, "")
+
+
+def test_a_lowercase_counts_line_is_not_a_strict_one_so_it_refuses() -> None:
+    body = REVIEW_BODY + "Also: p1 0, p2 0, p3 0\n"
     verdict, reason = _decide(_review(_snap(), body=body))
-    assert verdict == am.REFUSE and "next to '1'" in reason
+    assert verdict == am.REFUSE and "'p1'" in reason
 
 
 def test_an_all_zero_middle_dot_review_merges() -> None:

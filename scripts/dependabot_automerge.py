@@ -19,8 +19,11 @@ and the next run looks again.
 - An automated review covers the current head: a review by `REVIEW_LOGIN` whose `commit_id` is
   the head SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line
   that is a prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and at least one
-  `P1 n, P2 n, P3 n` line, every one of them all zero. Every such review on the head has to pass,
-  not just the newest. No review on the pull request may be requesting changes.
+  `P1 n, P2 n, P3 n` line, every one of them all zero, and no P1, P2 or P3 tag anywhere else in
+  the body (any case). So a clean review that names a tag in prose ("no P1 or P2") waits for a
+  person; on the 88 real 5/5 reviews on #340 to #453, 42 of the 56 clean ones pass and all 32
+  others refuse. Every such review on the head has to pass, not just the newest. No review on the
+  pull request may be requesting changes.
 - Every review thread is resolved, read through GraphQL, which refuses past one page.
 - Every required check, derived from the workflow files by `scripts/harden_github.py` (the script
   that sets branch protection), has a successful newest run from the expected app on the head, and
@@ -89,36 +92,9 @@ _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 _COUNTS = re.compile(
     r"\bP1\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P2\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P3\b[\s*:]*(\d+)"
 )
-#: Every P1, P2 or P3 tag in a review body, plural included ("two P3s"), for the fail-closed scan.
-_TAG = re.compile(r"\bP[123]s?\b")
-#: What may sit between a tag and the word next to it and still count as next to it.
-_GAP = ":*= \t|"
-#: Words that say "at least one" as plainly as a nonzero digit does.
-_COUNT_WORDS = frozenset(
-    {
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "ten",
-        "a",
-        "an",
-        "single",
-        "several",
-        "multiple",
-        "some",
-    }
-)
-#: The one allowlisted shape: a round number next to a tag. The reviewer's clean summary line
-#: "Round 1 of 6: P1 0, P2 0, P3 0" puts the round count right before the P1 tag, and its later
-#: rounds write "the round-1 P3 ... is fixed". That number names a round, not a count, so the
-#: round words are cut to "Round" before the scan. Nothing else is.
-_ROUND_LABEL = re.compile(r"\b[Rr]ound[- ]\d+(?: of \d+)?\b")
+#: Any P1, P2 or P3 tag, any case, plural included ("P3s"), as a whole word. Once the strict
+#: all-zero counts lines are cut out of a review, any tag left over refuses it.
+_TAG = re.compile(r"\bP[123]s?\b", re.IGNORECASE)
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -315,29 +291,23 @@ def _score_reason(body: str) -> str | None:
     return _tag_reason(body)
 
 
-def _counts_as_some(word: str) -> bool:
-    """Whether a word next to a P tag says there is at least one finding."""
-    return any(c in "123456789" for c in word) or word.lower() in _COUNT_WORDS
-
-
 def _tag_reason(body: str) -> str | None:
-    """Why some P1, P2 or P3 tag in `body` reads as a finding, or None when none does.
+    """Why `body` mentions a P1, P2 or P3 tag outside its counts lines, or None when it doesn't.
 
-    This is the fail-closed half of the counts rule. The strict counts line says what a clean
-    review looks like, but a reviewer can also mention a finding in a spelling no pattern expects
-    ("0 P1, 0 P2, 1 P3", "P3: 1", "one P3", "**P3** 2", "P3 x1"). So every tag is checked: if the
-    word right before or right after it, with only `:`, `*`, `=`, spaces or `|` between, holds a
-    nonzero digit or is a counting word ("one", "a", "several", ...), the review refuses. A
-    spelling nobody thought of therefore refuses rather than merges.
+    This is the fail-closed half of the counts rule. The strict all-zero counts lines (what
+    `_COUNTS` matches) are cut out, and any P1, P2 or P3 tag left anywhere in the body refuses the
+    review, whatever is written next to it. Two review rounds found a nonzero count in a spelling
+    the earlier per-spelling scan did not read, so the scan no longer tries to tell a count from
+    prose: it refuses both. The cost is that a clean review mentioning a P-tag in prose ("no P1 or
+    P2", "the round-1 P3 is fixed") waits for a person. On the 88 real 5/5 automated reviews on
+    #340 to #453, 42 of the 56 with all-zero counts still pass, and all 32 that report a finding
+    or have no counts line refuse.
     """
-    text = _ROUND_LABEL.sub("Round", body)
-    for tag in _TAG.finditer(text):
-        before = re.search(r"\w+$", text[: tag.start()].rstrip(_GAP))
-        after = re.match(r"\w+", text[tag.end() :].lstrip(_GAP))
-        for near in (before, after):
-            if near and _counts_as_some(near.group(0)):
-                line = text[: tag.start()].count("\n") + 1
-                return f"mentions {tag.group(0)} next to {near.group(0)!r} (body line {line})"
+    left = _COUNTS.sub(" ", body)
+    tag = _TAG.search(left)
+    if tag:
+        line = left[: tag.start()].count("\n") + 1
+        return f"mentions {tag.group(0)!r} outside its counts lines (body line {line})"
     return None
 
 
