@@ -973,6 +973,20 @@ def test_cmd_drift_lists_and_warns_about_a_normal_shard_that_compared_no_survivo
     assert "compared 1 last-run survivors across 1 shard(s)" in captured.out
 
 
+def test_cmd_drift_lists_no_shard_when_every_normal_shard_compared_a_survivor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "survived", NAMES[1]: "survived"})
+    plan["mutants"][NAMES[1]]["shard"] = 1
+    _shard_kinds(plan, ["normal", "normal"])
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 0, NAMES[1]: 0})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    captured = capsys.readouterr()
+    assert "compared no survivor" not in captured.out
+    assert "::warning::" not in captured.err
+
+
 def test_cmd_drift_compared_nothing_warns_once_not_per_shard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
