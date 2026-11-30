@@ -115,6 +115,13 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
 - CI gate: `ruff` + `mypy` + `pytest` + `pip-audit` + the backlog check
   (`scripts/check_backlog.py`), plus a gitleaks secret scan and zizmor
   (workflow security). GitHub Actions are SHA-pinned (Dependabot bumps them).
+- Dependabot updates: a uv update that changes only `uv.lock` and is a semver patch or minor bump
+  merges itself, through `.github/workflows/dependabot-automerge.yml` and
+  `scripts/dependabot_automerge.py`, once a Litmus review names its exact head, scores it 5/5 with
+  no findings, every review thread is resolved and every check has passed. Every other update,
+  GitHub Actions bumps included, waits for a person. The allowed update types, ecosystems and files
+  are constants at the top of that script. A merge made by that workflow starts no push workflow,
+  so the commit it lands on `main` gets no release rehearsal until one is run by hand.
 - Windows is a deployment target, not just a dev machine. gdmutant is a cross-platform Python
   CLI people run on Windows, so test on Windows for real, not just Linux. Two concrete traps to
   watch for: console output can crash under the legacy `cp1252` code page, and `python3` can resolve

@@ -5,6 +5,11 @@
 # been public for 7 days, so a compromised or yanked release is usually caught upstream first.
 # It equals pyproject.toml's [tool.uv] exclude-newer, so a proposed version is always one uv will
 # lock. Security updates skip the cooldown.
+#
+# A uv patch or minor update that changes only uv.lock merges itself once Litmus has reviewed its
+# exact head and every check has passed (workflows/dependabot-automerge.yml, GM-20). A
+# github-actions update never does. Changing a group or a prefix below can change what that
+# workflow sees, so read scripts/dependabot_automerge.py first.
 version: 2
 updates:
   - package-ecosystem: "github-actions"

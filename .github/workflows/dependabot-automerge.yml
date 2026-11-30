@@ -1,0 +1,72 @@
+name: Dependabot auto-merge
+
+# Merges a Dependabot uv lockfile update that is a semver patch or minor bump, once Litmus has
+# reviewed its exact head and every check is green (GM-20). GitHub Actions updates are never merged
+# here: they edit .github/**, and they stay a person's merge.
+#
+# WHY A REVIEW TRIGGERS IT. Litmus posts its review as the maintainer's account a minute or so after
+# a pull request opens, so a review landing is the moment the one thing this waits for that no
+# check reports can first be true. The job then reads everything fresh from the API, waits for the
+# checks still running, and merges with `--match-head-commit`, so a head that moved after Litmus's
+# review is refused by GitHub itself. It never enables auto-merge (which would merge whatever head
+# the pull request has when its checks pass) and never passes `--admin`.
+# scripts/dependabot_automerge.py holds every rule and says what each one reads.
+#
+# WHY `pull_request_review`, NOT `pull_request_target`. This never checks out or runs the pull
+# request's code. It checks out the base commit, which is already on main, and runs the decision
+# script from there, so a dependency update cannot change the code that judges it. On a pull request
+# from a fork, GitHub gives this event a read-only token, so the merge step cannot act on one; the
+# script also refuses any branch outside this repository.
+#
+# WHAT A MERGE BY THIS JOB DOES NOT DO. A merge made with the workflow token starts no workflow, so
+# the push to main runs no CI, no mutation sweep and no release rehearsal. The daily sweep and the
+# weekly CI run still cover main, and a release from that exact commit needs its rehearsal run by
+# hand first (`gh workflow run rehearse-release.yml`), which scripts/check_rehearsal.py says when it
+# refuses.
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+concurrency:
+  # One run per pull request: a newer review supersedes an older run that is still waiting.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dependabot-automerge:
+    name: Dependabot auto-merge
+    # A cheap filter only. The script re-reads the author, the reviews and everything else from the
+    # API and decides on that, not on this event's payload.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.review.user.login == 'kphutt' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04 # pinned (not ubuntu-latest) so a runner-image migration can't silently break us
+    timeout-minutes: 50
+    permissions:
+      contents: write # merge the pull request
+      pull-requests: write # merge the pull request, and read its commits, files, reviews and threads
+      checks: read # read the check runs on the pull request's head
+      statuses: read # read the commit statuses on the pull request's head
+    steps:
+      # Dependabot's own parser for the update's metadata. It refuses a pull request whose author or
+      # first commit is not Dependabot's, and whose commit signature GitHub did not verify.
+      - name: Read Dependabot's metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }} # main's code, never the pull request's
+          persist-credentials: false # the merge goes through `gh` with GH_TOKEN, not git
+
+      - name: Merge if eligible
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          UPDATED_DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: python3 scripts/dependabot_automerge.py "$PR_NUMBER" --wait-minutes 40
