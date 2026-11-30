@@ -407,6 +407,18 @@ def _corpus_copy(tmp_path: Path) -> Path:
     return _imported_copy(tmp_path / "corpus", ("corpus",), lambda _: None)
 
 
+def _pre_imported[R: GdUnit4Runner | GutRunner](runner: R) -> R:
+    """`runner`, told the project it runs in is already imported.
+
+    A GdUnit4 or GUT runner runs Godot's import scan once before its first suite (`prepare`), about
+    4 CPU-seconds on CI each time. Every project here comes imported from its template
+    (`_imported_copy`), so for a runner a test drives itself that scan only repeats one. The scan
+    itself is still run, and checked, by every gdmutant CLI run in this file and by the split
+    fixture's shared baseline (`_split_baseline`), which calls `prepare` itself."""
+    runner._imported = True
+    return runner
+
+
 def _run_gdmutant(project: Path, extra: list[str], out: Path) -> dict:
     """Invoke the shipped CLI via subprocess and return the parsed JSON report."""
     cmd = [
@@ -555,7 +567,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
     # Sanity: the second, independent suite is present, so this is genuinely an n>1 run.
     assert (project / "gut_test" / "test_independent_gut.gd").is_file()
 
-    runner = GutRunner(test_dir="res://gut_test", godot=str(_GODOT))
+    runner = _pre_imported(GutRunner(test_dir="res://gut_test", godot=str(_GODOT)))
     # 1. Healthy baseline (as the engine runs first): every suite loads, fixing the expected count.
     baseline = runner.run(str(project))
     assert baseline.passed and baseline.tests >= 5, (
@@ -622,7 +634,7 @@ def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path:
     # Sanity: the second, independent suite is present, so this is genuinely an n>1 run.
     assert (project / "test" / "test_independent.gd").is_file()
 
-    runner = GdUnit4Runner(test_path="res://test", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://test", godot=str(_GODOT)))
     # 1. Healthy baseline (as the engine runs first): every suite loads and passes.
     baseline = runner.run(str(project))
     assert baseline.passed and baseline.tests >= 5, (
@@ -718,7 +730,9 @@ def test_gdunit4_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> 
         _GDUNIT_SCRIPT_ERROR_PROBE_SUITE, encoding="utf-8"
     )
 
-    runner = GdUnit4Runner(test_path="res://test_script_error_probe", godot=str(_GODOT))
+    runner = _pre_imported(
+        GdUnit4Runner(test_path="res://test_script_error_probe", godot=str(_GODOT))
+    )
     result = runner.run(str(project))
     assert result.failed, (
         "GdUnit4 reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened "
@@ -751,7 +765,9 @@ def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None
         _GUT_SCRIPT_ERROR_PROBE_SUITE, encoding="utf-8"
     )
 
-    runner = GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
+    runner = _pre_imported(
+        GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
+    )
     result = runner.run(str(project))
     assert result.failed, (
         "GUT reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened to "
@@ -787,7 +803,7 @@ def test_gdunit4_report_cleanup_never_touches_an_unrelated_directory(tmp_path: P
     marker = unrelated / "marker.txt"
     marker.write_text("not a GdUnit4 report — some other tool's output", encoding="utf-8")
 
-    runner = GdUnit4Runner(test_path="res://test", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://test", godot=str(_GODOT)))
     # Run it more than once: gdmutant calls this once per mutant, so the property must hold across
     # repeated invocations against the same project, not just the first.
     for _ in range(2):
@@ -814,7 +830,7 @@ def test_gdunit4_empty_discovery_is_diagnosed_as_discovery_not_a_crash(tmp_path:
 
     project = _corpus_copy(tmp_path)
     # res://harness holds the CommandRunner harness script — real, but not a GdUnit4 suite.
-    runner = GdUnit4Runner(test_path="res://harness", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://harness", godot=str(_GODOT)))
     with pytest.raises(RuntimeError) as excinfo:
         runner.run(str(project))
     message = str(excinfo.value)
@@ -1115,9 +1131,9 @@ def _marker_runners() -> list[tuple[str, Runner]]:
     harness = [_GODOT, "--headless", "--path", ".", "--script", "res://harness/run_tests.gd"]
     runners: list[tuple[str, Runner]] = [("command", CommandRunner(command=harness))]
     if (CORPUS / "addons" / "gdUnit4").is_dir():
-        runners.append(("gdunit4", GdUnit4Runner(godot=_GODOT)))
+        runners.append(("gdunit4", _pre_imported(GdUnit4Runner(godot=_GODOT))))
     if (CORPUS / "addons" / "gut").is_dir():
-        runners.append(("gut", GutRunner(test_dir="res://gut_test", godot=_GODOT)))
+        runners.append(("gut", _pre_imported(GutRunner(test_dir="res://gut_test", godot=_GODOT))))
     return runners
 
 
@@ -1658,11 +1674,15 @@ def _split_tests(framework: str) -> dict[str, str]:
     }
 
 
-def _live_runner(runner: str, tests: str) -> Runner:
-    """The shipped runner for `runner`, pointed at the test directory `tests`."""
+def _live_runner(runner: str, tests: str, imported: bool = True) -> Runner:
+    """The shipped runner for `runner`, pointed at the test directory `tests`, and unless
+    `imported` is false, told its project is already imported (`_pre_imported`)."""
+    live: GdUnit4Runner | GutRunner
     if runner == "gdunit4":
-        return GdUnit4Runner(test_path=tests, godot=_GODOT_EXE)
-    return GutRunner(test_dir=tests, godot=_GODOT_EXE)
+        live = GdUnit4Runner(test_path=tests, godot=_GODOT_EXE)
+    else:
+        live = GutRunner(test_dir=tests, godot=_GODOT_EXE)
+    return _pre_imported(live) if imported else live
 
 
 def _per_file_run(
@@ -2105,7 +2125,7 @@ def _split_baseline(runner: str, tmp_path: Path) -> tuple[SuiteResult, dict[str,
         tests = _split_tests(runner)
         test_dir = "res://" + next(iter(tests)).split("/")[0]
         project = _coverage_project(tmp_path, f"budget-{runner}", {"split.gd": _SPLIT, **tests})
-        live = _live_runner(runner, test_dir)
+        live = _live_runner(runner, test_dir, imported=False)
         live.prepare(str(project))
         return live.run(str(project)), tests
 
@@ -2182,7 +2202,9 @@ def test_an_excluded_suite_never_runs_in_the_whole_suite(tmp_path: Path, entry: 
     # The same suite with nothing left out is the split fixture's shared whole-suite run.
     whole, _ = _split_baseline("gdunit4", tmp_path)
     assert whole.tests == 3
-    excluded = GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=(entry,))
+    excluded = _pre_imported(
+        GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=(entry,))
+    )
     result = excluded.run(str(project))
     assert result.tests == 2
     assert "test_tripled" not in {suite.name for suite in result.suites}
@@ -2201,8 +2223,10 @@ def test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage(tmp_path: Path)
         str(project),
         str(project / "split.gd"),
         source,
-        GdUnit4Runner(
-            test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=("test_tripled",)
+        _pre_imported(
+            GdUnit4Runner(
+                test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=("test_tripled",)
+            )
         ),
         ADAPTER,
         coverage=CoverageAnalysis.PER_FILE,
@@ -2233,10 +2257,12 @@ def test_an_excluded_single_test_never_runs_in_a_per_file_run(tmp_path: Path) ->
         str(project),
         str(project / "split.gd"),
         source,
-        GdUnit4Runner(
-            test_path="res://split_test",
-            godot=_GODOT_EXE,
-            exclude_tests=("test_tripled:test_slow",),
+        _pre_imported(
+            GdUnit4Runner(
+                test_path="res://split_test",
+                godot=_GODOT_EXE,
+                exclude_tests=("test_tripled:test_slow",),
+            )
         ),
         ADAPTER,
         coverage=CoverageAnalysis.PER_FILE,
