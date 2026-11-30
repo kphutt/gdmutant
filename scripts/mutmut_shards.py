@@ -41,7 +41,8 @@ Subcommands, in the order the workflow runs them:
                                       mutated tree hash-checked, so a shard can keep both
     check-tree PLAN_DIR ROOT          fail unless ROOT/mutants holds the plan's mutated tree for
                                       ROOT's own source, then date it now so mutmut keeps it
-    check-run LOG                     fail unless a mutmut log shows a run that got through its
+    check-run LOG PLAN_DIR            fail unless a mutmut log shows a run that kept every one of
+                                      the plan's mutated .py files, generated none, got through its
                                       baseline, kept the plan's stats, and finished
     stamp PLAN_DIR SHARD OUT          record which plan and shard a shard's results belong to
     merge PLAN_DIR OUT SHARD_DIR...   check every scheduled mutant got exactly one verdict, from its
@@ -101,6 +102,10 @@ _RESULT_LINE = re.compile(r"^\s+(?P<name>\S+__mutmut_\d+): (?P<status>.+)$")
 #: The two lines a finished `mutmut run` always prints, before and after its mutant phase.
 _STARTED = "Running mutation testing"
 _FINISHED = re.compile(r"\d+(?:\.\d+)? mutations/second")
+#: The line mutmut prints when it has generated (or kept) the mutated tree.
+_GENERATED = re.compile(
+    r"done in \d+ms \((?P<mutated>\d+) files mutated, \d+ ignored, (?P<kept>\d+) unmodified\)"
+)
 #: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
 #: which tests reach which mutant is no longer the plan's.
 _STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
@@ -343,6 +348,36 @@ def split_timeouts(
     return [sorted(x) for x in shards if x], left
 
 
+def timeout_budget(
+    costs: dict[str, float],
+    schedules: dict[str, str],
+    budget: float | None,
+    *,
+    cap: int,
+    target_min: float,
+    overhead_min: float,
+    cores: int,
+    spread: float,
+) -> float | None:
+    """What one timeout-only shard may hold: the shard budget, or what each normal shard will
+    hold anyway, whichever is more. The normal shards set the sweep's wall time once the cap binds
+    them, so a timeout-only shard filled to their load finishes no later, and a known timeout
+    that spills into a normal shard instead runs late there. Run 46390227714's plan spilled 4 of
+    its 20 timeouts with the bare budget (353 core-seconds); its normal shards held 537 each."""
+    if budget is None:
+        return None
+    rest = sum(c for n, c in costs.items() if schedules.get(n) != "timeout")
+    count = shard_count(
+        rest,
+        cap=cap,
+        target_min=target_min,
+        overhead_min=overhead_min,
+        cores=cores,
+        spread=spread,
+    )
+    return max(budget, rest / count)
+
+
 def _env_int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
@@ -397,18 +432,32 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     last = _read_costs(costs_path)
     names = sorted(statuses)
     costs, classes, info = costs_for(names, stats, last, function_hashes(_metas(root)))
-    cap = _env_int("MUTATION_MAX_SHARDS", 8)
-    target = _env_float("MUTATION_TARGET_MINUTES", 15)
-    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6.5)
-    merge_min = _env_float("MUTATION_MERGE_MINUTES", 0.5)
-    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 4)
+    # The defaults are mutation.yml's own settings (a test holds them equal).
+    cap = _env_int("MUTATION_MAX_SHARDS", 10)
+    target = _env_float("MUTATION_TARGET_MINUTES", 12)
+    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6)
+    merge_min = _env_float("MUTATION_MERGE_MINUTES", 2)
+    shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 1.5)
     timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 2)
-    spread = _env_float("MUTATION_RUNNER_SPREAD", 1.0)
+    spread = _env_float("MUTATION_RUNNER_SPREAD", 1.7)
     overhead = plan_min + merge_min + shard_min
     cores = _env_int("MUTATION_CORES", 4)
     budget = shard_budget(target_min=target, overhead_min=overhead, cores=cores, spread=spread)
     timeout_parts, left = split_timeouts(
-        costs, schedule_classes(classes), cores, timeout_cap, budget
+        costs,
+        schedule_classes(classes),
+        cores,
+        timeout_cap,
+        timeout_budget(
+            costs,
+            schedule_classes(classes),
+            budget,
+            cap=cap,
+            target_min=target,
+            overhead_min=overhead,
+            cores=cores,
+            spread=spread,
+        ),
     )
     held = {n for part in timeout_parts for n in part}
     rest = {n: c for n, c in costs.items() if n not in held}
@@ -495,9 +544,23 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     return 0
 
 
-def run_problem(text: str) -> str | None:
-    """None when a mutmut log shows a run that passed its baseline, kept the plan's stats and
-    finished, else why not."""
+def run_problem(text: str, kept: int) -> str | None:
+    """None when a mutmut log shows a run that kept the plan's `kept` mutated `.py` files, passed
+    its baseline, kept the plan's stats and finished, else why not.
+
+    Keeping the plan's tree is only a speed-up, so when it stops working (a mutmut whose keep rule
+    is no longer "the mutated copy is newer than its source", or a run that generates the tree
+    again for any other reason) every verdict is still sound and nothing else would say so. This
+    makes it loud instead."""
+    generated = _GENERATED.search(text)
+    if generated is None:
+        return "mutmut's log does not say how it got its mutated tree"
+    if int(generated["mutated"]) != 0 or int(generated["kept"]) != kept:
+        return (
+            f"mutmut did not keep the plan's mutated tree: it generated {generated['mutated']} "
+            f"file(s) and kept {generated['kept']}, where it should have kept all {kept} of the "
+            "plan's mutated .py files and generated none"
+        )
     if _STARTED not in text:
         return "mutmut never reached its mutation phase (the baseline did not complete)"
     moved = _STATS_MOVED.search(text)
@@ -511,17 +574,24 @@ def run_problem(text: str) -> str | None:
     return None
 
 
-def cmd_check_run(log: Path) -> int:
+def cmd_check_run(log: Path, plan_dir: Path) -> int:
     try:
         text = log.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         print(f"::error::cannot read the mutmut log {log}: {exc}")
         return 1
-    problem = run_problem(text)
+    tree = _read_tree(plan_dir)
+    if tree is None:
+        return 1
+    kept = sum(1 for rel in tree["files"] if rel.endswith(".py"))
+    problem = run_problem(text, kept)
     if problem:
         print(f"::error::{log}: {problem}")
         return 1
-    print(f"{log}: mutmut got through its baseline, kept the plan's stats, and finished.")
+    print(
+        f"{log}: mutmut kept the plan's {kept} mutated files, got through its baseline, kept the "
+        "plan's stats, and finished."
+    )
     return 0
 
 
@@ -633,26 +703,60 @@ def cmd_tree(out: Path, root: Path) -> int:
     hash-checked (`relabel_pyc`), so a shard does not compile the mutated tree again either."""
     dirs = _source_paths(root)
     files = {}
-    pycs = 0
+    pycs = {}
     for rel in _sources(root, dirs):
         mutated = root / "mutants" / rel
         if not mutated.is_file():
             print(f"::error::{rel} has no mutated copy under {root / 'mutants'}")
             return 1
         files[rel] = {"source": _sha256(root / rel), "mutated": _sha256(mutated)}
-        if rel.endswith(".py"):
-            pycs += relabel_pyc(mutated)
+        if rel.endswith(".py") and relabel_pyc(mutated):
+            pyc = _pyc_of(mutated)
+            pycs[pyc.relative_to(root / "mutants").as_posix()] = _sha256(pyc)
     if not files:
         print(f"::error::no source file under {dirs}, so there is no mutated tree to record")
         return 1
     out.mkdir(parents=True, exist_ok=True)
-    tree = {"format": TREE_FORMAT, "source_paths": dirs, "files": files}
+    tree = {
+        "format": TREE_FORMAT,
+        "source_paths": dirs,
+        "files": files,
+        "python": sys.version,
+        "pycs": pycs,
+    }
     (out / TREE_NAME).write_text(json.dumps(tree, indent=1), encoding="utf-8")
     print(
-        f"Recorded {len(files)} mutated files; {pycs} of them keep hash-checked bytecode "
+        f"Recorded {len(files)} mutated files; {len(pycs)} of them keep hash-checked bytecode "
         "for the shards."
     )
     return 0
+
+
+def _pyc_of(source: Path) -> Path:
+    return Path(importlib.util.cache_from_source(str(source)))
+
+
+def drop_unrecorded_pycs(tree: dict[str, Any], root: Path) -> tuple[int, int]:
+    """(bytecode files kept, removed) under `root/mutants/`'s source paths.
+
+    A `.pyc` is kept only when the plan recorded it, byte for byte, and this is the Python that
+    compiled it (`sys.version`, patch release included). Its header proves only which source it
+    claims to be for; a `.pyc` with that header and another module's code in it would import
+    the wrong code. Anything else is removed so Python compiles the source again: a damaged cache
+    costs time, never a verdict."""
+    recorded = tree.get("pycs") if tree.get("python") == sys.version else None
+    if not isinstance(recorded, dict):
+        recorded = {}
+    base = root / "mutants"
+    kept = removed = 0
+    for directory in tree.get("source_paths", []):
+        for pyc in sorted((base / directory).rglob("*.pyc")):
+            if recorded.get(pyc.relative_to(base).as_posix()) == _sha256(pyc):
+                kept += 1
+            else:
+                pyc.unlink()
+                removed += 1
+    return kept, removed
 
 
 def tree_problems(tree: dict[str, Any], root: Path) -> list[str]:
@@ -690,10 +794,8 @@ def cmd_check_tree(plan_dir: Path, root: Path) -> int:
     the source it was generated from, so a shard tests exactly the mutants the plan listed, and no
     copy is kept for a source that differs. A file the check cannot vouch for fails the job: it
     could only come from a different commit or a damaged download."""
-    try:
-        tree = json.loads((plan_dir / TREE_NAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        print(f"::error::cannot read the plan's tree record in {plan_dir}: {exc}")
+    tree = _read_tree(plan_dir)
+    if tree is None:
         return 1
     problems = tree_problems(tree, root)
     if problems:
@@ -702,11 +804,25 @@ def cmd_check_tree(plan_dir: Path, root: Path) -> int:
         return 1
     for rel in tree["files"]:
         os.utime(root / "mutants" / rel)
+    kept, removed = drop_unrecorded_pycs(tree, root)
     print(
         f"Kept the plan's {len(tree['files'])} mutated files: each matches the plan, from the "
-        "same source as this checkout."
+        f"same source as this checkout. Kept {kept} bytecode file(s) the plan recorded, and "
+        f"removed {removed} it did not, for Python to compile again."
     )
     return 0
+
+
+def _read_tree(plan_dir: Path) -> dict[str, Any] | None:
+    try:
+        tree = json.loads((plan_dir / TREE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"::error::cannot read the plan's tree record in {plan_dir}: {exc}")
+        return None
+    if not isinstance(tree, dict) or not isinstance(tree.get("files"), dict):
+        print(f"::error::{plan_dir / TREE_NAME} is not a tree record this version wrote")
+        return None
+    return tree
 
 
 STAMP_NAME = "shard-stamp.json"
@@ -1147,8 +1263,8 @@ def main(argv: list[str]) -> int:
         return cmd_last_commit(Path(argv[1]))
     if len(argv) == 6 and argv[0] == "plan":
         return cmd_plan(*(Path(a) for a in argv[1:]))
-    if len(argv) == 2 and argv[0] == "check-run":
-        return cmd_check_run(Path(argv[1]))
+    if len(argv) == 3 and argv[0] == "check-run":
+        return cmd_check_run(Path(argv[1]), Path(argv[2]))
     if len(argv) == 4 and argv[0] == "stamp":
         return cmd_stamp(Path(argv[1]), int(argv[2]), Path(argv[3]))
     if len(argv) >= 3 and argv[0] == "merge":

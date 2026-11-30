@@ -297,7 +297,7 @@ jobs:
     name: Mutation sweep — shard ${{ matrix.shard }}
     needs: plan
     runs-on: ubuntu-24.04
-    # One shard tests about an eighth of the mutants after the stats the plan already collected.
+    # One shard tests its slice of the mutants with the tree and stats the plan already made.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -339,8 +339,8 @@ jobs:
         run: grep -m1 "model name" /proc/cpuinfo || true
 
       - name: Run mutmut (report mode)
-        # Stock `mutmut run`, on this shard's names only. It regenerates the mutants from the same
-        # commit, loads the plan's stats instead of collecting them again, runs the clean tests for
+        # Stock `mutmut run`, on this shard's names only. It keeps the plan's mutated tree (checked
+        # above), loads the plan's stats instead of collecting them again, runs the clean tests for
         # its mutants, and tests each named mutant. Surviving mutants make it exit non-zero, which
         # is expected; a baseline failure is caught below and by the check-run step.
         env:
@@ -363,7 +363,7 @@ jobs:
         run: uv run python scripts/check_mutmut_progress.py mutmut-run.log
 
       - name: Check that the shard got through its baseline and finished
-        run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log
+        run: uv run python scripts/mutmut_shards.py check-run mutmut-run.log shards
 
       # Kept even when the shard failed, timed out or was cancelled, so it still leaves its
       # verdicts, timeouts and per-mutant durations.
@@ -468,7 +468,7 @@ jobs:
           uv run python scripts/mutmut_shards.py drift-prepare .recheck lost-survivors.txt
           mapfile -t names < lost-survivors.txt
           (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
-          uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
+          uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log plan/shards
           uv run python scripts/mutmut_shards.py drift-verify .recheck lost-survivors.txt .
 
       - name: Summarize the mutation score

@@ -89,7 +89,18 @@ def test_lpt_balances_by_cost_and_is_deterministic() -> None:
 
 # --- check-run -----------------------------------------------------------------------------------
 
-DONE = "Running mutation testing\n⠋ 5/5  \U0001f641 1\n\n2.50 mutations/second\n"
+KEPT = "    done in 85ms (0 files mutated, 0 ignored, 2 unmodified)\n"
+DONE = KEPT + "Running mutation testing\n⠋ 5/5  \U0001f641 1\n\n2.50 mutations/second\n"
+
+
+def _tree_plan(tmp_path: Path) -> Path:
+    """A plan directory whose tree record lists two mutated .py files and one other file."""
+    plan = tmp_path / "plan"
+    plan.mkdir(exist_ok=True)
+    files = dict.fromkeys(["pkg/a.py", "pkg/b.py", "pkg/py.typed"], {"source": "s", "mutated": "m"})
+    tree = {"format": 1, "source_paths": ["pkg"], "files": files}
+    (plan / "tree.json").write_text(json.dumps(tree), encoding="utf-8")
+    return plan
 
 
 @pytest.mark.parametrize(
@@ -97,18 +108,45 @@ DONE = "Running mutation testing\n⠋ 5/5  \U0001f641 1\n\n2.50 mutations/second
     [
         pytest.param(DONE, True, id="finished"),
         pytest.param("", False, id="empty"),
-        pytest.param("failed to collect stats. runner returned 1\n", False, id="baseline"),
-        pytest.param("Running mutation testing\n⠋ 2/5  \U0001f641 0\n", False, id="cut-short"),
+        pytest.param(KEPT + "failed to collect stats. runner returned 1\n", False, id="baseline"),
+        pytest.param(
+            KEPT + "Running mutation testing\n⠋ 2/5  \U0001f641 0\n", False, id="cut-short"
+        ),
     ],
 )
 def test_check_run_passes_only_a_run_that_finished(tmp_path: Path, text: str, ok: bool) -> None:
     log = tmp_path / "run.log"
     log.write_text(text, encoding="utf-8")
-    assert (shards.cmd_check_run(log) == 0) is ok
+    assert (shards.cmd_check_run(log, _tree_plan(tmp_path)) == 0) is ok
 
 
-def test_check_run_fails_on_a_missing_log(tmp_path: Path) -> None:
-    assert shards.cmd_check_run(tmp_path / "absent.log") == 1
+def test_check_run_fails_on_a_missing_log_or_tree_record(tmp_path: Path) -> None:
+    assert shards.cmd_check_run(tmp_path / "absent.log", _tree_plan(tmp_path)) == 1
+    log = tmp_path / "run.log"
+    log.write_text(DONE, encoding="utf-8")
+    assert shards.cmd_check_run(log, tmp_path / "no-plan") == 1
+
+
+@pytest.mark.parametrize(
+    "generated",
+    [
+        pytest.param("(22 files mutated, 0 ignored, 0 unmodified)", id="generated-again"),
+        pytest.param("(1 files mutated, 0 ignored, 1 unmodified)", id="one-generated-again"),
+        pytest.param("(0 files mutated, 0 ignored, 1 unmodified)", id="kept-too-few"),
+        pytest.param("(0 files mutated, 0 ignored, 3 unmodified)", id="kept-too-many"),
+        pytest.param(None, id="no-generation-line"),
+    ],
+)
+def test_check_run_fails_a_run_that_did_not_keep_the_plans_tree(
+    tmp_path: Path, generated: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Keeping the tree is a speed-up whose loss changes no verdict, so only this check would
+    # notice a mutmut that stops keeping it, or a run that generates it again.
+    head = "" if generated is None else f"    done in 9ms {generated}\n"
+    log = tmp_path / "run.log"
+    log.write_text(head + DONE.removeprefix(KEPT), encoding="utf-8")
+    assert shards.cmd_check_run(log, _tree_plan(tmp_path)) == 1
+    assert "mutated tree" in capsys.readouterr().out
 
 
 # --- merge ---------------------------------------------------------------------------------------
@@ -460,6 +498,10 @@ def test_cmd_plan_writes_a_cost_balanced_plan_with_classes(
     out = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
+    monkeypatch.setenv("MUTATION_PLAN_MINUTES", "6.5")
+    monkeypatch.setenv("MUTATION_MERGE_MINUTES", "0.5")
+    monkeypatch.setenv("MUTATION_SHARD_OVERHEAD_MINUTES", "4")
+    monkeypatch.setenv("MUTATION_RUNNER_SPREAD", "1")
     monkeypatch.setenv("MUTATION_TARGET_MINUTES", "11.001")  # 0.001 min left: one per shard
     results, stats, costs, root = _plan_inputs(tmp_path, "{not json")  # broken: estimate
     assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
@@ -554,7 +596,7 @@ def test_check_run_fails_a_shard_whose_tests_moved_from_the_plans_stats(
 ) -> None:
     log = tmp_path / "run.log"
     log.write_text(f"{moved}\n" + DONE, encoding="utf-8")
-    assert shards.cmd_check_run(log) == 1
+    assert shards.cmd_check_run(log, _tree_plan(tmp_path)) == 1
 
 
 def _stamped_dirs(tmp_path: Path, plan_dir: Path, results: list[dict[str, dict]]) -> list[Path]:
@@ -1239,3 +1281,84 @@ def test_every_shard_and_the_retest_keep_the_plans_tree_and_check_it_first() -> 
     retest = next(s for s in merge if s.get("name") == "Re-test them in a fresh process")["run"]
     copy = retest.index("cp -r plan/mutants/gdmutant .recheck/mutants/")
     assert copy < retest.index("check-tree plan/shards .recheck") < retest.index('mutmut" run')
+
+
+def test_the_scripts_defaults_are_the_workflows_settings() -> None:
+    import inspect
+
+    source = inspect.getsource(shards.cmd_plan)
+    env = _workflow()["env"]
+    for name, value in env.items():
+        if not name.startswith("MUTATION_") or name == "MUTATION_CORES":
+            continue
+        default = re.search(rf'"{name}", ([0-9.]+)\)', source)
+        assert default, name
+        assert float(default.group(1)) == float(value), name
+
+
+def test_a_timeout_shard_may_hold_what_a_normal_shard_will() -> None:
+    # Run 46390227714's plan: 20 known timeouts (865.8 core-seconds) and 5,373.9 core-seconds of
+    # everything else on ten normal shards. The bare budget (353 core-seconds) held 16 of the
+    # timeouts in two shards and spilled 4 into normal shards; a normal shard's own load (537)
+    # holds all 20 in the same two.
+    timeouts = [48.8, 48.5, 48.5, 46.6, 46.5] + [45.3] * 3 + [45.2] * 9 + [45.1, 19.6, 19.5]
+    costs = {f"t{i:02}": c for i, c in enumerate(timeouts)}
+    costs |= {f"n{i:04}": 5373.9 / 880 for i in range(880)}
+    schedules = {n: "timeout" if n.startswith("t") else "killed" for n in costs}
+    settings = {"cap": 10, "target_min": 12, "overhead_min": 9.5, "cores": 4, "spread": 1.7}
+    budget = shards.shard_budget(target_min=12, overhead_min=9.5, cores=4, spread=1.7)
+    assert budget is not None and round(budget) == 353
+    spilled = shards.split_timeouts(costs, schedules, 4, 2, budget)
+    assert [len(p) for p in spilled[0]] == [8, 8] and len(spilled[1]) == 4
+    sized = shards.timeout_budget(costs, schedules, budget, **settings)
+    assert sized is not None and round(sized) == 537
+    parts, left = shards.split_timeouts(costs, schedules, 4, 2, sized)
+    assert sorted(len(p) for p in parts) == [10, 10] and left == []
+    assert shards.timeout_budget(costs, schedules, None, **settings) is None
+
+
+def test_check_tree_removes_bytecode_the_plan_did_not_record(tmp_path: Path) -> None:
+    # A .pyc keeps a header that names its source and its source's hash, so a .pyc with the plan's
+    # header and other code in it would pass any header check and import the wrong code.
+    import py_compile
+
+    root = _tree_root(tmp_path)
+    mutated = root / "mutants" / "pkg" / "m.py"
+    stamp = py_compile.PycInvalidationMode.TIMESTAMP
+    pyc = Path(py_compile.compile(str(mutated), doraise=True, invalidation_mode=stamp))
+    plan = tmp_path / "plan"
+    assert shards.main(["tree", str(plan), str(root)]) == 0
+    recorded = json.loads((plan / "tree.json").read_text())["pycs"]
+    assert list(recorded) == [pyc.relative_to(root / "mutants").as_posix()]
+    # The recorded one is kept, and Python's loader takes it.
+    assert shards.main(["check-tree", str(plan), str(root)]) == 0
+    assert pyc.exists()
+    # Another module's code behind the plan's header: removed, so the source compiles again.
+    other = tmp_path / "o.py"
+    other.write_text("def f():\n    return 999\n")
+    foreign = Path(py_compile.compile(str(other), doraise=True, invalidation_mode=stamp))
+    pyc.write_bytes(pyc.read_bytes()[:16] + foreign.read_bytes()[16:])
+    stray = pyc.with_name("stray.cpython-312.pyc")
+    stray.write_bytes(b"not recorded")
+    assert shards.main(["check-tree", str(plan), str(root)]) == 0
+    assert not pyc.exists() and not stray.exists()
+    namespace: dict[str, Any] = {}
+    exec(importlib.machinery.SourceFileLoader("m", str(mutated)).get_code("m"), namespace)  # noqa: S102
+    assert namespace["f"]() == 2
+
+
+def test_check_tree_removes_bytecode_another_python_compiled(tmp_path: Path) -> None:
+    import py_compile
+
+    root = _tree_root(tmp_path)
+    mutated = root / "mutants" / "pkg" / "m.py"
+    stamp = py_compile.PycInvalidationMode.TIMESTAMP
+    pyc = Path(py_compile.compile(str(mutated), doraise=True, invalidation_mode=stamp))
+    plan = tmp_path / "plan"
+    assert shards.main(["tree", str(plan), str(root)]) == 0
+    record = json.loads((plan / "tree.json").read_text())
+    assert record["python"] == sys.version
+    record["python"] = "3.12.0 (another build)"
+    (plan / "tree.json").write_text(json.dumps(record))
+    assert shards.main(["check-tree", str(plan), str(root)]) == 0
+    assert not pyc.exists()
