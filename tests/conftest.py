@@ -31,9 +31,31 @@ def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
 __all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
 
 
+#: Git settings for every git the suite starts, given through git's own ``GIT_CONFIG_COUNT``
+#: variables so they reach production code's git calls too. A commit can start git's background
+#: upkeep, which goes on writing into the repository (``.git/objects/maintenance.lock``) after the
+#: commit returns: that raced `copy_of_template` copying a fresh template, and failed a CI run.
+QUIET_GIT = (("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def quiet_git(environ: Any) -> None:
+    """Add `QUIET_GIT` to `environ`'s ``GIT_CONFIG_*`` settings, after any already there, unless a
+    key is set there already."""
+    count = int(environ.get("GIT_CONFIG_COUNT") or 0)
+    have = {environ.get(f"GIT_CONFIG_KEY_{i}") for i in range(count)}
+    for key, value in QUIET_GIT:
+        if key not in have:
+            environ[f"GIT_CONFIG_KEY_{count}"] = key
+            environ[f"GIT_CONFIG_VALUE_{count}"] = value
+            count += 1
+    environ["GIT_CONFIG_COUNT"] = str(count)
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Start this session's launch count from zero (`tests/launch_budget.py`)."""
+    """Start this session's launch count from zero (`tests/launch_budget.py`), and turn off git's
+    background upkeep for every git started from here on (`QUIET_GIT`)."""
     COUNTER.start_session()
+    quiet_git(os.environ)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -160,9 +182,10 @@ def _isolate_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
 _REAL_RUN = subprocess.run
 
 #: What git answered, once per process, when `cli._git_backup` asked about a file in a directory
-#: with no repository above it. Empty until first asked; ``[None]`` when that answer could not be
-#: had (git missing, or the temporary directory sits inside a repository).
-_NOT_A_REPO: list[subprocess.CompletedProcess[str] | None] = []
+#: with no repository above it. Empty until git has given that answer: a probe that could not get
+#: it (git missing, or the temporary directory sits inside a repository) is tried again next time,
+#: so one failure cannot change how the rest of a process runs.
+_NOT_A_REPO: list[subprocess.CompletedProcess[str]] = []
 
 
 def _outside_any_repo(path: str) -> bool:
@@ -174,7 +197,7 @@ def _outside_any_repo(path: str) -> bool:
 
 def _not_a_repo_answer(git_backup: Callable[[str], Any]) -> subprocess.CompletedProcess[str] | None:
     """git's real answer to `git_backup` (the real `cli._git_backup`) outside any repository,
-    recorded once per process."""
+    recorded once per process, or None when it could not be had this time."""
     if not _NOT_A_REPO:
         from gdmutant import cli
 
@@ -186,14 +209,12 @@ def _not_a_repo_answer(git_backup: Callable[[str], Any]) -> subprocess.Completed
             recorded.append(_REAL_RUN(*args, **kwargs))
             return recorded[-1]
 
-        answer = None
         if _outside_any_repo(str(probe)):
             with COUNTER.once_per_process("git's answer outside any repository"):
                 _with_run(cli, record, lambda: git_backup(str(probe)))
             if recorded and recorded[0].returncode != 0:
-                answer = recorded[0]
-        _NOT_A_REPO.append(answer)
-    return _NOT_A_REPO[0]
+                _NOT_A_REPO.append(recorded[0])
+    return _NOT_A_REPO[0] if _NOT_A_REPO else None
 
 
 def _with_run[T](module: Any, run: Callable[..., Any], call: Callable[[], T]) -> T:

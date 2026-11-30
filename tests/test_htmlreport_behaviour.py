@@ -12,6 +12,7 @@ missing `node` report a clean `pytest` run without ever exercising these 42 test
 `mise.toml`; run `mise install` to get it.
 """
 
+import functools
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 from launch_budget import COUNTER
+from template_cache import scratch_dir
 
 from gdmutant.engine.htmlreport import finding_key, render_html, report_view
 
@@ -187,14 +189,22 @@ KEYS = [
 ]
 
 
-@pytest.fixture(scope="module")
-def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    """What the page displayed while the harness drove it.
+@pytest.fixture
+def observed() -> dict[str, Any]:
+    """What the page displayed while the harness drove it."""
+    return _observed()
 
-    One harness run serves the whole module. Under pytest-xdist each worker that runs any of these
-    tests makes its own, so the launch is booked as work done once per process
-    (`tests/launch_budget.py`), not against whichever test asked first."""
-    out = tmp_path_factory.mktemp("page")
+
+@functools.cache
+def _observed() -> dict[str, Any]:
+    """The one harness run every test here reads, made once per process.
+
+    Cached here rather than in a module-scoped fixture: pytest-xdist can hand a worker this
+    module's tests in more than one run of tests, and pytest sets a module fixture up again each
+    time. Each process that runs any of these tests makes exactly one, so the launch is booked as
+    work done once per process (`tests/launch_budget.py`), not against whichever test asked
+    first."""
+    out = scratch_dir()
     page = out / "report.html"
     multi, unscored = out / "multi.html", out / "unscored.html"
     nocov = out / "nocov.html"

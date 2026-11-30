@@ -15,9 +15,12 @@ against the last line of `RATCHET_LOG`, in three parts:
 - ``tests``: processes the tests started, gdmutant CLI children left out;
 - ``gdmutant``: gdmutant CLI children the tests started, judged apart so turning one into an
   in-process call is seen as that;
-- ``once``: processes started once per process, during collection or to build a shared template.
-  Under pytest-xdist each worker does that work again, so the largest worker's count is judged,
-  and only on the upper side.
+- ``once``: processes started once per process, during collection, to build a shared template or
+  to record an answer the rest of the process reuses. Each is booked under a label, and a label
+  costs the same number of launches in every process that needs it. Under pytest-xdist a worker
+  does only the once-per-process work its own tests need, so the run's count is the union: each
+  label once, at the most any process spent on it. That is the count a serial run makes, so it is
+  judged exactly too.
 
 On a CI runner (``CI`` set) the count must equal the ratchet: over it fails, and under it fails and
 asks for the lower number, so the saving cannot be spent again unseen. Anywhere else only over it
@@ -67,13 +70,15 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     ),
     (
         "2026-11-30",
-        {"posix": (274, 0, 41), "nt": (274, 0, 40)},
-        "GM-54, counted in CI. 196 fewer by tests: gdmutant's pre-run git status outside any "
+        {"posix": (276, 0, 42), "nt": (276, 0, 41)},
+        "GM-54, counted in CI. 194 fewer by tests: gdmutant's pre-run git status outside any "
         "repository is answered from one real answer per process (conftest.py), the rehearsal "
         "tests copy one repository per version and write their tags as ref files, and the "
-        "public-readiness scan lists the tracked files once. 15 more once per process: those "
-        "three templates (12), git's recorded answer, the tracked-file list, and the page "
-        "harness's one node run, now booked as once since pytest-xdist runs it per worker.",
+        "public-readiness scan lists the tracked files once; two new tests make the real call "
+        "on purpose. 16 more once per process: those three templates (12), git's recorded "
+        "answer, the tracked-file list, the page harness's one node run, and one test's empty "
+        "repository template. Under pytest-xdist the once count is the union of the workers' "
+        "labels, so it equals a serial run's and is checked exactly too.",
     ),
 )
 
@@ -83,24 +88,29 @@ RATCHET = dict(zip(("tests", "gdmutant", "once"), RATCHET_LOG[-1][1][_PLATFORM],
 
 def combine(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
     """One run's counts from each process's: the per-test counts add up across pytest-xdist
-    workers, and the once-per-process count is the largest any one process made."""
+    workers, and the once-per-process count is the union of each process's labels, each counted
+    at the most any one process spent on it (the module docstring says why)."""
     real = [s for s in snapshots if s["tests"] or s["gdmutant"] or s["once"] or s["narrowed"]]
     real = real or snapshots
     programs: Counter[str] = Counter()
+    once_by: Counter[str] = Counter()
     for snap in snapshots:
         programs.update(snap["programs"])
+        for label, n in snap["once_by"].items():
+            once_by[label] = max(once_by[label], n)
     return {
         "tests": sum(s["tests"] for s in snapshots),
         "gdmutant": sum(s["gdmutant"] for s in snapshots),
-        "once": max(s["once"] for s in snapshots),
+        "once": sum(once_by.values()),
         "processes": len(real),
+        "xdist_workers": sum(s.get("xdist_workers", 0) for s in snapshots),
         "programs": programs,
         "narrowed": next((s["narrowed"] for s in snapshots if s["narrowed"]), None),
         "top": sorted((t for s in snapshots for t in s["top"]), key=lambda t: -t[1])[:8],
         "top_gdmutant": sorted(
             (t for s in snapshots for t in s["top_gdmutant"]), key=lambda t: -t[1]
         )[:8],
-        "once_by": Counter({k: v for s in snapshots for k, v in s["once_by"].items()}),
+        "once_by": once_by,
     }
 
 
@@ -111,7 +121,8 @@ def check_session(session: Any, snapshots: list[dict[str, Any]]) -> tuple[list[s
         f"processes started on {_PLATFORM}: {run['tests']} by tests, {run['gdmutant']} "
         f"gdmutant CLI by tests, {run['once']} once per process ({run['processes']} "
         f"process(es)); committed: {RATCHET['tests']}, {RATCHET['gdmutant']}, "
-        f"{RATCHET['once']}. Direct children only.",
+        f"{RATCHET['once']}. Direct children only, pytest-xdist's {run['xdist_workers']} "
+        "worker(s) left out.",
         "by program: "
         + ", ".join(
             f"{name} {n}" for name, n in sorted(run["programs"].items(), key=lambda p: -p[1])
@@ -130,8 +141,7 @@ def check_session(session: Any, snapshots: list[dict[str, Any]]) -> tuple[list[s
         ("once", "processes started once per process"),
     ):
         ratchet = RATCHET[part]
-        lower_side = exact and (part != "once" or run["processes"] == 1)
-        margin = 0 if lower_side else ratchet
+        margin = 0 if exact else ratchet
         problem = over_or_stale(run[part], ratchet, margin, f"{what} on {_PLATFORM}", where)
         if problem:
             problems.append(problem)
@@ -202,6 +212,23 @@ def test_each_kind_of_launch_is_booked_on_its_own_line() -> None:
     )
     assert counter.gdmutant_runs == Counter({"tests/test_x.py::test_y": 3})
     assert counter.programs == Counter({"git": 4, "python": 2, "uname": 1, "?": 1})
+
+
+def test_a_pytest_xdist_worker_the_controller_starts_is_not_the_suites_work() -> None:
+    """The controller starts one worker per ``--numprocesses``, so counting them would make the
+    once-per-process count depend on the core count. Both shapes: a list (POSIX) and the joined
+    string Windows raises the event with."""
+    from execnet.gateway_io import popen_bootstrapline
+
+    assert popen_bootstrapline == launch_budget.XDIST_WORKER_BOOTSTRAP
+    counter = LaunchCounter()
+    worker = [sys.executable, "-u", "-c", popen_bootstrapline]
+    counter.audit("subprocess.Popen", (worker[0], worker, None, None))
+    counter.audit("subprocess.Popen", (worker[0], subprocess.list2cmdline(worker), None, None))
+    assert counter.xdist_workers == 2
+    assert not counter.once and not counter.launches and not counter.programs
+    _popen(counter, sys.executable, "-c", "import sys")  # any other -c script still counts
+    assert counter.once == Counter({launch_budget.OUTSIDE: 1})
 
 
 def test_launches_in_the_env_gated_files_are_left_out_of_the_snapshot() -> None:
@@ -341,16 +368,32 @@ def test_a_narrowed_or_unfinished_run_is_printed_but_not_judged(ratchet: dict[st
     assert not failed and "did not finish" in lines[-1]
 
 
-def test_xdist_workers_add_up_per_test_and_each_pays_once_per_process(
+def _worker(tests: int, gdmutant: int, once_by: dict[str, int]) -> dict:
+    return {**_snap(tests, gdmutant, sum(once_by.values())), "once_by": once_by}
+
+
+def test_xdist_workers_add_up_per_test_and_once_per_process_work_counts_once(
     ratchet: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Both workers collect (1) and build template a (12); only the second needs template b (7).
+    The run's once count is the work a serial run does, 20, whichever worker ran what."""
     monkeypatch.setenv("CI", "true")
     controller = _snap(0)
-    workers = [_snap(60, 4, 18), _snap(40, 6, 15)]
-    lines, failed = check_session(_session(), [controller, *workers])
-    assert not failed, lines  # 100 and 10 in all; the once count is each worker's own
-    _, failed = check_session(_session(), [controller, _snap(60, 4, 21), _snap(40, 6, 15)])
-    assert failed
+    first = _worker(60, 4, {"collection": 1, "template a": 12})
+    second = _worker(40, 6, {"collection": 1, "template a": 12, "template b": 7})
+    lines, failed = check_session(_session(), [controller, first, second])
+    assert not failed, lines
+    assert "20 once per process" in lines[0]
+    # The same split the other way round gives the same count.
+    swapped = _worker(60, 4, {"collection": 1, "template a": 12, "template b": 7})
+    alone = _worker(40, 6, {"collection": 1})
+    assert not check_session(_session(), [controller, swapped, alone])[1]
+    # One more launch for a label, in any one worker, is over the ratchet.
+    more = _worker(40, 6, {"collection": 1, "template a": 12, "template b": 8})
+    assert check_session(_session(), [controller, first, more])[1]
+    # And on CI a label no worker needed any more is under it, and fails too: exact, as serial is.
+    lines, failed = check_session(_session(), [controller, first, _worker(40, 6, {})])
+    assert failed and any("Lower RATCHET_LOG" in line for line in lines)
 
 
 # The gate runs the whole suite, so the ratchet is judged where it matters.

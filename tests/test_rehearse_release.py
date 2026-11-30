@@ -358,11 +358,19 @@ def _repo(
     making them. So the commit is built once per test run for each version and copied per test
     (`copy_of_template` in conftest.py), and each tag is written as the loose ref file that
     `git tag NAME` writes for a lightweight tag: ``.git/refs/tags/NAME``, holding the commit's
-    hash. That saves three git launches per test, and one more per tag."""
+    hash. That saves three git launches per test, and one more per tag.
+
+    A loose ref file is what git reads only with its default ``files`` ref store. ``git init
+    --ref-format=files`` would say so outright, but needs git 2.45 or later, newer than some
+    machines this suite runs on, so the build checks for the other store, ``.git/reftable``,
+    instead and fails there, naming it, rather than letting every tag go unseen."""
     commit = ["git", *rehearse_release.COMMITTER, "commit", "--quiet"]
 
     def build(template: Path) -> str:
         subprocess.run(["git", "init", "--quiet", "-b", "main"], cwd=template, check=True)
+        assert not (template / ".git" / "reftable").exists(), (
+            "this git keeps refs in a reftable, so the tag files `_repo` writes would be ignored"
+        )
         (template / "pyproject.toml").write_text(
             f'[project]\nversion = "{version}"\n', encoding="utf-8"
         )
