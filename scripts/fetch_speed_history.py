@@ -34,6 +34,8 @@ import json
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -126,12 +128,37 @@ def step_seconds(job: dict[str, Any], step: str) -> int | None:
     return None
 
 
-def mutant_count(job_id: int) -> tuple[str, str]:
-    """The highest `tested/total` progress count in a job's log, or two blanks."""
-    try:
-        log = gh(f"{API}/actions/jobs/{job_id}/logs", raw=True)
-    except RuntimeError:
-        return "", ""
+LOG_TRIES = 4  # one fetch plus three retries
+LOG_BACKOFF = 2.0  # seconds before the first retry; doubles each time
+_GONE = re.compile(r"\bHTTP (?:404|410)\b")  # GitHub keeps a job log 90 days, then drops it
+
+
+def mutant_count(
+    job_id: int,
+    fetch: Callable[[str], str] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[str, str]:
+    """The highest `tested/total` progress count in a job's log.
+
+    A log GitHub has dropped (404 or 410) gives two blanks, which the module docstring promises.
+    Any other failed fetch is retried `LOG_TRIES` times in all, then raises: a row whose log
+    should have counts never gets a blank.
+    """
+    get = fetch or (lambda path: gh(path, raw=True))
+    path = f"{API}/actions/jobs/{job_id}/logs"
+    for attempt in range(LOG_TRIES):
+        try:
+            log = get(path)
+            break
+        except RuntimeError as err:
+            if _GONE.search(str(err)):
+                return "", ""
+            if attempt == LOG_TRIES - 1:
+                raise RuntimeError(
+                    f"job {job_id}: log fetch failed {LOG_TRIES} times, so no row is written "
+                    f"with a blank count; last error: {err}"
+                ) from err
+            sleep(LOG_BACKOFF * 2**attempt)
     best: tuple[int, int] | None = None
     for tested, total in re.findall(r"\b(\d+)/(\d+)\b", log):
         a, b = int(tested), int(total)
@@ -236,7 +263,11 @@ def write(name: str, fields: list[str], rows: list[dict[str, Any]]) -> None:
 
 
 def main() -> int:
-    tables = collect()
+    try:
+        tables = collect()
+    except RuntimeError as err:
+        print(f"fetch_speed_history: stopped, no CSV written: {err}", file=sys.stderr)
+        return 1
     for leg in MAIN_LEGS:
         write(leg, LEG_FIELDS, tables[leg])
     write("sweep", SWEEP_FIELDS, tables["sweep"])
