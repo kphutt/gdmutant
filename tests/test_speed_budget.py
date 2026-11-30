@@ -665,6 +665,23 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "including the feeder-bound test's 20 s settle wait, which fails a pool that stops "
         "without settling instead of hanging.",
     ),
+    (
+        "2026-11-30",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 672.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 290.0,
+        },
+        "GM-51: hangs a mutant causes now fail as kills in seconds instead of timing out at the "
+        "self sweep's 45 s hang guard. The refused-command test's timeout drops from 60 s to 5 s "
+        "(it is only reached when the refusal is missed). Wait bounds fall by 10 s: the pool "
+        "tests' bounded call adds 10 s, and the Ctrl-C-while-starting test waits 10 s instead of "
+        "30 s for the stop its worker stands in for.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}

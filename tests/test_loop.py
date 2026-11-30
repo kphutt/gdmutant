@@ -7,6 +7,7 @@ import os
 import queue
 import shutil
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -14,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from conftest import HELD, MarkerRunner, hold_files, left_behind, releases_nothing, shares_nothing
@@ -1459,13 +1460,15 @@ def test_a_copy_that_cannot_be_made_waits_for_the_workers_already_running(
 
     monkeypatch.setattr(loop_mod.shutil, "copytree", copytree_that_fails_on_the_second_worker)
     with pytest.raises(OSError, match="no space left on device"):
-        _run(
-            str(tmp_path),
-            path,
-            _TWO_RUNNABLE,
-            RefusesAnUnisolatedCopy(str(tmp_path), kill_marker=">=", sentinel="ISOLATED"),
-            adapter=adapter,
-            jobs=2,
+        _returns_in_time(
+            lambda: _run(
+                str(tmp_path),
+                path,
+                _TWO_RUNNABLE,
+                RefusesAnUnisolatedCopy(str(tmp_path), kill_marker=">=", sentinel="ISOLATED"),
+                adapter=adapter,
+                jobs=2,
+            )
         )
     # The baseline's own isolated copy comes first and is released before the workers start, so
     # what is left here is worker 0: the second worker's copy never happened, so nothing isolated
@@ -1719,10 +1722,14 @@ def test_wait_for_load_capacity_returns_immediately_once_load_allows(
     from gdmutant.engine import loop as loop_mod
 
     monkeypatch.setattr(loop_mod, "_load_average_allows_more_workers", lambda threshold: True)
-    slept: list[float] = []
-    monkeypatch.setattr(loop_mod.time, "sleep", slept.append)
+
+    def polled(seconds: float) -> None:
+        # Fails at the first poll: a wait that kept polling with capacity there would otherwise
+        # spin until its 30 s cap, a timeout in the self sweep rather than a kill (GM-51).
+        raise AssertionError(f"polled for {seconds} s although capacity was already there")
+
+    monkeypatch.setattr(loop_mod.time, "sleep", polled)
     _wait_for_load_capacity(4.0)
-    assert slept == []  # never polled — capacity was already there
 
 
 def test_wait_for_load_capacity_gives_up_after_the_bounded_wait(
@@ -1798,6 +1805,48 @@ def test_a_parallel_worker_is_given_the_same_budget_a_serial_run_would_give(
     assert under_jobs == alone
 
 
+def _fail_beside_a_spinning_thread(message: str) -> NoReturn:
+    """Fail the test, quickly, while a thread it started spins with no end.
+
+    Some hung pools spin rather than wait: a join that catches its own error retries at once. A
+    spinning thread takes the interpreter lock back after every system call the test's thread
+    makes, for up to the switch interval (5 ms) each, so the many calls in formatting a traceback,
+    tearing down fixtures and ending the session took 15 s or more. A short interval and no
+    traceback keep the kill well inside the time this saves. The interval is left short: this
+    process has a thread that will never end, and the test has failed."""
+    sys.setswitchinterval(0.0001)
+    pytest.fail(message, pytrace=False)
+
+
+def _returns_in_time[T](call: Callable[[], T]) -> T:
+    """`call()`, run on a thread of its own: its result, or what it raised, raised again here. It
+    fails if `call` has not returned in 10 s, which none of these pool tests comes near.
+
+    A pool whose end-of-work markers are lost, or whose join retries for good, never returns. Run
+    on the test's own thread, that hang ran the test to the self sweep's hang guard and was
+    recorded as a timeout, 45 s each (GM-51). Bounded here, the same mutant fails as a kill in
+    10 s. The pool's threads are left running then, which is harmless: the test has already
+    failed, and mutmut ends the process without waiting for them."""
+    result: list[T] = []
+    raised: list[BaseException] = []
+    done = threading.Event()
+
+    def target() -> None:
+        try:
+            result.append(call())
+        except BaseException as exc:  # noqa: BLE001 — raised again on the test's own thread
+            raised.append(exc)
+        finally:
+            done.set()
+
+    threading.Thread(target=target, daemon=True).start()
+    if not done.wait(10.0):
+        _fail_beside_a_spinning_thread("the call did not return in 10 s: the pool hangs")
+    if raised:
+        raise raised[0]
+    return result[0]
+
+
 def test_parallel_classifies_an_invalid_mutant_like_serial(tmp_path: Path) -> None:
     # The INVALID (NF-5) branch must resolve identically under --jobs: a mutant that doesn't parse
     # is never run, in parallel just as in serial.
@@ -1810,8 +1859,10 @@ def test_parallel_classifies_an_invalid_mutant_like_serial(tmp_path: Path) -> No
     par_dir = tmp_path / "parallel"
     par_dir.mkdir()
     pp = _write(par_dir, "f.gd", src)
-    parallel = run(
-        str(par_dir), pp, src, ProjectRelMarkerRunner("f.gd", "ZZZ"), catalog=(bad,), jobs=2
+    parallel = _returns_in_time(
+        lambda: run(
+            str(par_dir), pp, src, ProjectRelMarkerRunner("f.gd", "ZZZ"), catalog=(bad,), jobs=2
+        )
     )
     assert _outcome_key(parallel) == _outcome_key(serial)
     assert [v for *_, v in _outcome_key(parallel)] == [Verdict.INVALID]
@@ -1837,13 +1888,15 @@ def test_parallel_apply_error_propagates(tmp_path: Path) -> None:
         release_copy=releases_nothing,
     )
     with pytest.raises(RuntimeError, match="apply boom"):
-        _run(
-            str(tmp_path),
-            path,
-            src,
-            ProjectRelMarkerRunner("f.gd", "ZZZ"),
-            adapter=adapter,
-            jobs=2,
+        _returns_in_time(
+            lambda: _run(
+                str(tmp_path),
+                path,
+                src,
+                ProjectRelMarkerRunner("f.gd", "ZZZ"),
+                adapter=adapter,
+                jobs=2,
+            )
         )
 
 
@@ -3371,7 +3424,7 @@ def test_a_second_ctrl_c_while_waiting_still_waits_for_every_worker(
     worker = Worker()
     stop = threading.Event()
     with pytest.raises(interrupt):
-        loop_mod._join_workers([worker], stop)  # type: ignore[list-item]
+        _returns_in_time(lambda: loop_mod._join_workers([worker], stop))  # type: ignore[list-item]
     assert not worker.alive, "the wait ended before the worker did"
     assert stop.is_set()
     assert len(stops) == 3  # after each of the two Ctrl-Cs, and again after the interrupted stop
@@ -3396,12 +3449,20 @@ def test_ctrl_c_while_workers_start_stops_the_ones_already_running(
 
     finished_started: list[bool] = []
 
+    class NeverStopped(BaseException):
+        pass
+
     @dataclass
     class WaitsToBeStopped:
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
             if threading.current_thread() is not threading.main_thread():
                 finished_started.append(True)
-                stopped.wait(30)  # stands in for a command only stop_running_commands ends
+                # Stands in for a command only stop_running_commands ends. A pool that never stops
+                # it fails here in 10 s, rather than running this worker's every mutant to its
+                # bound and the test into the self sweep's hang guard (GM-51). A BaseException, so
+                # `_run_one` does not take it as the run's own error and go on to the next mutant.
+                if not stopped.wait(10):
+                    raise NeverStopped("the running command was never stopped")
                 time.sleep(0.5)
                 finished.append(Path(project_dir).exists())
             return SuiteResult(tests=1, failures=0, errors=0)
