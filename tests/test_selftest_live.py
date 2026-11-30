@@ -30,18 +30,24 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import uuid
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from launch_budget import COUNTER, in_ci, live_verdict
+from gdtoolkit.parser import parser as gdscript_parser
+from launch_budget import COUNTER, in_ci, live_group, live_verdict
+from live_ahead import Ahead
 
 from gdmutant import cli
 from gdmutant.adapters.gdscript import ADAPTER, generate_mutants
 from gdmutant.adapters.gdscript.marker_run import RECORDER_DIR, WRITER_AUTOLOAD, GDScriptMarker
 from gdmutant.adapters.gdscript.markers import MarkedSource, RunEverything, place_markers
+from gdmutant.adapters.gdscript.project_settings import isolate_user_dir, release_user_dir
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
 from gdmutant.engine import loop
 from gdmutant.engine.coverage import CoverageAnalysis, MarkedCopy
@@ -74,6 +80,14 @@ TARGET = "turn_order.gd"
 #: of showing up later as a slower CI job. Accepting more runs means adding a line that says why.
 RUNS_LOG: tuple[tuple[str, int, int, str], ...] = (
     ("2026-11-29", 16, 27, "First count of both live sessions, on main at f52778b."),
+    (
+        "2026-11-29",
+        14,
+        24,
+        "GM-50: each runner's pinned corpus run is also the markers-off half of the coverage "
+        "test, one per-file run of the split fixture serves both tests that read it, and no "
+        "test lost an assertion.",
+    ),
 )
 GDMUTANT_RUNS = {"gut": RUNS_LOG[-1][1], "rest": RUNS_LOG[-1][2]}
 
@@ -93,8 +107,65 @@ def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
     return loop.run(*args, **kwargs)
 
 
+# Running ahead (`tests/live_ahead.py`). A test marked `_ahead` runs on a worker thread from the
+# start of the session, with a tmp_path of its own, and its turn reports what it raised and prints
+# what it said through `AHEAD.say`. Each project copy gets a ``user://`` of its own (`_isolated`),
+# the way gdmutant's own ``--jobs`` workers do, because tests that overlap must not share one.
+AHEAD = Ahead(COUNTER, live_group)
+_ahead = AHEAD
+_once = AHEAD.once
+
+#: The slowest tests, slowest first, which start before the rest (which start in file order), so
+#: that no long test starts last and runs on alone. Measured on CI on 2026-11-29. Where two tests
+#: share a run (`_once`), only one is named, so the other does not start early only to wait.
+_SLOWEST = (
+    "test_deferred_code_a_test_observes_is_never_no_coverage",
+    "test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it",
+    "test_deferred_code_that_crosses_test_files_runs_every_test_file",
+    "test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it",
+    "test_a_script_error_outside_every_test_stops_the_marker_run",
+    "test_gdunit4_against_real_godot",
+    "test_gut_against_real_godot",
+    "test_a_kill_is_not_believed_when_its_test_files_fail_unmutated",
+    "test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_coverage",
+    "test_an_excluded_single_test_never_runs_in_a_per_file_run",
+    "test_a_line_reached_only_at_load_time_runs_every_test_file",
+    "test_each_mutant_runs_one_of_the_three_test_files",
+    "test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage",
+    "test_command_runner_against_real_godot",
+    "test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly",
+)
+
+
+def _one_at_a_time[T](call: Callable[..., T]) -> Callable[..., T]:
+    """`call`, run by one thread at a time."""
+    lock = threading.Lock()
+
+    def locked(*args: Any, **kwargs: Any) -> T:
+        with lock:
+            return call(*args, **kwargs)
+
+    return locked
+
+
+#: The ``user://`` directories `_isolated` handed out this session, released when it ends. Each
+#: is ``<Godot's data dir>/gdmutant/live-<hex>``, beside the ``--jobs`` workers' own directories,
+#: so a sweep for the workers a killed run left there (GM-4) has to spare a session's ``live-*``.
+_USER_DIRS: list[str] = []
+
+
+def _isolated(project: Path) -> Path:
+    """`project`, given a ``user://`` no other copy shares, as a ``--jobs`` worker's copy is."""
+    token = f"live-{uuid.uuid4().hex[:12]}"
+    isolate_user_dir(str(project), token, file_logging=True)
+    _USER_DIRS.append(token)
+    return project
+
+
 @pytest.fixture(scope="module", autouse=True)
-def _gdmutant_runs_per_session(request: pytest.FixtureRequest) -> Any:
+def _gdmutant_runs_per_session(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Any:
     """The session-end check: the gdmutant runs this session made, against `GDMUTANT_RUNS`.
 
     A gdmutant process (``python -m gdmutant.cli``) is counted by `tests/launch_budget.py`'s audit
@@ -104,11 +175,27 @@ def _gdmutant_runs_per_session(request: pytest.FixtureRequest) -> Any:
     the committed number; elsewhere only a count above it fails. On CI a session that checked no
     group at all fails too, since a check that judged nothing must not look like a pass.
     """
+    _TEMPLATES[:] = [tmp_path_factory.mktemp("templates")]
     with pytest.MonkeyPatch.context() as patch:
         for module in (loop, cli):  # the CLI holds its own references to both
             patch.setattr(module, "run", _counted(module.run))
             patch.setattr(module, "run_paths", _counted(module.run_paths))
-        yield
+        # gdtoolkit parses with one shared parser (the one the adapter uses) that keeps state while
+        # it works, so two tests parsing at once on different threads corrupt each other's parse.
+        patch.setattr(gdscript_parser, "parse", _one_at_a_time(gdscript_parser.parse))
+        # Every gdmutant process builds gdtoolkit's grammars from a cache it writes on first use,
+        # creating the cache's folder only after checking it is not there yet, so two processes
+        # starting at once on a fresh machine can both check and one then crash. Building both
+        # parsers here first means the folder and the files are there before any test starts one.
+        for metadata in (False, True):
+            gdscript_parser.parse("extends Node\n", gather_metadata=metadata)
+        try:
+            with AHEAD.running(request.session, tmp_path_factory, sys.modules[__name__], _SLOWEST):
+                yield
+        finally:
+            for token in _USER_DIRS:
+                release_user_dir(token)
+            _USER_DIRS.clear()
     line, problems = live_verdict(
         COUNTER.gdmutant_runs,
         COUNTER.collected,
@@ -146,27 +233,79 @@ EXPECTED_SURVIVORS: set[tuple[int, int, str]] = {
 }
 
 
-def _corpus_copy(tmp_path: Path) -> Path:
-    """Copy the corpus into a tmp dir and warm Godot's import cache; the repo copy is never touched.
+#: Where `_imported_copy` keeps the one imported project each kind of copy is made from.
+_TEMPLATES: list[Path] = []
 
-    ``.godot`` / ``reports`` from earlier local runs are excluded so each run starts clean.
+
+def _imported_copy(
+    dst: Path, key: tuple[Any, ...], build: Callable[[Path], None], addons: bool = True
+) -> Path:
+    """`dst`: a copy of the corpus that `build` has changed and Godot has imported.
+
+    The import scan is what writes each ``class_name`` into
+    ``.godot/global_script_class_cache.cfg``, and it is the slowest part of making a project. So it
+    runs once a session per `key`, which must name everything `build` writes, on a template that
+    `dst` is then copied from, ``.godot`` and all; the repo copy is never touched. ``.godot`` and
+    ``reports`` from earlier local runs are left out, so every template starts clean.
+
+    Without `addons`, the copy leaves out the installed GdUnit4 and GUT addons too: for a project
+    only the command runner or a plain Godot script runs, which never loads them. Every import scan
+    of a project with them in it reads every script they hold, about 4 CPU-seconds on CI, and the
+    marker run's own scan of its copy pays that again.
     """
-    dst = tmp_path / "corpus"
-    shutil.copytree(CORPUS, dst, ignore=shutil.ignore_patterns(".godot", "reports"))
-    # Warm-up: GdUnit4 references TurnOrder by class_name, which only the import scan writes into
-    # .godot/global_script_class_cache.cfg. Give it its own timeout and IGNORE its exit code
-    # (--import returns non-zero on benign addon/import chatter across versions); assert the
-    # artifact we actually need instead.
-    subprocess.run(
-        [_GODOT, "--headless", "--path", str(dst), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=180,
-        check=False,
-    )
-    assert (dst / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return dst
+
+    def template() -> Path:
+        made = _TEMPLATES[0] / uuid.uuid4().hex[:12]
+        left_out = (".godot", "reports") if addons else (".godot", "reports", "addons")
+        shutil.copytree(CORPUS, made, ignore=shutil.ignore_patterns(*left_out))
+        _isolated(made)  # importing runs Godot too, beside other tests' runs
+        build(made)
+        # Its exit code is ignored (--import returns non-zero on benign addon/import chatter across
+        # versions); the artifact actually needed is asserted instead.
+        done = subprocess.run(
+            [_GODOT_EXE, "--headless", "--path", str(made), "--import"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+            check=False,
+        )
+        tail = (done.stdout + done.stderr)[-1500:]
+        cache = made / ".godot" / "global_script_class_cache.cfg"
+        assert cache.is_file(), f"Godot --import wrote no class cache. Its output ends:\n{tail}"
+        listed = cache.read_text(encoding="utf-8")
+        missing = sorted(
+            name
+            for script in made.rglob("*.gd")
+            if "addons" not in script.relative_to(made).parts
+            for name in re.findall(r"^class_name (\w+)", script.read_text(encoding="utf-8"), re.M)
+            if f'"{name}"' not in listed
+        )
+        assert not missing, f"the class cache lacks {missing}. Godot's output ends:\n{tail}"
+        return made
+
+    # An import makes no gdmutant run, so tests of either group share it.
+    shutil.copytree(_once(("imported", addons, *key), template, grouped=False), dst)
+    return _isolated(dst)  # a user:// of its own, not the template's
+
+
+def _corpus_copy(tmp_path: Path, addons: bool = True) -> Path:
+    """An imported copy of the corpus as it is (`_imported_copy`), its addons left out unless
+    `addons`. GdUnit4 references TurnOrder by class_name, which only the import scan registers."""
+    return _imported_copy(tmp_path / "corpus", ("corpus",), lambda _: None, addons)
+
+
+def _pre_imported[R: GdUnit4Runner | GutRunner](runner: R) -> R:
+    """`runner`, told the project it runs in is already imported.
+
+    A GdUnit4 or GUT runner runs Godot's import scan once before its first suite (`prepare`), about
+    4 CPU-seconds on CI each time. Every project here comes imported from its template
+    (`_imported_copy`), so for a runner a test drives itself that scan only repeats one. The scan
+    itself is still run, and checked, by every gdmutant CLI run in this file and by the split
+    fixture's shared baseline (`_split_baseline`), which calls `prepare` itself."""
+    assert hasattr(runner, "_imported"), f"{type(runner).__name__} no longer has the import latch"
+    runner._imported = True
+    return runner
 
 
 def _run_gdmutant(project: Path, extra: list[str], out: Path) -> dict:
@@ -222,33 +361,52 @@ def _assert_pinned_outcomes(report: dict) -> None:
     assert survivors == EXPECTED_SURVIVORS, f"survivor set changed{detail}"
 
 
+def _pinned_args(runner: str) -> tuple[list[str], str]:
+    """The shipped CLI's flags for `runner`'s pinned corpus run, and the report file it writes.
+    CI's "Publish the corpus mutation report" step picks up ``gdunit_report.json`` from under the
+    live tmp tree, so that name is part of the contract."""
+    if runner == "command":
+        command = f"{_GODOT} --headless --path . --script res://harness/run_tests.gd"
+        return ["--runner", "command", "--command", command], "command_report.json"
+    if runner == "gut":
+        args = ["--runner", "gut", "--tests", "res://gut_test", "--godot", str(_GODOT)]
+        return args, "gut_report.json"
+    return ["--runner", "gdunit4", "--godot", str(_GODOT)], "gdunit_report.json"
+
+
+def _corpus_report(runner: str, tmp_path: Path) -> dict[str, Any]:
+    """gdmutant's report on the corpus with `runner` and the shipped CLI's default flags.
+
+    One run a session per runner (`_once`), read by two tests: the runner's pinned test below, and
+    the markers-off half of the coverage analysis test further down. The default is markers off,
+    and the pinned outcome proves this run was: its three coverage-gap mutants are ``Survived``,
+    which a run with markers on would report as ``NoCoverage``."""
+
+    def make() -> dict[str, Any]:
+        args, name = _pinned_args(runner)
+        project = _corpus_copy(tmp_path / "pinned", addons=runner != "command")
+        return _run_gdmutant(project, args, tmp_path / "pinned" / name)
+
+    return _once(("corpus", runner), make)
+
+
+@_ahead
 def test_command_runner_against_real_godot(tmp_path: Path) -> None:
-    """The CommandRunner path (ADR-0005, exit-code) needs NO addon — so it leads, isolating
-    'Godot runs' from 'GdUnit4 runs'. Drives the hand-rolled corpus/harness/run_tests.gd."""
-    project = _corpus_copy(tmp_path)
-    command = f"{_GODOT} --headless --path . --script res://harness/run_tests.gd"
-    report = _run_gdmutant(
-        project,
-        ["--runner", "command", "--command", command],
-        tmp_path / "command_report.json",
-    )
-    _assert_pinned_outcomes(report)
+    """The CommandRunner path (ADR-0005, exit-code) needs NO addon, so it tells 'Godot runs'
+    apart from 'GdUnit4 runs'. Drives the hand-rolled corpus/harness/run_tests.gd."""
+    _assert_pinned_outcomes(_corpus_report("command", tmp_path))
 
 
+@_ahead
 def test_gdunit4_against_real_godot(tmp_path: Path) -> None:
     """The GdUnit4 path — the real-Godot close: exercises the real ``-s GdUnitCmdTool.gd -a res://test
     -rc 1 --ignoreHeadlessMode`` flags and reads the actual ``reports/report_1/results.xml``."""
     if not ADDON.is_dir():
         pytest.skip("GdUnit4 addon not installed — run python scripts/install_gdunit4.py")
-    project = _corpus_copy(tmp_path)
-    report = _run_gdmutant(
-        project,
-        ["--runner", "gdunit4", "--godot", str(_GODOT)],
-        tmp_path / "gdunit_report.json",
-    )
-    _assert_pinned_outcomes(report)
+    _assert_pinned_outcomes(_corpus_report("gdunit4", tmp_path))
 
 
+@_ahead
 def test_gut_against_real_godot(tmp_path: Path) -> None:
     """The GUT path — the peer JUnit adapter (ADR-0011): exercises the real ``-s gut_cmdln.gd
     -gdir=res://gut_test -gjunit_xml_file=… -gexit`` flags and reads GUT's actual JUnit report. GUT
@@ -257,13 +415,7 @@ def test_gut_against_real_godot(tmp_path: Path) -> None:
     frameworks is the proof the seam is genuinely runner-agnostic, not GdUnit4-shaped."""
     if not GUT_ADDON.is_dir():
         pytest.skip("GUT addon not installed — run python scripts/install_gut.py")
-    project = _corpus_copy(tmp_path)
-    report = _run_gdmutant(
-        project,
-        ["--runner", "gut", "--tests", "res://gut_test", "--godot", str(_GODOT)],
-        tmp_path / "gut_report.json",
-    )
-    _assert_pinned_outcomes(report)
+    _assert_pinned_outcomes(_corpus_report("gut", tmp_path))
 
 
 # An uncompilable target (a parse gdtoolkit would reject too, but here it's the file *under test*,
@@ -273,6 +425,7 @@ def test_gut_against_real_godot(tmp_path: Path) -> None:
 _UNCOMPILABLE_TARGET = "class_name TurnOrder\nextends RefCounted\nfunc broken( ->:\n"
 
 
+@_ahead
 def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Path) -> None:
     """Crash-safety at **n>1** (ADR-0011) — the probe the single-file corpus could never run.
 
@@ -303,7 +456,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
     # Sanity: the second, independent suite is present, so this is genuinely an n>1 run.
     assert (project / "gut_test" / "test_independent_gut.gd").is_file()
 
-    runner = GutRunner(test_dir="res://gut_test", godot=str(_GODOT))
+    runner = _pre_imported(GutRunner(test_dir="res://gut_test", godot=str(_GODOT)))
     # 1. Healthy baseline (as the engine runs first): every suite loads, fixing the expected count.
     baseline = runner.run(str(project))
     assert baseline.passed and baseline.tests >= 5, (
@@ -330,7 +483,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
-    print(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
+    AHEAD.say(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
         "GUT reported a PASS for an uncompilable source-under-test at n>1 — a false survivor. "
@@ -338,6 +491,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
     )
 
 
+@_ahead
 def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Path) -> None:
     """The GdUnit4 peer of the GUT probe above — and the reason ADR-0011's claim is no longer n=1.
 
@@ -369,7 +523,7 @@ def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path:
     # Sanity: the second, independent suite is present, so this is genuinely an n>1 run.
     assert (project / "test" / "test_independent.gd").is_file()
 
-    runner = GdUnit4Runner(test_path="res://test", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://test", godot=str(_GODOT)))
     # 1. Healthy baseline (as the engine runs first): every suite loads and passes.
     baseline = runner.run(str(project))
     assert baseline.passed and baseline.tests >= 5, (
@@ -396,7 +550,7 @@ def test_gdunit4_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path:
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
-    print(f"\n[GdUnit4 crash-safety probe] real GdUnit4 branch: {branch}")
+    AHEAD.say(f"\n[GdUnit4 crash-safety probe] real GdUnit4 branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
         "GdUnit4 reported a PASS for an uncompilable source-under-test at n>1 — a false survivor, "
@@ -437,6 +591,7 @@ func test_masked_by_default_return():
 """
 
 
+@_ahead
 def test_gdunit4_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None:
     """Pins the crash-safety property one level BELOW "zero tests collected" (the two probes
     above, and `GdUnit4Runner`'s class docstring): a test whose suite loads fine and whose own
@@ -464,7 +619,9 @@ def test_gdunit4_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> 
         _GDUNIT_SCRIPT_ERROR_PROBE_SUITE, encoding="utf-8"
     )
 
-    runner = GdUnit4Runner(test_path="res://test_script_error_probe", godot=str(_GODOT))
+    runner = _pre_imported(
+        GdUnit4Runner(test_path="res://test_script_error_probe", godot=str(_GODOT))
+    )
     result = runner.run(str(project))
     assert result.failed, (
         "GdUnit4 reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened "
@@ -473,6 +630,7 @@ def test_gdunit4_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> 
     assert result.tests == 1, f"expected exactly the probe's one test, got {result}"
 
 
+@_ahead
 def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None:
     """The GUT peer of the GdUnit4 probe above — same question, same fixtures.
 
@@ -496,7 +654,9 @@ def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None
         _GUT_SCRIPT_ERROR_PROBE_SUITE, encoding="utf-8"
     )
 
-    runner = GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
+    runner = _pre_imported(
+        GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
+    )
     result = runner.run(str(project))
     assert result.failed, (
         "GUT reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened to "
@@ -505,6 +665,7 @@ def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None
     assert result.tests == 1, f"expected exactly the probe's one test, got {result}"
 
 
+@_ahead
 def test_gdunit4_report_cleanup_never_touches_an_unrelated_directory(tmp_path: Path) -> None:
     """GdUnit4's own end-of-session cleanup (``cleanup_report_history``) deletes any directory under
     the report base path whose name starts with ``report_``, reading whatever follows the prefix
@@ -531,7 +692,7 @@ def test_gdunit4_report_cleanup_never_touches_an_unrelated_directory(tmp_path: P
     marker = unrelated / "marker.txt"
     marker.write_text("not a GdUnit4 report — some other tool's output", encoding="utf-8")
 
-    runner = GdUnit4Runner(test_path="res://test", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://test", godot=str(_GODOT)))
     # Run it more than once: gdmutant calls this once per mutant, so the property must hold across
     # repeated invocations against the same project, not just the first.
     for _ in range(2):
@@ -542,6 +703,7 @@ def test_gdunit4_report_cleanup_never_touches_an_unrelated_directory(tmp_path: P
     assert marker.is_file(), "the unrelated directory's contents were deleted"
 
 
+@_ahead
 def test_gdunit4_empty_discovery_is_diagnosed_as_discovery_not_a_crash(tmp_path: Path) -> None:
     """A wrong ``--tests`` path must not be reported as a Godot crash.
 
@@ -557,7 +719,7 @@ def test_gdunit4_empty_discovery_is_diagnosed_as_discovery_not_a_crash(tmp_path:
 
     project = _corpus_copy(tmp_path)
     # res://harness holds the CommandRunner harness script — real, but not a GdUnit4 suite.
-    runner = GdUnit4Runner(test_path="res://harness", godot=str(_GODOT))
+    runner = _pre_imported(GdUnit4Runner(test_path="res://harness", godot=str(_GODOT)))
     with pytest.raises(RuntimeError) as excinfo:
         runner.run(str(project))
     message = str(excinfo.value)
@@ -567,6 +729,7 @@ def test_gdunit4_empty_discovery_is_diagnosed_as_discovery_not_a_crash(tmp_path:
     assert "wrote no report" not in message, message
 
 
+@_ahead
 def test_statement_deletion_mutants_all_compile_in_godot(tmp_path: Path) -> None:
     """ADR-0007's falsifiable check: every statement-deletion mutant gdmutant emits for the corpus
     must actually *load* in Godot. gdtoolkit has no return-path analysis, so if the generation-time
@@ -619,6 +782,7 @@ func typed_with_backstop(a: int) -> int:
 """
 
 
+@_ahead
 def test_typed_lambda_return_deletion_is_guarded_and_emitted_deletions_compile(
     tmp_path: Path,
 ) -> None:
@@ -658,12 +822,13 @@ def test_typed_lambda_return_deletion_is_guarded_and_emitted_deletions_compile(
         )
 
 
+@_ahead
 def test_command_harness_fails_fast_on_an_uncompilable_target(tmp_path: Path) -> None:
     """A mutant that makes the target uncompilable must make the CommandRunner harness exit
     NON-ZERO promptly — not exit 0 (a false PASS that would let a broken mutant survive) and not
     hang. The reference harness gates on ``GDScript.can_instantiate()`` before calling the target.
     The ``timeout=`` here doubles as the hang guard: a hang raises TimeoutExpired and fails."""
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     harness = ["--headless", "--path", str(project), "--script", "res://harness/run_tests.gd"]
 
     healthy = subprocess.run(
@@ -684,6 +849,7 @@ def test_command_harness_fails_fast_on_an_uncompilable_target(tmp_path: Path) ->
     )
 
 
+@_ahead
 def test_the_benchmarks_real_godot_scenario_does_the_documented_work() -> None:
     """`scripts/benchmark.py`'s opt-in `godot-corpus` scenario is the realistic end-to-end number.
 
@@ -792,40 +958,34 @@ func _initialize() -> void:
 """
 
 
-def _marker_project(tmp_path: Path, name: str, extra: dict[str, str], marked: bool) -> Path:
+def _marker_project(
+    tmp_path: Path, name: str, extra: dict[str, str], marked: bool, addons: bool = True
+) -> Path:
     """A copy of the corpus with `extra` files added, the recorder installed, and, if `marked`,
     every .gd file that has mutants replaced by its marked source. The unmarked copy gets the same
     recorder so the markers are the only difference between the two."""
-    project = tmp_path / name
-    shutil.copytree(CORPUS, project, ignore=shutil.ignore_patterns(".godot", "reports"))
-    for relative, text in extra.items():
-        (project / relative).write_text(text, encoding="utf-8", newline="\n")
-    (project / "_gdm_marks.gd").write_text(_RECORDER, encoding="utf-8", newline="\n")
-    (project / "_gdm_writer.gd").write_text(_WRITER, encoding="utf-8", newline="\n")
-    settings = project / "project.godot"
-    settings.write_text(
-        settings.read_text(encoding="utf-8")
-        + '\n[autoload]\n\n_GdmHitsWriter="*res://_gdm_writer.gd"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    if marked:
-        for target in ["turn_order.gd", *extra]:
-            path = project / target
-            source = path.read_text(encoding="utf-8")
-            result = place_markers(source, generate_mutants(target, source))
-            path.write_text(result.source, encoding="utf-8", newline="\n")
-    assert _GODOT is not None
-    subprocess.run(
-        [_GODOT, "--headless", "--path", str(project), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        check=False,
-    )
-    assert (project / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return project
+
+    def build(project: Path) -> None:
+        for relative, text in extra.items():
+            (project / relative).write_text(text, encoding="utf-8", newline="\n")
+        (project / "_gdm_marks.gd").write_text(_RECORDER, encoding="utf-8", newline="\n")
+        (project / "_gdm_writer.gd").write_text(_WRITER, encoding="utf-8", newline="\n")
+        settings = project / "project.godot"
+        settings.write_text(
+            settings.read_text(encoding="utf-8")
+            + '\n[autoload]\n\n_GdmHitsWriter="*res://_gdm_writer.gd"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        if marked:
+            for target in ["turn_order.gd", *extra]:
+                path = project / target
+                source = path.read_text(encoding="utf-8")
+                result = place_markers(source, generate_mutants(target, source))
+                path.write_text(result.source, encoding="utf-8", newline="\n")
+
+    key = ("marker", tuple(sorted(extra.items())), marked)
+    return _imported_copy(tmp_path / name, key, build, addons)
 
 
 def _marked_corpus_file(relative: str) -> MarkedSource:
@@ -862,13 +1022,14 @@ def _marker_runners() -> list[tuple[str, Runner]]:
     harness = [_GODOT, "--headless", "--path", ".", "--script", "res://harness/run_tests.gd"]
     runners: list[tuple[str, Runner]] = [("command", CommandRunner(command=harness))]
     if (CORPUS / "addons" / "gdUnit4").is_dir():
-        runners.append(("gdunit4", GdUnit4Runner(godot=_GODOT)))
+        runners.append(("gdunit4", _pre_imported(GdUnit4Runner(godot=_GODOT))))
     if (CORPUS / "addons" / "gut").is_dir():
-        runners.append(("gut", GutRunner(test_dir="res://gut_test", godot=_GODOT)))
+        runners.append(("gut", _pre_imported(GutRunner(test_dir="res://gut_test", godot=_GODOT))))
     return runners
 
 
 @pytest.mark.parametrize("runner_name", ["command", "gdunit4", "gut"])
+@_ahead
 def test_the_marked_corpus_passes_its_tests_exactly_as_before(
     tmp_path: Path, runner_name: str
 ) -> None:
@@ -898,8 +1059,11 @@ def test_the_marked_corpus_passes_its_tests_exactly_as_before(
     assert hits[True] == set(spots.values()) - untested
 
 
+@_ahead
 def test_every_spot_fires_when_every_function_is_called(tmp_path: Path) -> None:
-    project = _marker_project(tmp_path, "all", {"_call.gd": _CALL_EVERYTHING}, marked=True)
+    project = _marker_project(
+        tmp_path, "all", {"_call.gd": _CALL_EVERYTHING}, marked=True, addons=False
+    )
     output = _run_scene(project, "res://_call.gd")
     assert "SCRIPT ERROR" not in output, output
     result = _marked_corpus_file("turn_order.gd")
@@ -907,11 +1071,16 @@ def test_every_spot_fires_when_every_function_is_called(tmp_path: Path) -> None:
     assert _marker_hits(project) == {spot.id for spot in result.spots}
 
 
+@_ahead
 def test_an_elif_condition_marker_fires_on_a_path_that_skips_the_elif_body(
     tmp_path: Path,
 ) -> None:
     project = _marker_project(
-        tmp_path, "elif", {"grade.gd": _GRADE, "_call.gd": _CALL_GRADE_50}, marked=True
+        tmp_path,
+        "elif",
+        {"grade.gd": _GRADE, "_call.gd": _CALL_GRADE_50},
+        marked=True,
+        addons=False,
     )
     output = _run_scene(project, "res://_call.gd")
     assert "GRADE|C" in output, output
@@ -928,11 +1097,12 @@ def test_an_elif_condition_marker_fires_on_a_path_that_skips_the_elif_body(
     assert body_spot not in hits  # the path really did skip the elif body
 
 
+@_ahead
 def test_marked_code_reports_errors_on_the_same_lines(tmp_path: Path) -> None:
     files = {"boom.gd": _RUNTIME_ERROR, "bad.gd": _COMPILE_ERROR, "_call.gd": _CALL_BOOM}
     lines: dict[bool, list[tuple[str, str]]] = {}
     for marked in (False, True):
-        project = _marker_project(tmp_path, f"errors-{marked}", files, marked)
+        project = _marker_project(tmp_path, f"errors-{marked}", files, marked, addons=False)
         output = _run_scene(project, "res://_call.gd")
         lines[marked] = re.findall(r"res://(boom|bad)\.gd:(\d+)", output)
     # Both errors really happened, on the lines the fixtures put them on.
@@ -955,32 +1125,55 @@ _GODOT_EXE = _GODOT or ""
 
 
 def _coverage_project(
-    tmp_path: Path, name: str, extra: dict[str, str], autoloads: str = ""
+    tmp_path: Path, name: str, extra: dict[str, str], autoloads: str = "", addons: bool = True
 ) -> Path:
     """A corpus copy with `extra` files and any `autoloads` lines added, then imported."""
-    project = tmp_path / name
-    shutil.copytree(CORPUS, project, ignore=shutil.ignore_patterns(".godot", "reports"))
-    for relative, text in extra.items():
-        path = project / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
-    if autoloads:
-        settings = project / "project.godot"
-        settings.write_text(
-            settings.read_text(encoding="utf-8") + f"\n[autoload]\n\n{autoloads}\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-    subprocess.run(
-        [_GODOT_EXE, "--headless", "--path", str(project), "--import"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        check=False,
-    )
-    assert (project / ".godot").is_dir(), "Godot --import did not create the .godot cache"
-    return project
+
+    def build(project: Path) -> None:
+        for relative, text in extra.items():
+            path = project / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        if autoloads:
+            settings = project / "project.godot"
+            settings.write_text(
+                settings.read_text(encoding="utf-8") + f"\n[autoload]\n\n{autoloads}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+    key = ("coverage", tuple(sorted(extra.items())), autoloads)
+    return _imported_copy(tmp_path / name, key, build, addons)
+
+
+def _fixtures(tmp_path: Path, name: str, framework: str) -> Path:
+    """A corpus copy holding every fixture of the deferred and per-file tests below, with
+    `framework`'s test folders, imported (`_coverage_project`).
+
+    One project serves them all, not one each, because each different project costs one more
+    import scan (`_imported_copy`), and each test points its runner at a folder of its own, so the
+    other folders never run. No fixture here adds an autoload, which would run under every test;
+    the tests whose fixtures do keep projects of their own."""
+    return _coverage_project(tmp_path, name, _fixture_files(framework))
+
+
+def _fixture_files(framework: str) -> dict[str, str]:
+    """Every file `_fixtures` writes for `framework`, by path."""
+    ordered = "ordered_test" if framework == "gdunit4" else "ordered_gut"
+    seed_body, _ = _shared_bodies(framework)
+    seeder = _suite(framework, "seeds", "\tShared.seed()\n" + seed_body)
+    return {
+        "split.gd": _SPLIT,
+        **_split_tests(framework),
+        "deferred.gd": _DEFERRED,
+        **(_DEFERRED_GDUNIT if framework == "gdunit4" else _DEFERRED_GUT),
+        "crossing.gd": _CROSSING,
+        **_crossing_tests(framework),
+        "shared.gd": _SHARED,
+        **_coupled_tests(framework, "coupled_test" if framework == "gdunit4" else "coupled_gut"),
+        f"{ordered}/test_a_one.gd": seeder,
+        f"{ordered}/test_b_two.gd": seeder,
+    }
 
 
 def _runner_args(runner: str, tests: str | None = None) -> list[str]:
@@ -1063,6 +1256,7 @@ def _both_ways(
 
 
 @pytest.mark.parametrize("runner", ["command", "gdunit4", "gut"])
+@_ahead
 def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1070,17 +1264,34 @@ def test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it(
         pytest.skip("GdUnit4 addon not installed")
     if runner == "gut" and not GUT_ADDON.is_dir():
         pytest.skip("GUT addon not installed")
-    project = _corpus_copy(tmp_path)
-    off, on, stdout, times = _both_ways(tmp_path, project, TARGET, _runner_args(runner))
+    project = _corpus_copy(tmp_path, addons=runner != "command")
+    args = [*_runner_args(runner), "--coverage-analysis", "all"]
+    started = time.monotonic()
+    done, on = _gdmutant(project, TARGET, args, tmp_path / "all.json")
+    seconds = time.monotonic() - started
+    assert done.returncode == 0, f"all: exit {done.returncode}\n{done.stdout}\n{done.stderr}"
+    assert on is not None
+    # Markers off is the pinned corpus run, shared with that runner's pinned test above, and read
+    # second so this test seldom waits for it. Were it ever a run with markers on, its three
+    # coverage-gap mutants would read NoCoverage on both sides and `_assert_two_sided` would fail
+    # on them, rather than pass by comparing a run to one like it.
+    off = _corpus_report(runner, tmp_path)
     uncovered = _assert_two_sided(off, on)
     # Not vacuous: can_act and ties_favor_earlier are untested on purpose, so their three mutants
     # are exactly the ones no test reaches, and every one of them is self-checked.
     assert {(line, col) for line, col, _, _ in uncovered} == {(27, 15), (27, 19), (32, 9)}
+    # And the run with markers on scores the corpus exactly: a runner that let every mutant
+    # survive would agree with itself both ways, and pass the check above.
+    assert Counter(_statuses(on).values()) == {
+        "Killed": EXPECTED_KILLED,
+        "Survived": len(EXPECTED_SURVIVORS) - len(uncovered),
+        "NoCoverage": len(uncovered),
+    }
     assert (
         "Coverage self-check: re-ran 3 of the 3 no-coverage mutants against the whole suite"
-        in stdout
+        in done.stdout
     )
-    print(f"\n{runner}: markers off {times['off']:.1f}s, markers on {times['all']:.1f}s")
+    AHEAD.say(f"\n{runner}: markers on {seconds:.1f}s")
 
 
 class _Sabotaged:
@@ -1134,8 +1345,9 @@ def _engine_run(project: Path, marker: _Sabotaged, self_check: int | None) -> Mu
     )
 
 
+@_ahead
 def test_a_map_missing_one_hit_is_caught_by_the_self_check(tmp_path: Path) -> None:
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     # The first spot is acts_before's `return`, whose `>` -> `>=` mutant the suite kills. Dropping
     # its hit makes the map call a killable mutant "no coverage".
     spots = _marked_corpus_file(TARGET).spots
@@ -1148,8 +1360,9 @@ def test_a_map_missing_one_hit_is_caught_by_the_self_check(tmp_path: Path) -> No
     )
 
 
+@_ahead
 def test_a_recorder_that_never_writes_its_hits_fails_the_marker_run(tmp_path: Path) -> None:
-    project = _corpus_copy(tmp_path)
+    project = _corpus_copy(tmp_path, addons=False)
     with pytest.raises(CoverageRunFailed, match="wrote no hits file"):
         _engine_run(project, _Sabotaged(no_writer=True), self_check=None)
 
@@ -1176,9 +1389,10 @@ func _unused() -> int:
 """
 
 
+@_ahead
 def test_load_time_code_is_reached_and_class_level_code_always_runs(tmp_path: Path) -> None:
     project = _coverage_project(
-        tmp_path, "boot", {"boot.gd": _BOOT}, autoloads='Boot="*res://boot.gd"'
+        tmp_path, "boot", {"boot.gd": _BOOT}, autoloads='Boot="*res://boot.gd"', addons=False
     )
     off, on, _, _ = _both_ways(tmp_path, project, "boot.gd", _runner_args("command"))
     uncovered = _assert_two_sided(off, on)
@@ -1191,12 +1405,14 @@ def test_load_time_code_is_reached_and_class_level_code_always_runs(tmp_path: Pa
 # Deferred code: a `call_deferred` a test awaits, and a timer one test file starts without waiting
 # that a later file observes. Both are killable only if the map credits them, so neither may be
 # "no coverage". A hit anywhere in the marker run counts as reached in step 2 (per-file windows,
-# where crossing files matters, are step 3).
+# where crossing files matters, are step 3). The two counters are typed rather than set to 0, which
+# is the same value with no number in it to mutate: those mutants say nothing about deferred code,
+# and each one cost a Godot run in both halves of the check.
 _DEFERRED = """class_name Deferred
 extends RefCounted
 
-static var value := 0
-static var ticks := 0
+static var value: int
+static var ticks: int
 
 
 static func start() -> void:
@@ -1268,12 +1484,13 @@ func test_the_timer_started_in_another_file_fired() -> void:
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_deferred_code_a_test_observes_is_never_no_coverage(tmp_path: Path, runner: str) -> None:
     if not (ADDON if runner == "gdunit4" else GUT_ADDON).is_dir():
         pytest.skip(f"{runner} addon not installed")
     tests = _DEFERRED_GDUNIT if runner == "gdunit4" else _DEFERRED_GUT
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, "deferred", {"deferred.gd": _DEFERRED, **tests})
+    project = _fixtures(tmp_path, "deferred", runner)
     off, on, _, _ = _both_ways(tmp_path, project, "deferred.gd", _runner_args(runner, test_dir))
     _assert_two_sided(off, on)
     statuses = _statuses(on)
@@ -1293,16 +1510,29 @@ func _ready() -> void:
 \tvar missing: Variant = null
 \tmissing.size()
 """
+#: What the run without markers mutates: two mutants that no test reaches, each run while the
+#: autoload above still errors, which is all that run is there to show. The corpus's 18 would show
+#: the same thing 18 times.
+_QUIET = """extends RefCounted
+
+
+static func one() -> int:
+\treturn 1
+"""
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_script_error_outside_every_test_stops_the_marker_run(
     tmp_path: Path, runner: str
 ) -> None:
     if not (ADDON if runner == "gdunit4" else GUT_ADDON).is_dir():
         pytest.skip(f"{runner} addon not installed")
     project = _coverage_project(
-        tmp_path, "noisy", {"noisy.gd": _NOISY}, autoloads='Noisy="*res://noisy.gd"'
+        tmp_path,
+        "noisy",
+        {"noisy.gd": _NOISY, "quiet.gd": _QUIET},
+        autoloads='Noisy="*res://noisy.gd"',
     )
     args = [*_runner_args(runner), "--coverage-analysis", "all"]
     done, report = _gdmutant(project, TARGET, args, tmp_path / "noisy.json")
@@ -1313,9 +1543,12 @@ def test_a_script_error_outside_every_test_stops_the_marker_run(
     assert "SCRIPT ERROR" in done.stderr
     assert "--coverage-analysis off" in done.stderr
     # The same project without markers runs to completion: only the marker run scans for it.
-    plain, plain_report = _gdmutant(project, TARGET, _runner_args(runner), tmp_path / "plain.json")
+    plain, plain_report = _gdmutant(
+        project, "quiet.gd", _runner_args(runner), tmp_path / "plain.json"
+    )
     assert plain.returncode == 0, plain.stderr
     assert plain_report is not None
+    assert set(_statuses(plain_report).values()) == {"Survived"}  # both mutants ran, error and all
 
 
 # Per-file test selection (docs/decisions/0017, Plan step 3), against real Godot and both JUnit
@@ -1375,11 +1608,15 @@ def _split_tests(framework: str) -> dict[str, str]:
     }
 
 
-def _live_runner(runner: str, tests: str) -> Runner:
-    """The shipped runner for `runner`, pointed at the test directory `tests`."""
+def _live_runner(runner: str, tests: str, imported: bool = True) -> Runner:
+    """The shipped runner for `runner`, pointed at the test directory `tests`, and unless
+    `imported` is false, told its project is already imported (`_pre_imported`)."""
+    live: GdUnit4Runner | GutRunner
     if runner == "gdunit4":
-        return GdUnit4Runner(test_path=tests, godot=_GODOT_EXE)
-    return GutRunner(test_dir=tests, godot=_GODOT_EXE)
+        live = GdUnit4Runner(test_path=tests, godot=_GODOT_EXE)
+    else:
+        live = GutRunner(test_dir=tests, godot=_GODOT_EXE)
+    return _pre_imported(live) if imported else live
 
 
 def _per_file_run(
@@ -1410,6 +1647,7 @@ def _skip_without(runner: str) -> None:
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1421,7 +1659,7 @@ def test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it(
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"split-{runner}", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, f"split-{runner}", runner)
     args = _runner_args(runner, test_dir)
     off, off_report = _gdmutant(project, "split.gd", args, tmp_path / f"{runner}-off.json")
     assert off.returncode == 0, off.stdout + off.stderr
@@ -1442,14 +1680,39 @@ def test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it(
     assert "mutants that ran only some test files against the whole suite" in on.stdout
 
 
+def _split_per_file(runner: str, tmp_path: Path) -> tuple[MutationRun, list[str]]:
+    """The split fixture under per-file selection with no self-check, and every progress line the
+    engine printed. One run a session per runner (`_once`), read by the two tests that need exactly
+    this run: `test_each_mutant_runs_one_of_the_three_test_files` and
+    `test_a_real_per_file_run_budgets_each_mutant_for_its_own_files`."""
+
+    def make() -> tuple[MutationRun, list[str]]:
+        tests = _split_tests(runner)
+        test_dir = "res://" + next(iter(tests)).split("/")[0]
+        project = _fixtures(tmp_path, f"share-{runner}", runner)
+        messages: list[str] = []
+        result = engine_run(
+            str(project),
+            str(project / "split.gd"),
+            (project / "split.gd").read_text(encoding="utf-8"),
+            _live_runner(runner, test_dir),
+            ADAPTER,
+            coverage=CoverageAnalysis.PER_FILE,
+            marker=GDScriptMarker(godot=_GODOT_EXE),
+            self_check=0,
+            progress=messages.append,
+        )
+        return result, messages
+
+    return _once(("split per-file", runner), make)
+
+
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_each_mutant_runs_one_of_the_three_test_files(tmp_path: Path, runner: str) -> None:
     """The saving itself, measured: every mutant ran a third of the suite, not all of it."""
     _skip_without(runner)
-    tests = _split_tests(runner)
-    test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"share-{runner}", {"split.gd": _SPLIT, **tests})
-    result = _per_file_run(project, runner, test_dir, self_check=0)
+    result, _ = _split_per_file(runner, tmp_path)
     assert result.test_files == 3
     ran = [o for o in result.outcomes if o.verdict is not Verdict.INVALID]
     assert ran, "no mutant ran"
@@ -1459,6 +1722,7 @@ def test_each_mutant_runs_one_of_the_three_test_files(tmp_path: Path, runner: st
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, runner: str) -> None:
     """The static-mutant rule one JavaScript tester uses, live: an autoload's ``_init`` runs before
     any test file opens a window, so nothing may be credited with it and every test has to run."""
@@ -1488,7 +1752,7 @@ def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, r
 _CROSSING = """class_name Crossing
 extends RefCounted
 
-static var ticks := 0
+static var ticks: int
 
 
 static func start_timer() -> void:
@@ -1542,6 +1806,7 @@ def _crossing_tests(framework: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_deferred_code_that_crosses_test_files_runs_every_test_file(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1556,7 +1821,7 @@ def test_deferred_code_that_crosses_test_files_runs_every_test_file(
     _skip_without(runner)
     tests = _crossing_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"cross-{runner}", {"crossing.gd": _CROSSING, **tests})
+    project = _fixtures(tmp_path, f"cross-{runner}", runner)
     result = _per_file_run(project, runner, test_dir, self_check=0, target="crossing.gd")
     by_line: dict[int, set[int | None]] = {}
     verdicts: dict[int, set[Verdict]] = {}
@@ -1581,7 +1846,7 @@ def test_deferred_code_that_crosses_test_files_runs_every_test_file(
 _SHARED = """class_name Shared
 extends RefCounted
 
-static var seeded := 0
+static var seeded: int
 
 
 static func seed() -> int:
@@ -1643,6 +1908,7 @@ def _run_order(project: Path, runner: str, test_dir: str) -> list[str]:
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_kill_is_not_believed_when_its_test_files_fail_unmutated(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1652,8 +1918,7 @@ def test_a_kill_is_not_believed_when_its_test_files_fail_unmutated(
     decides instead."""
     _skip_without(runner)
     folder = "coupled_test" if runner == "gdunit4" else "coupled_gut"
-    tests = _coupled_tests(runner, folder)
-    project = _coverage_project(tmp_path, f"coupled-{runner}", {"shared.gd": _SHARED, **tests})
+    project = _fixtures(tmp_path, f"coupled-{runner}", runner)
     result = _per_file_run(project, runner, f"res://{folder}", self_check=0, target="shared.gd")
     doubled = [o for o in result.outcomes if o.mutant.span.line == _DOUBLED_LINE]
     assert doubled, "the fixture no longer has a line only the dependent file reaches"
@@ -1664,6 +1929,7 @@ def test_a_kill_is_not_believed_when_its_test_files_fail_unmutated(
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_coverage(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1677,17 +1943,9 @@ def test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_cover
     what the run still reports."""
     _skip_without(runner)
     folder = "ordered_test" if runner == "gdunit4" else "ordered_gut"
-    seed_body, user_body = _shared_bodies(runner)
-    seeder = _suite(runner, "seeds", "\tShared.seed()\n" + seed_body)
-    project = _coverage_project(
-        tmp_path,
-        f"ordered-{runner}",
-        {
-            "shared.gd": _SHARED,
-            f"{folder}/test_a_one.gd": seeder,
-            f"{folder}/test_b_two.gd": seeder,
-        },
-    )
+    _, user_body = _shared_bodies(runner)
+    # Two seeding suites, `test_a_one` and `test_b_two`, are in the fixture project already.
+    project = _fixtures(tmp_path, f"ordered-{runner}", runner)
     last = _run_order(project, runner, f"res://{folder}")[-1]
     (project / folder / f"{last}.gd").write_text(
         _suite(runner, "uses", user_body), encoding="utf-8", newline="\n"
@@ -1745,6 +2003,7 @@ class _Blindfolded:
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1756,7 +2015,7 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"blind-{runner}", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, f"blind-{runner}", runner)
     with pytest.raises(CoverageSelfCheckFailed) as caught:
         engine_run(
             str(project),
@@ -1781,7 +2040,25 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
 # switched off while every test in tests/test_loop.py still passed. See docs/decisions/0020.
 
 
+def _split_baseline(runner: str, tmp_path: Path) -> tuple[SuiteResult, dict[str, str]]:
+    """One real, prepared run of the split fixture's whole suite, and the test files it ran. Made
+    once a session per runner (`_once`) for the tests that read it: the two right below, which
+    read different parts of the same report, and, for GdUnit4, the excluded-suite test's run with
+    nothing excluded."""
+
+    def make() -> tuple[SuiteResult, dict[str, str]]:
+        tests = _split_tests(runner)
+        test_dir = "res://" + next(iter(tests)).split("/")[0]
+        project = _fixtures(tmp_path, f"budget-{runner}", runner)
+        live = _live_runner(runner, test_dir, imported=False)
+        live.prepare(str(project))
+        return live.run(str(project)), tests
+
+    return _once(("split baseline", runner), make)
+
+
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_real_baseline_report_says_how_long_its_tests_took(tmp_path: Path, runner: str) -> None:
     """The measurement the per-mutant budget rests on, taken from a real run.
 
@@ -1790,13 +2067,7 @@ def test_a_real_baseline_report_says_how_long_its_tests_took(tmp_path: Path, run
     is precisely why nothing else would notice it had taken over.
     """
     _skip_without(runner)
-    tests = _split_tests(runner)
-    test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"budget-{runner}", {"split.gd": _SPLIT, **tests})
-    live = _live_runner(runner, test_dir)
-    live.prepare(str(project))
-
-    result = live.run(str(project))
+    result, _ = _split_baseline(runner, tmp_path)
 
     assert result.tests > 0
     assert result.reported_time > 0.0, "the report carried no durations at all"
@@ -1808,6 +2079,7 @@ def test_a_real_baseline_report_says_how_long_its_tests_took(tmp_path: Path, run
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_real_report_names_its_files_the_way_a_selection_does(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1820,19 +2092,14 @@ def test_a_real_report_names_its_files_the_way_a_selection_does(
     real files on disk here, live, rather than to a fixture that would agree with itself.
     """
     _skip_without(runner)
-    tests = _split_tests(runner)
-    test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"names-{runner}", {"split.gd": _SPLIT, **tests})
-    live = _live_runner(runner, test_dir)
-    live.prepare(str(project))
-
-    result = live.run(str(project))
+    result, tests = _split_baseline(runner, tmp_path)
 
     assert set(result.file_times) == {f"res://{name}" for name in tests}
     assert all(seconds >= 0.0 for seconds in result.file_times.values())
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+@_ahead
 def test_a_real_per_file_run_budgets_each_mutant_for_its_own_files(
     tmp_path: Path, runner: str
 ) -> None:
@@ -1843,57 +2110,44 @@ def test_a_real_per_file_run_budgets_each_mutant_for_its_own_files(
     feature from a dead one.
     """
     _skip_without(runner)
-    tests = _split_tests(runner)
-    test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"perfile-{runner}", {"split.gd": _SPLIT, **tests})
-    source = (project / "split.gd").read_text(encoding="utf-8")
-    messages: list[str] = []
-
-    result = engine_run(
-        str(project),
-        str(project / "split.gd"),
-        source,
-        _live_runner(runner, test_dir),
-        ADAPTER,
-        coverage=CoverageAnalysis.PER_FILE,
-        marker=GDScriptMarker(godot=_GODOT_EXE),
-        self_check=0,
-        progress=messages.append,
-    )
+    result, messages = _split_per_file(runner, tmp_path)
 
     assert result.selected > 0, "no mutant ran a chosen set of test files, so nothing was budgeted"
     assert not [line for line in messages if line.startswith("budget:")], messages
 
 
 @pytest.mark.parametrize("entry", ["test_tripled", "res://split_test/test_tripled.gd"])
+@_ahead
 def test_an_excluded_suite_never_runs_in_the_whole_suite(tmp_path: Path, entry: str) -> None:
     """GdUnit4's ``-i`` takes a bare suite name or a ``res://`` path, and both leave it out."""
     _skip_without("gdunit4")
-    project = _coverage_project(
-        tmp_path, "exclude", {"split.gd": _SPLIT, **_split_tests("gdunit4")}
+    project = _fixtures(tmp_path, "exclude", "gdunit4")
+    # The same suite with nothing left out is the split fixture's shared whole-suite run.
+    whole, _ = _split_baseline("gdunit4", tmp_path)
+    assert whole.tests == 3
+    excluded = _pre_imported(
+        GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=(entry,))
     )
-    whole = GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE)
-    excluded = GdUnit4Runner(test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=(entry,))
-    assert whole.run(str(project)).tests == 3
     result = excluded.run(str(project))
     assert result.tests == 2
     assert "test_tripled" not in {suite.name for suite in result.suites}
 
 
+@_ahead
 def test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage(tmp_path: Path) -> None:
     """Per-file coverage never runs an excluded suite, so a line only it reaches is no coverage,
     and every other mutant still runs only the one file that reaches it."""
     _skip_without("gdunit4")
-    project = _coverage_project(
-        tmp_path, "excl-cov", {"split.gd": _SPLIT, **_split_tests("gdunit4")}
-    )
+    project = _fixtures(tmp_path, "excl-cov", "gdunit4")
     source = (project / "split.gd").read_text(encoding="utf-8")
     result = engine_run(
         str(project),
         str(project / "split.gd"),
         source,
-        GdUnit4Runner(
-            test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=("test_tripled",)
+        _pre_imported(
+            GdUnit4Runner(
+                test_path="res://split_test", godot=_GODOT_EXE, exclude_tests=("test_tripled",)
+            )
         ),
         ADAPTER,
         coverage=CoverageAnalysis.PER_FILE,
@@ -1909,24 +2163,27 @@ def test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage(tmp_path: Path)
     assert {o.selected for o in result.ran} == {1}
 
 
+@_ahead
 def test_an_excluded_single_test_never_runs_in_a_per_file_run(tmp_path: Path) -> None:
     """A ``suite:test`` entry leaves its suite in the report, so the reverse pass and every
     selected run must carry the exclusion too. The excluded test fails, so running it anywhere
     shows up as a refused marker run or a killed mutant that should have survived."""
     _skip_without("gdunit4")
-    tests = _split_tests("gdunit4")
     slow = "\n\nfunc test_slow() -> void:\n\tassert_bool(false).is_true()\n"
-    tests["split_test/test_tripled.gd"] += slow
-    project = _coverage_project(tmp_path, "excl-one", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, "excl-one", "gdunit4")
+    tripled = project / "split_test" / "test_tripled.gd"
+    tripled.write_text(tripled.read_text(encoding="utf-8") + slow, encoding="utf-8", newline="\n")
     source = (project / "split.gd").read_text(encoding="utf-8")
     result = engine_run(
         str(project),
         str(project / "split.gd"),
         source,
-        GdUnit4Runner(
-            test_path="res://split_test",
-            godot=_GODOT_EXE,
-            exclude_tests=("test_tripled:test_slow",),
+        _pre_imported(
+            GdUnit4Runner(
+                test_path="res://split_test",
+                godot=_GODOT_EXE,
+                exclude_tests=("test_tripled:test_slow",),
+            )
         ),
         ADAPTER,
         coverage=CoverageAnalysis.PER_FILE,

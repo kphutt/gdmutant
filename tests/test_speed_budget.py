@@ -42,6 +42,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import tomllib
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
@@ -230,6 +231,60 @@ def test_a_pytest_xdist_worker_the_controller_starts_is_not_the_suites_work() ->
     assert not counter.once and not counter.launches and not counter.programs
     _popen(counter, sys.executable, "-c", "import sys")  # any other -c script still counts
     assert counter.once == Counter({launch_budget.OUTSIDE: 1})
+
+
+def test_what_a_thread_starts_is_booked_to_the_test_it_names() -> None:
+    """The live suite runs tests ahead of their turn on worker threads (`booked_to`). What such a
+    thread starts is that test's, not the one running meanwhile, and naming it on one thread
+    changes nothing on another, or on that thread once the block ends."""
+    counter = LaunchCounter()
+    counter.current = "tests/test_x.py::test_running"
+
+    def ahead() -> None:
+        with counter.booked_to("tests/test_x.py::test_ahead"):
+            _popen(counter, "python", "-m", "gdmutant.cli", "run")
+            counter.count_gdmutant_run()
+            _popen(counter, "godot", "--import")
+        _popen(counter, "git", "status")  # the block is over: back to the running test
+
+    thread = threading.Thread(target=ahead)
+    thread.start()
+    thread.join()
+    _popen(counter, "godot", "--import")
+    counter.count_gdmutant_run()
+    assert counter.gdmutant_runs == Counter(
+        {"tests/test_x.py::test_ahead": 2, "tests/test_x.py::test_running": 1}
+    )
+    assert counter.launches == Counter(
+        {"tests/test_x.py::test_ahead": 1, "tests/test_x.py::test_running": 2}
+    )
+
+
+def test_once_per_process_books_only_its_own_threads_launches() -> None:
+    """A thread inside `once_per_process` books its launches as once-per-process work; a launch
+    from another thread meanwhile is still its own test's."""
+    counter = LaunchCounter()
+    counter.current = "tests/test_x.py::test_running"
+    inside, done = threading.Event(), threading.Event()
+
+    def building() -> None:
+        with counter.once_per_process("template repo"):
+            inside.set()
+            done.wait(5)
+            _popen(counter, "git", "init")
+
+    thread = threading.Thread(target=building)
+    thread.start()
+    assert inside.wait(5)
+    with counter.booked_to("tests/test_x.py::test_ahead"):
+        _popen(counter, "godot", "--import")
+    _popen(counter, "git", "status")
+    done.set()
+    thread.join()
+    assert counter.once == Counter({"template repo": 1})
+    assert counter.launches == Counter(
+        {"tests/test_x.py::test_ahead": 1, "tests/test_x.py::test_running": 1}
+    )
 
 
 def test_launches_in_the_env_gated_files_are_left_out_of_the_snapshot() -> None:

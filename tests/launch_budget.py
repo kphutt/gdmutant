@@ -36,6 +36,7 @@ import os
 import re
 import shlex
 import sys
+import threading
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -108,7 +109,6 @@ class LaunchCounter:
 
     def __init__(self) -> None:
         self.current = OUTSIDE
-        self._once: str | None = None
         #: Direct children each test started, gdmutant CLI children left out.
         self.launches: Counter[str] = Counter()
         #: gdmutant CLI children each test started.
@@ -125,6 +125,30 @@ class LaunchCounter:
         self.workers: list[dict[str, Any]] = []
         #: pytest-xdist workers this process started (`XDIST_WORKER_BOOTSTRAP`), never judged.
         self.xdist_workers = 0
+        #: Per thread: the test `booked_to` names (``test``), and what `once_per_process` is
+        #: booking (``once``), if any. Both per thread, so one thread's block never books another
+        #: thread's launches.
+        self._booked = threading.local()
+        #: Held while a count changes, so two threads launching at once cannot lose one.
+        self._lock = threading.Lock()
+
+    def test(self) -> str:
+        """The test what this thread starts now is booked against: the one `booked_to` named on
+        this thread, else the test that is running."""
+        return getattr(self._booked, "test", None) or self.current
+
+    @contextmanager
+    def booked_to(self, test: str) -> Iterator[None]:
+        """Book what this thread starts inside the block against `test`, whatever test is running.
+
+        The live suite runs some tests on worker threads before their turn, so their Godot runs
+        overlap (`tests/test_selftest_live.py`); what each one starts is still that test's."""
+        outer = getattr(self._booked, "test", None)
+        self._booked.test = test
+        try:
+            yield
+        finally:
+            self._booked.test = outer
 
     def audit(self, event: str, args: tuple[Any, ...]) -> None:
         """The audit hook. Every audit event in the process comes through here, so the common
@@ -135,37 +159,44 @@ class LaunchCounter:
             argv = _argv(args) if event == "subprocess.Popen" else _split(args[0] if args else "")
         except Exception:  # an audit hook that raises stops the launch itself, so never raise
             argv = []
+        with self._lock:
+            self._book(program(argv), argv)
+
+    def _book(self, name: str, argv: list[str]) -> None:
         if is_xdist_worker(argv):
             self.xdist_workers += 1
             return
-        name = program(argv)
         self.programs[name] += 1
         if name == "uname":
             # The `platform` module runs `uname` itself, at most once per process, and caches the
             # answer; on POSIX only. It is the stdlib's work, not the suite's, and it showed up in
             # a serial run's count but in no pytest-xdist worker's (on CI, ubuntu-24.04), so
             # whether it is counted is not the suite's to decide. It is shown, never judged.
-            pass
-        elif self._once is not None or self.current == OUTSIDE:
-            self.once[self._once or OUTSIDE] += 1
+            return
+        test = self.test()
+        once = getattr(self._booked, "once", None)
+        if once is not None or test == OUTSIDE:
+            self.once[once or OUTSIDE] += 1
         elif is_gdmutant(argv):
-            self.gdmutant_children[self.current] += 1
-            self.gdmutant_runs[self.current] += 1
+            self.gdmutant_children[test] += 1
+            self.gdmutant_runs[test] += 1
         else:
-            self.launches[self.current] += 1
+            self.launches[test] += 1
 
     @contextmanager
     def once_per_process(self, what: str) -> Iterator[None]:
         """Book the launches made inside this block as work done once per process."""
-        outer, self._once = self._once, what
+        outer = getattr(self._booked, "once", None)
+        self._booked.once = what
         try:
             yield
         finally:
-            self._once = outer
+            self._booked.once = outer
 
     def count_gdmutant_run(self) -> None:
         """Book one in-process gdmutant run (an engine call, which starts no gdmutant process)."""
-        self.gdmutant_runs[self.current] += 1
+        with self._lock:
+            self.gdmutant_runs[self.test()] += 1
 
     def start_session(self) -> None:
         self.__init__()  # type: ignore[misc]
