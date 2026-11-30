@@ -413,7 +413,7 @@ data bounded, from
 - Survivors (about 71 core-minutes in run 46312995193) still run cold until GM-70.
 
 So witnesses alone cannot bring a push near the 5-minute typical-push budget in the notes, and the
-saving may not repay the second pass. Step 3's thresholds decide.
+saving may not repay the second pass. Step 3's thresholds decided it: no-go.
 
 ## Step 3's measurement: no-go
 Measured 2026-11-30 on three sweeps of the branch `gm69-witness-measure` at commit `3538a2e`,
@@ -461,7 +461,11 @@ start is counted as its wall time times the runner's 4 cores. A shard's cold tim
 the measurement's own steps, and its two-pass time replaces its cold pass with the measured witness
 pass and reduced cold pass; the plan, the merge and each runner's setup are shared. The shards were
 packed by cold costs, not repacked for witness costs as step 4's plan would; the core-minute
-threshold fails whatever the packing. Each sweep's witnesses were recorded at the same or nearly the
+threshold fails whatever the packing. The witness mutants no control could cover (296, 345 and
+428, 3.8% to 5.5% of the witness mutants) are left out of both sides of the core-minute ratio. That
+cannot flip the verdict: counting their cold time in the denominator at no witness cost would bring
+the ratio down only to 55.2% to 56.0%, and counting it on both sides would raise it to 60.7% to
+61.9%, against a bar of 20%. Each sweep's witnesses were recorded at the same or nearly the
 same code, so the hit rates are close to the best a push could get; a real push would miss more,
 which only adds cost. Every hit's cold verdict was killed, no control was killed, and the reduced
 cold pass agreed with the scored cold pass on every mutant both ran. The measurement code is
@@ -580,8 +584,8 @@ step 3 was a no-go, so steps 4 and 5 are not built.
    both measures, the second pass's extra time per shard, and the go or no-go. A no-go stops the
    work: GM-69 is closed with the numbers or re-scoped, and steps 4 and 5 are not built.
 
-   **Done 2026-11-30: no-go.** See [Step 3's measurement](#step-3s-measurement-no-go). The notes
-   take the numbers in the next backlog sync.
+   **Measured 2026-11-30: no-go** (see [Step 3's measurement](#step-3s-measurement-no-go)), and
+   step 3 is done once the next backlog sync copies the numbers into the notes.
 4. **Not built: step 3 was a no-go.** **Turn the witness pass on for pushes.** The plan's `witness` stage, two passes per shard, the
    negative controls, the four pass-aware checks (with the witness stats hash in the plan), the empty-list skip, the audit, and a summary line with
    the number of kills proved by a repeat. In the same PR, `docs/mutation-testing.md` and the
@@ -609,9 +613,10 @@ step 3 was a no-go, so steps 4 and 5 are not built.
 
 ### Risks
 - **The saving is too small.** Most of a kill's time is the fork and pytest's start, which a
-  witness run pays too. Step 3 decides, and may stop the work.
-- **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. Step 3
-  measures it.
+  witness run pays too. This is what happened: step 3 measured a hit at about 60% of its cold run,
+  and stopped the work.
+- **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. This
+  happened too: step 3 measured 11 to 23 s of start per shard, out of a saving of 10 to 37 s.
 - **Flaky or order-dependent witnesses.** Both give false kills, the same way they do in a cold
   sweep. The controls, the audit and the daily cold sweep are the checks, and GM-74 decides what a
   failed one does.
@@ -622,7 +627,9 @@ step 3 was a no-go, so steps 4 and 5 are not built.
   conftest hook.
 
 ## When to revisit
-- Step 3 measures a cost that misses either threshold.
+- Met 2026-11-30: step 3 measured a cost that missed both thresholds (see
+  [Step 3's measurement](#step-3s-measurement-no-go)). Revisit the no-go only if the fixed cost of a
+  mutant's run (the fork, pytest's start and its collection) falls well below its tests' own time.
 - A negative control, an audit or the daily cold comparison finds a kill proved by a witness that a
   cold run does not repeat.
 - mutmut starts recording which test killed a mutant, or lets a run choose its tests per mutant.
