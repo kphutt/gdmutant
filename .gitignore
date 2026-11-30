@@ -53,3 +53,8 @@ Thumbs.db
 # in here by accident cannot be staged at all. tests/test_public_readiness.py pins that this
 # pattern is here and that git really does honour it.
 *private-terms*
+
+# The mutation workflow's per-mutant costs (scripts/mutmut_shards.py)
+.mutmut-costs/
+# The mutation workflow's drift re-test copy of the tree (scripts/mutmut_shards.py)
+.recheck/
