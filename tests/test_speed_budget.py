@@ -637,6 +637,19 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         },
         "First pins, at the sizes #410 cut the flood tests to.",
     ),
+    (
+        "2026-11-30",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 727.7,
+        },
+        "GM-74: the pool's feeder-bound test holds its workers instead of sleeping 0.45 s, so a "
+        "queue of three per worker fails it every time, not only when the feeder keeps up.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}

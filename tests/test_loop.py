@@ -4,6 +4,7 @@ import inspect
 import io
 import itertools
 import os
+import queue
 import shutil
 import stat
 import tempfile
@@ -12,6 +13,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -2997,41 +2999,88 @@ def test_the_first_error_stops_every_worker(
 _MANY = "func f(a, b) -> bool:\n" + "".join(f"\tvar x{i} = a > b\n" for i in range(10))
 
 
-def test_the_feeder_stays_a_few_mutants_ahead_of_the_workers(
+def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Applied but not yet run is what memory holds; it must stay bounded by the worker count.
+    # Applied but not yet run is what memory holds; it must stay bounded by the worker count, at
+    # two queued per worker. Every worker is held inside its first mutant's run until the feeder
+    # waits on a full queue: then nothing can move, and the count is read with no race. It was a
+    # timing test once (sleeps, then the largest gap seen), and a queue of three per worker passed
+    # it whenever the feeder fell behind, so a loaded sweep killed that mutant and a quiet one did
+    # not (GM-74).
     root = tmp_path / "p"
     root.mkdir()
     sources = {_write(root, name, _MANY): _MANY for name in ("a.gd", "b.gd")}
     catalog = (TableOperator("gt", {">": (">=",)}),)
-    applied = 0
-    started = 0
-    ahead: list[int] = []
-    lock = threading.Lock()
+    jobs, total = 2, 20
+    state = threading.Condition()
+    applied = inside = runs = 0
+    feeder_waiting = False
+    pools: list[queue.Queue[Any]] = []
+    counted: list[int] = []
     real_apply = ADAPTER.apply_mutant
+
+    class Watched(queue.Queue[Any]):
+        """The pool's queue, waiting on `state` when full, so a test thread can see the feeder
+        wait. Its timeout is the pool's own, so the pool's stop checks still run."""
+
+        def __init__(self, maxsize: int = 0) -> None:
+            super().__init__(maxsize)
+            pools.append(self)
+
+        def put(self, item: Any, block: bool = True, timeout: float | None = None) -> None:
+            nonlocal feeder_waiting
+            with state:
+                feeder_waiting = self.full()
+                state.notify_all()
+                room = state.wait_for(lambda: not self.full(), timeout)
+                feeder_waiting = False
+            if not room:
+                raise queue.Full
+            super().put(item, block=False)
+
+        def get(self, block: bool = True, timeout: float | None = None) -> Any:
+            item = super().get(block, timeout)
+            with state:
+                state.notify_all()  # room for the feeder
+            return item
 
     def apply(mutant: Mutant, source: str) -> tuple[str, bool]:
         nonlocal applied
-        applied += 1
-        if applied == 1:
-            time.sleep(0.3)  # the workers wait on an empty queue first
+        with state:
+            applied += 1
+            state.notify_all()
         return real_apply(mutant, source)
 
+    def settled() -> bool:
+        """Every worker holds a mutant in its run and the feeder waits with one more on a full
+        queue, so nothing else can be applied; or every mutant already was."""
+        held = inside == jobs and feeder_waiting and any(pool.full() for pool in pools)
+        return held or applied == total
+
     @dataclass
-    class Slow:
+    class Held:
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
-            nonlocal started
-            with lock:
-                started += 1
-                ahead.append(applied - started)
-            time.sleep(0.15)  # slower than the feeder, so the queue fills and it waits
+            nonlocal inside, runs
+            with state:
+                runs += 1
+                if runs > 1 and not counted:  # a mutant's run; the first run is the baseline
+                    inside += 1
+                    state.notify_all()
+                    state.wait_for(lambda: bool(counted) or settled())
+                    if not counted:
+                        counted.append(applied)
+                    state.notify_all()
             return SuiteResult(tests=1, failures=0, errors=0)
 
     adapter = replace(ADAPTER, apply_mutant=apply)
-    _run_paths(str(root), sources, Slow(), adapter, catalog=catalog, jobs=2)
-    assert started == 21  # the baseline and all 20 mutants
-    assert max(ahead) <= 6  # the queue (2 per worker) plus one in each worker's hands
+    monkeypatch.setattr(
+        loop_mod, "queue", SimpleNamespace(Queue=Watched, Empty=queue.Empty, Full=queue.Full)
+    )
+    _run_paths(str(root), sources, Held(), adapter, catalog=catalog, jobs=jobs)
+    assert runs == 1 + total  # the baseline and every mutant
+    # One in each worker's hands, two per worker queued, and the one the feeder waits to queue.
+    assert counted == [jobs + 2 * jobs + 1]
 
 
 def test_the_pool_line_counts_only_files_with_mutants_to_run(tmp_path: Path) -> None:
