@@ -20,6 +20,7 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-11-30 — drift re-test rule, option (c): a mutant the sweep called killed that survives in the fresh re-test fails the job, and one called a timeout, suspicious or a crash that survives is listed as unconfirmed and scored survived — data: run 46357366289's one disagreement (`x__run_pool__mutmut_48`, verdict at the sweep not recorded in that run) and run 46360304388's (`x__run_pool__mutmut_69`, a timeout at the sweep that survived its re-test).
 - 2026-11-30 — #423 merged at its reviewed head, with the one latent finding of its last review round left as a follow-up (GM-73) — data: the error branch in `cmd_drift` fires only for a survivor a later stage defers, and version 1 defers none, so no sweep reaches it.
 - 2026-11-30 — #427's per-test hang guard floor raised from 30 s to 45 s, and the tests made to see an idle load average — data: sweep 46365374571 (30 s floor, 22 timeouts, 12.3 core-minutes on timeouts) against sweep 46374266097 (45 s floor, 20 timeouts, 15.0 core-minutes, longest mutant 59 s, largest closest-call share 0.223), where the guard's closest call was 0.334 of its limit at 30 s.
+- 2026-11-30 — archive GM-53 on the merge of the sharded sweep (#423); its budget clause (20 min, ≤3 timeouts over 3 sweeps) moves to GM-51, which stays open — data: run 46364626973 took 18.4 min with saved costs, and run 46369586763 took 26.2 min cold.
 
 Rules for every budget:
 
