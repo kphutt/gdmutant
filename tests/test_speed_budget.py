@@ -70,7 +70,7 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     ),
     (
         "2026-11-30",
-        {"posix": (276, 0, 42), "nt": (276, 0, 41)},
+        {"posix": (276, 0, 41), "nt": (276, 0, 41)},
         "GM-54, counted in CI. 194 fewer by tests: gdmutant's pre-run git status outside any "
         "repository is answered from one real answer per process (conftest.py), the rehearsal "
         "tests copy one repository per version and write their tags as ref files, and the "
@@ -78,7 +78,9 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "on purpose. 16 more once per process: those three templates (12), git's recorded "
         "answer, the tracked-file list, the page harness's one node run, and one test's empty "
         "repository template. Under pytest-xdist the once count is the union of the workers' "
-        "labels, so it equals a serial run's and is checked exactly too.",
+        "labels, so it equals a serial run's and is checked exactly too. POSIX loses its extra "
+        "one: the platform module's uname is no longer judged, since CI's xdist workers never "
+        "counted it.",
     ),
 )
 
@@ -202,14 +204,12 @@ def test_each_kind_of_launch_is_booked_on_its_own_line() -> None:
         _popen(counter, "git", "commit")
     counter.audit("os.system", (b"git log",))  # bytes, as POSIX raises it
     counter.audit("subprocess.Popen", ())  # a shape it cannot read is still a launch, not a crash
-    _popen(counter, "/usr/bin/uname", "-p")  # the platform module's own, cached once per process
+    _popen(counter, "/usr/bin/uname", "-p")  # the platform module's own: shown, never judged
     counter.audit("open", ("file", "r", 0))
     counter.count_gdmutant_run()
     assert counter.launches == Counter({"tests/test_x.py::test_y": 3})
     assert counter.gdmutant_children == Counter({"tests/test_x.py::test_y": 2})
-    assert counter.once == Counter(
-        {launch_budget.OUTSIDE: 1, "template repo": 1, "the platform module's uname": 1}
-    )
+    assert counter.once == Counter({launch_budget.OUTSIDE: 1, "template repo": 1})
     assert counter.gdmutant_runs == Counter({"tests/test_x.py::test_y": 3})
     assert counter.programs == Counter({"git": 4, "python": 2, "uname": 1, "?": 1})
 

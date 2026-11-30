@@ -141,9 +141,11 @@ class LaunchCounter:
         name = program(argv)
         self.programs[name] += 1
         if name == "uname":
-            # The `platform` module runs `uname` itself, once per process, and caches the answer,
-            # in whichever test first asks; on POSIX only. It is the stdlib's work, not a test's.
-            self.once["the platform module's uname"] += 1
+            # The `platform` module runs `uname` itself, at most once per process, and caches the
+            # answer; on POSIX only. It is the stdlib's work, not the suite's, and it showed up in
+            # a serial run's count but in no pytest-xdist worker's (on CI, ubuntu-24.04), so
+            # whether it is counted is not the suite's to decide. It is shown, never judged.
+            pass
         elif self._once is not None or self.current == OUTSIDE:
             self.once[self._once or OUTSIDE] += 1
         elif is_gdmutant(argv):
