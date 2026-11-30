@@ -7,12 +7,11 @@ created: 2026-11-30
 # Kill witnesses for gdmutant's own mutmut sweep
 
 ## Status
-Proposed. This is a design for review. Of the steps under [Rollout](#rollout), steps 1 and 2 are
-built: the score counts a pending mutant as not killed, and the sweep records each kill's witness
-and uses it for nothing. Every other step is planned work
-(GM-69 in [`gdmutant-backlog.md`](../../gdmutant-backlog.md)), and each one lands as its own pull
-request. Step 3 is a go or no-go: its measurement may show the saving is too small to build, and
-then the work stops there.
+Stopped at step 3. Of the steps under [Rollout](#rollout), steps 1 and 2 are built and stay: the
+score counts a pending mutant as not killed, and the sweep records each kill's witness and uses it
+for nothing. Step 3 measured the witness pass on 3 sweeps and it missed both of its thresholds (see
+[Step 3's measurement](#step-3s-measurement-no-go)), so steps 4 and 5 are not built. Whether GM-69
+in [`gdmutant-backlog.md`](../../gdmutant-backlog.md) closes or is re-scoped is the backlog's call.
 
 This is about the self sweep only: mutmut mutating gdmutant's own Python source, as
 [mutation-testing.md](../mutation-testing.md) describes. The same idea for users' GDScript projects
@@ -402,7 +401,8 @@ job's 4 cores. The re-test's verdicts mean:
   instead of failing every sweep is GM-74's open decision, and this follows whatever GM-74 decides.
 
 ### What a push costs
-Unknown until step 3 measures it. What the data bounds, from
+Measured in step 3 (see [Step 3's measurement](#step-3s-measurement-no-go)). Before that, what the
+data bounded, from
 [What the one measurement says](#what-the-one-measurement-says-and-does-not):
 
 - The most a witness pass can save is the time of the passing tests mutmut runs before each
@@ -413,10 +413,70 @@ Unknown until step 3 measures it. What the data bounds, from
 - Survivors (about 71 core-minutes in run 46312995193) still run cold until GM-70.
 
 So witnesses alone cannot bring a push near the 5-minute typical-push budget in the notes, and the
-saving may not repay the second pass. Step 3's thresholds decide.
+saving may not repay the second pass. Step 3's thresholds decided it: no-go.
+
+## Step 3's measurement: no-go
+Measured 2026-11-30 on three sweeps of the branch `gm69-witness-measure` at commit `3538a2e`,
+dispatched with `gh workflow run Mutation`. That branch's workflow changes are not merged. Each
+shard ran its cold pass exactly as `main` does and uploaded its results first. Then, in its own copy
+of the plan's tree, it ran the shape step 4 would build and timed it: the witness pass on every
+last-sweep kill with a usable witness, with negative controls placed in mutmut's own computed order
+(first and last place, at most 49 witness mutants between two controls), then the cold pass on
+everything that was not a hit. No verdict from that second shape was scored.
+
+| | Run 46450756140 | Run 46454480790 | Run 46458106322 |
+|---|---|---|---|
+| Witnesses recorded at | `d22a3f2` (main) | `3538a2e` (run 1) | `3538a2e` (run 2) |
+| Witness mutants tried | 7,474 | 7,424 | 7,342 |
+| Hits | 7,472 (99.97%) | 7,423 (99.99%) | 7,340 (99.97%) |
+| Hits whose cold verdict was killed | all | all | all |
+| Controls that survived | 204 of 204 | 203 of 203 | 203 of 203 |
+| Void passes | 0 | 0 | 0 |
+| Witness mutants left out (no control could cover them) | 296 | 345 | 428 |
+| The same kills, cold | 42.76 core-min | 49.78 core-min | 41.37 core-min |
+| Witness pass, its mutants only | 25.14 (58.8%) | 29.63 (59.5%) | 24.31 (58.8%) |
+| Witness pass with its controls and its start (wall times 4 cores) | 37.23 (87.1%) | 43.28 (86.9%) | 35.79 (86.5%) |
+| Median hit, witness run against cold run | 0.166 s against 0.266 s | 0.204 s against 0.313 s | 0.164 s against 0.263 s |
+| Sweep wall time, cold | 824.0 s | 759.0 s | 715.0 s |
+| Sweep wall time, both passes | 800.3 s | 729.8 s | 681.9 s |
+| Saving | 23.7 s | 29.2 s | 33.1 s |
+
+Both thresholds missed:
+
+- **Core-minutes:** 58.8% to 59.5% of the same kills' cold core-minutes counting only the witness
+  pass's mutants, and 86.5% to 87.1% with its controls and its start, against a bar of at most 20%.
+- **Wall time:** a median saving of 29.2 s over the 3 paired runs, against at least 1 minute.
+
+**Why.** A witness run is still a forked mutmut run of pytest. The fork, pytest's start and its
+collection stay, and they are most of a kill's time, as
+[What the one measurement says](#what-the-one-measurement-says-and-does-not) predicted. So a hit
+costs about 60% of its cold run, not 20%. The second pass then pays its own start before any
+mutant (listing the tests, the clean run of the witnesses and the forced-fail check: 11 to 23 s per
+shard, and 45 to 100 s for the whole witness pass), and the controls run on top. Per shard, both
+passes together saved 10 to 37 s.
+
+**How the figures were taken.** The core-minutes are mutmut's own per-mutant times
+(`durations_by_key`) from the witness pass and from the scored cold pass of the same sweep; a pass's
+start is counted as its wall time times the runner's 4 cores. A shard's cold time is its job less
+the measurement's own steps, and its two-pass time replaces its cold pass with the measured witness
+pass and reduced cold pass; the plan, the merge and each runner's setup are shared. The shards were
+packed by cold costs, not repacked for witness costs as step 4's plan would; the core-minute
+threshold fails whatever the packing. The witness mutants no control could cover (296, 345 and
+428, 3.8% to 5.5% of the witness mutants) are left out of both sides of the core-minute ratio. That
+cannot flip the verdict: counting their cold time in the denominator at no witness cost would bring
+the ratio down only to 55.2% to 56.0%, and counting it on both sides would raise it to 60.7% to
+61.9%, against a bar of 20%. Each sweep's witnesses were recorded at the same or nearly the
+same code, so the hit rates are close to the best a push could get; a real push would miss more,
+which only adds cost. Every hit's cold verdict was killed, no control was killed, and the reduced
+cold pass agreed with the scored cold pass on every mutant both ran. The measurement code is
+`scripts/witness_measure.py` on that branch.
 
 ## Decisions
 
+- 2026-11-30 — step 3: no-go; steps 4 and 5 are not built — data: runs 46450756140, 46454480790 and
+  46458106322 → the witness pass cost 58.8% to 59.5% of the same kills' cold core-minutes (86.5% to
+  87.1% with its controls and its start), against a bar of at most 20%, and the median wall saving
+  over the 3 paired runs was 29.2 s, against at least 1 minute.
 - 2026-11-30 — no clean run of each witness alone, unmutated — judgment call: the negative controls
   run in the same short runs as the witnesses, so they check the real setup, at no extra pytest
   start per witness. They cover only the functions they are drawn from; a witness that fails
@@ -498,7 +558,8 @@ saving may not repay the second pass. Step 3's thresholds decide.
   produced, which is what pending exists to prevent.
 
 ## Rollout
-Each step is its own pull request, and none changes a verdict until step 4.
+Each step is its own pull request, and none changes a verdict until step 4. Steps 1 and 2 are done
+and step 3 is measured: it was a no-go, so steps 4 and 5 are not built.
 
 1. **Score pending as not killed.** `check_mutmut_stats.py` counts pending mutants in the
    denominator and says "at least" when any are pending. It can land first, since nothing is
@@ -522,7 +583,10 @@ Each step is its own pull request, and none changes a verdict until step 4.
    Done when: `gdmutant-notes.md` records the hit rate, every hit's agreement with its cold verdict,
    both measures, the second pass's extra time per shard, and the go or no-go. A no-go stops the
    work: GM-69 is closed with the numbers or re-scoped, and steps 4 and 5 are not built.
-4. **Turn the witness pass on for pushes.** The plan's `witness` stage, two passes per shard, the
+
+   **Measured 2026-11-30: no-go** (see [Step 3's measurement](#step-3s-measurement-no-go)), and
+   step 3 is done once the next backlog sync copies the numbers into the notes.
+4. **Not built: step 3 was a no-go.** **Turn the witness pass on for pushes.** The plan's `witness` stage, two passes per shard, the
    negative controls, the four pass-aware checks (with the witness stats hash in the plan), the empty-list skip, the audit, and a summary line with
    the number of kills proved by a repeat. In the same PR, `docs/mutation-testing.md` and the
    header of `.github/workflows/mutation.yml` say what the witness pass is, and a gate fails a push
@@ -539,7 +603,7 @@ Each step is its own pull request, and none changes a verdict until step 4.
    whose clean run fails is voided and its mutants run cold, and the summary prints how many kills were proved by a repeat
    (GM-69's Done when, plus the wall time; its "matches a cold run's verdict" is read as killed,
    timeout or a crash, the same agreement the audit and the daily comparison use).
-5. **Keep the cold sweeps, and compare.** Scheduled and manual sweeps skip the witness pass, compare
+5. **Not built: step 3 was a no-go.** **Keep the cold sweeps, and compare.** Scheduled and manual sweeps skip the witness pass, compare
    with the push sweep at the same commit as described above, and the shard settings
    (`MUTATION_SHARD_OVERHEAD_MINUTES`, `MUTATION_RUNNER_SPREAD`, `MUTATION_TARGET_MINUTES`, and
    `MUTATION_MERGE_MINUTES`, which step 4's audit grows) are
@@ -549,9 +613,10 @@ Each step is its own pull request, and none changes a verdict until step 4.
 
 ### Risks
 - **The saving is too small.** Most of a kill's time is the fork and pytest's start, which a
-  witness run pays too. Step 3 decides, and may stop the work.
-- **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. Step 3
-  measures it.
+  witness run pays too. This is what happened: step 3 measured a hit at about 60% of its cold run,
+  and stopped the work.
+- **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. This
+  happened too: step 3 measured 11 to 23 s of start per shard, out of a saving of 10 to 37 s.
 - **Flaky or order-dependent witnesses.** Both give false kills, the same way they do in a cold
   sweep. The controls, the audit and the daily cold sweep are the checks, and GM-74 decides what a
   failed one does.
@@ -562,7 +627,9 @@ Each step is its own pull request, and none changes a verdict until step 4.
   conftest hook.
 
 ## When to revisit
-- Step 3 measures a cost that misses either threshold.
+- Met 2026-11-30: step 3 measured a cost that missed both thresholds (see
+  [Step 3's measurement](#step-3s-measurement-no-go)). Revisit the no-go only if the fixed cost of a
+  mutant's run (the fork, pytest's start and its collection) falls well below its tests' own time.
 - A negative control, an audit or the daily cold comparison finds a kill proved by a witness that a
   cold run does not repeat.
 - mutmut starts recording which test killed a mutant, or lets a run choose its tests per mutant.

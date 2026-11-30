@@ -192,8 +192,9 @@ The waits for a free machine are left out of these times as well. Two `main` run
 
 What is left is the timeouts. Cutting them changes which mutants count as timeouts, so it is its
 own piece of work (GM-51, under [Open problems](#open-problems)). Killing the same mutants with
-fewer test runs, by trying each mutant's killing test first (kill witnesses), is planned (GM-69),
-with its design in [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md) ([#437](https://github.com/kphutt/gdmutant/pull/437)).
+fewer test runs, by trying each mutant's killing test first (kill witnesses), was measured and is
+not built (GM-69): a witness run still pays the fork and pytest's start, so a repeat kill cost about
+59% of a cold one, against a bar of 20% ([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go)).
 
 ## The guards that keep it fast
 
@@ -287,7 +288,7 @@ hits here.
 | Part | What it does | State |
 |---|---|---|
 | Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.7 min |
-| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | planned (GM-69); design in [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md), [#437](https://github.com/kphutt/gdmutant/pull/437) |
+| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | measured and not built (GM-69): a repeat kill cost about 59% of a cold one; [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go) |
 | Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
 

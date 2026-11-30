@@ -574,7 +574,7 @@ def test_costs_never_write_a_time_that_is_not_seconds(tmp_path: Path, bad: Any) 
 
 
 def test_the_plan_reads_format_2_and_format_3_costs_the_same_way() -> None:
-    # Format 3 only adds the witness (ADR-0024), which no plan uses yet; a format-2 file from a
+    # Format 3 only adds the witness (ADR-0024), which no plan uses; a format-2 file from a
     # sweep before it still gives costs and classes.
     entry = {"seconds": 7.5, "class": "killed", "hash": "hash-f"}
     witness = {"witness": "tests/t.py::a", "witness_seconds": 0.04}

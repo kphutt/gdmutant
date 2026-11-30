@@ -48,7 +48,8 @@ TIMEOUT_EXIT = 36
 #: guard timeout is confirmed under mutmut's own limit, not by the same guard again.
 SWITCH = "GDMUTANT_HANG_GUARD"
 #: Set by the sweep's shard step to the pass a mutant's run belongs to (``cold``, the only pass for
-#: now), and logged as the line's ``pass``. ADR-0024's witness pass would set its own.
+#: now), and logged as the line's ``pass``. ADR-0024 planned a witness pass with its own tag; its
+#: step 3 measurement stopped it, so it was not built.
 PASS_ENV = "GDMUTANT_SWEEP_PASS"
 #: Every mutant mutmut runs has this in its name; its own non-mutant runs ("stats", "fail", "")
 #: do not.
