@@ -151,7 +151,8 @@ class Ahead:
         """For the length of the block, run `module`'s marked tests ahead: `slowest` first, then the
         rest in file order. Afterwards, unless the session was cut short (``-x``, a failure limit
         or Ctrl-C), fail if any test that was started never had its turn, naming each with what
-        it raised. A session cut short cancels the tests still queued instead of waiting for them.
+        it raised. A session cut short cancels the tests still queued, and waits only for those
+        already running.
         """
         self.reset()
         workers = default_workers() if workers is None else workers
@@ -176,8 +177,9 @@ class Ahead:
             stopped = bool(interrupt.seen or session.shouldfail or session.shouldstop)
         finally:
             session.config.pluginmanager.unregister(interrupt)
-            # A stopped session waits only for the tests already running, not the queue behind.
-            pool.shutdown(wait=not stopped, cancel_futures=stopped)
+            # A stopped session cancels the queue but still waits for the tests already running, so
+            # nothing after this block (releasing their folders, reading the counts) races them.
+            pool.shutdown(wait=True, cancel_futures=stopped)
         if not stopped:
             self.check_claimed()
 

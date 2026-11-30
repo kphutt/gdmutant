@@ -253,3 +253,38 @@ def test_ctrl_c_cancels_the_queue_and_reports_no_lost_results(
     assert "never had their turn" not in result.stdout.str()
     # Waiting for the whole queue takes four seconds; stopping waits only for the two running.
     assert result.duration < 3, result.duration
+
+
+def test_a_stopped_session_waits_for_the_tests_already_running(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`-x` cancels the queue, but the block must not end while a test is still running: what the
+    session does after it, releasing folders and reading the counts, would race that test."""
+    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
+    body = (
+        "import time\n"
+        "\n"
+        "DONE = []\n"
+        "\n"
+        "\n"
+        '@pytest.fixture(scope="module", autouse=True)\n'
+        "def _running(request, tmp_path_factory):\n"
+        "    with AHEAD.running(request.session, tmp_path_factory, sys.modules[__name__]):\n"
+        "        yield\n"
+        '    print(f"done at block exit: {len(DONE)}")\n'
+        "\n"
+        "\n"
+        "def test_fails_first():\n"
+        "    assert False\n"
+        "\n"
+        "\n"
+    ) + "".join(
+        f"@AHEAD\ndef test_slow_{n}():\n    time.sleep(1)\n    DONE.append({n})\n\n\n"
+        for n in range(4)
+    )
+    result = _run(pytester, body, "-x", "-s")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    # Each of the two workers had a test running when -x stopped the session. Both finished
+    # before the block ended, and the two still queued were cancelled.
+    result.stdout.fnmatch_lines(["*done at block exit: 2*"])
+    assert "never had their turn" not in result.stdout.str()
