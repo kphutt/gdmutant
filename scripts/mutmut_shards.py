@@ -310,9 +310,10 @@ def split_timeouts(
     after the rest are done. A shard that holds only known timeouts runs nothing else, so none of
     them waits behind cheaper mutants. Only where a mutant runs changes, never how it is judged.
 
-    With a `budget` (the core-seconds one shard may take, `shard_budget`), the timeouts get the
+    With a `budget` (what one timeout-only shard may take, `timeout_budget`), the timeouts get the
     fewest such shards that hold their measured cost inside it, at most ``cap``, filled longest
-    first onto the least loaded one. A timeout now ends in about 45 s (ADR-0023's hang guard), so
+    first onto the least loaded one. When that packing leaves one over, it is tried again with one
+    more shard, up to ``cap``. A timeout now ends in about 45 s (ADR-0023's hang guard), so
     a shard holds as many as fit, several per core one after another, rather than one per core:
     GM-72 measured five one-per-core shards in run 46379816778 that each did 1.6 to 3.1
     core-minutes of work behind about 2.6 minutes of setup. A timeout that fits no shard (every one
@@ -330,22 +331,32 @@ def split_timeouts(
     else:
         count = min(cap, max(1, math.ceil(sum(costs[n] for n in known) / budget)))
         room = len(known)
-    shards: list[list[str]] = [[] for _ in range(count)]
-    loads = [0.0] * count
-    left = []
-    for name in known:
-        open_shards = [k for k in range(count) if len(shards[k]) < room]
-        if budget is not None:
-            open_shards = [
-                k for k in open_shards if not shards[k] or loads[k] + costs[name] <= budget
-            ]
-        if not open_shards:
-            left.append(name)
-            continue
-        k = min(open_shards, key=lambda j: (loads[j], j))
-        shards[k].append(name)
-        loads[k] += costs[name]
-    return [sorted(x) for x in shards if x], left
+
+    def pack(count: int) -> tuple[list[list[str]], list[str]]:
+        shards: list[list[str]] = [[] for _ in range(count)]
+        loads = [0.0] * count
+        left = []
+        for name in known:
+            open_shards = [k for k in range(count) if len(shards[k]) < room]
+            if budget is not None:
+                open_shards = [
+                    k for k in open_shards if not shards[k] or loads[k] + costs[name] <= budget
+                ]
+            if not open_shards:
+                left.append(name)
+                continue
+            k = min(open_shards, key=lambda j: (loads[j], j))
+            shards[k].append(name)
+            loads[k] += costs[name]
+        return [sorted(x) for x in shards if x], left
+
+    shards, left = pack(count)
+    # A total that fits `count` budgets can still fail to pack into them (three 6 s timeouts in
+    # two 10 s budgets), so a leftover gets one more shard while the cap has room.
+    while budget is not None and left and count < cap:
+        count += 1
+        shards, left = pack(count)
+    return shards, left
 
 
 def timeout_budget(

@@ -412,6 +412,21 @@ def test_with_a_budget_timeouts_share_the_fewest_shards_that_hold_their_cost() -
     assert shards.split_timeouts({"a": 1.0}, {"a": "killed"}, 4, 6, budget=600) == ([], [])
 
 
+def test_a_timeout_that_does_not_pack_gets_another_shard_while_the_cap_has_room() -> None:
+    # 18 s fits two 10 s budgets on paper, but three 6 s timeouts do not pack into two shards.
+    costs = dict.fromkeys(("a", "b", "c"), 6.0)
+    classes = dict.fromkeys(costs, "timeout")
+    assert shards.split_timeouts(costs, classes, cores=4, cap=5, budget=10.0) == (
+        [["a"], ["b"], ["c"]],
+        [],
+    )
+    # With no room under the cap, the leftover still goes to the normal shards.
+    assert shards.split_timeouts(costs, classes, cores=4, cap=2, budget=10.0) == (
+        [["a"], ["b"]],
+        ["c"],
+    )
+
+
 def test_the_merge_job_runs_the_drift_check() -> None:
     runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
     assert "mutmut_shards.py drift plan/shards ." in runs
