@@ -41,6 +41,7 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-11-30 — GM-13 (the Godot editor dock) is archived as not planned, and reopens if an issue asks for an editor dock — data: `gh issue list` on this repo showed no issue asking for one (the one open issue, #371, is about leftover worker folders) and the repo had 7 stars and 1 fork; the discovery value of an Asset Library listing is unmeasured, so that part is a judgment call.
 - 2026-11-30 — no automatic quarantine for a kill that only happens under load; the sweep keeps failing until the test is deterministic, and a second instance reopens the question (GM-74) — data: one instance so far, mutant 48 of `_run_pool`, fixed by #431, and sweeps 46400569729, 46403560701 and 46405897988 killed it each time; a quarantine for one fixed case would have no second user and would hide a real gap.
 - 2026-11-30 — GM-46 archived: the sharded sweep runs the flat-stretch check (`check_mutmut_progress.py`) and the finished-shard check on every shard, inside the job limit — data: run 46416767371 at e012fdb → 12.7 min, and all 12 shards passed both checks.
+- 2026-11-30, decision: require SHA-pinned actions, keep the publish-environment admin bypass because there is a single publisher, scanning extras unavailable, data: 87 of 87 uses lines already pinned and a PATCH enabling both extras read back disabled, cost accepted: an unpinned action now fails, revisit when: the repo moves to an org or gains a second publisher
 
 ## Features done
 
