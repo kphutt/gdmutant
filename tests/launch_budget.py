@@ -34,6 +34,7 @@ import os
 import re
 import shlex
 import sys
+import threading
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -107,6 +108,28 @@ class LaunchCounter:
         self.collected: set[str] = set()
         #: What each pytest-xdist worker counted, sent back to the controller.
         self.workers: list[dict[str, Any]] = []
+        #: The test `booked_to` names on each thread, if any.
+        self._booked = threading.local()
+        #: Held while a count changes, so two threads launching at once cannot lose one.
+        self._lock = threading.Lock()
+
+    def test(self) -> str:
+        """The test what this thread starts now is booked against: the one `booked_to` named on
+        this thread, else the test that is running."""
+        return getattr(self._booked, "test", None) or self.current
+
+    @contextmanager
+    def booked_to(self, test: str) -> Iterator[None]:
+        """Book what this thread starts inside the block against `test`, whatever test is running.
+
+        The live suite runs some tests on worker threads before their turn, so their Godot runs
+        overlap (`tests/test_selftest_live.py`); what each one starts is still that test's."""
+        outer = getattr(self._booked, "test", None)
+        self._booked.test = test
+        try:
+            yield
+        finally:
+            self._booked.test = outer
 
     def audit(self, event: str, args: tuple[Any, ...]) -> None:
         """The audit hook. Every audit event in the process comes through here, so the common
@@ -117,19 +140,24 @@ class LaunchCounter:
             argv = _argv(args) if event == "subprocess.Popen" else _split(args[0] if args else "")
         except Exception:  # an audit hook that raises stops the launch itself, so never raise
             argv = []
-        name = program(argv)
+        with self._lock:
+            self._book(program(argv), argv)
+
+    def _book(self, name: str, argv: list[str]) -> None:
         self.programs[name] += 1
         if name == "uname":
             # The `platform` module runs `uname` itself, once per process, and caches the answer,
             # in whichever test first asks; on POSIX only. It is the stdlib's work, not a test's.
             self.once["the platform module's uname"] += 1
-        elif self._once is not None or self.current == OUTSIDE:
+            return
+        test = self.test()
+        if self._once is not None or test == OUTSIDE:
             self.once[self._once or OUTSIDE] += 1
         elif is_gdmutant(argv):
-            self.gdmutant_children[self.current] += 1
-            self.gdmutant_runs[self.current] += 1
+            self.gdmutant_children[test] += 1
+            self.gdmutant_runs[test] += 1
         else:
-            self.launches[self.current] += 1
+            self.launches[test] += 1
 
     @contextmanager
     def once_per_process(self, what: str) -> Iterator[None]:
@@ -142,7 +170,8 @@ class LaunchCounter:
 
     def count_gdmutant_run(self) -> None:
         """Book one in-process gdmutant run (an engine call, which starts no gdmutant process)."""
-        self.gdmutant_runs[self.current] += 1
+        with self._lock:
+            self.gdmutant_runs[self.test()] += 1
 
     def start_session(self) -> None:
         self.__init__()  # type: ignore[misc]
