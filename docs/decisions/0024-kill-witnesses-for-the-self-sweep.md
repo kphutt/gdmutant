@@ -255,7 +255,8 @@ its `failed.test`.
 Planned. Each shard runs mutmut up to twice, at the same commit, on the plan's mutated tree:
 
 1. **The witness pass.** `mutmut run <the shard's witness mutants and controls>` with a stats file
-   the plan made for this pass, in which each function's test list is cut down to the witnesses of
+   the plan made for this pass, and checked against the hash the plan records for it, as the full
+   stats are today, in which each function's test list is cut down to the witnesses of
    that function's killed mutants that still reach it. `duration_by_test` stays whole, so the hang
    guard and mutmut's own test list checks see the same tests as the plan.
 2. **The cold pass.** The plan's full stats are put back (and checked against the plan's hash, as
@@ -274,10 +275,15 @@ every killed mutant of its function, fastest first. Any of them that fails is a 
 same argument, and the shard records whichever one did. The cost is that a mutant may run other
 witnesses before its own; step 1 records how many witnesses each function has.
 
-Three checks that read a shard's log need to know about the two passes:
+Four checks need to know about the two passes:
 
-- the flat-stretch check (`scripts/check_mutmut_progress.py`) reads only the cold pass;
-- `check-run` checks each pass against its own stats file;
+- the flat-stretch check (`scripts/check_mutmut_progress.py`) reads only the cold pass's log;
+- `check-stats` checks each pass's stats file against the hash the plan records for that pass,
+  before the pass runs. mutmut quietly collects its own stats when the file it finds is unreadable,
+  and a witness pass that did that would run full test lists: still sound, since a kill by a test
+  outside the witness list is a miss, but the saving would be lost with no signal;
+- `check-run` reads each pass's log, so a pass that added or removed test names, or did not finish,
+  fails as it does today;
 - the hang-guard check accepts two lines for a miss or a control, told apart by their pass tag.
 
 ### The plan and the costs
@@ -426,8 +432,8 @@ saving may not repay the second pass. Step 3's thresholds decide.
 - **Trust the witness pass with no negative controls.** A fault that fails every run is
   indistinguishable from success in a pass that expects every mutant to die.
 - **Run each witness alone, unmutated, before the pass.** Decided against (see Decisions).
-- **A separate witness job before the shards.** It needs its own runner setup (about 1.5 minutes
-  measured per shard) and a second plan for its misses, in series with the shards. Inside the
+- **A separate witness job before the shards.** It needs its own runner setup (1.2 to 1.4 minutes
+  measured per shard in run 46387726905, 1.5 as configured) and a second plan for its misses, in series with the shards. Inside the
   shards, a miss runs where its witness ran, and the merge keeps its one-verdict rule.
 - **Run the misses in the merge job, as the drift re-test does.** One runner would hold every miss,
   and a change to a function many tests reach can turn hundreds of witnesses into misses at once.
@@ -463,7 +469,7 @@ Each step is its own pull request, and none changes a verdict until step 4.
    both measures, the second pass's extra time per shard, and the go or no-go. A no-go stops the
    work: GM-69 is closed with the numbers or re-scoped, and steps 4 and 5 are not built.
 4. **Turn the witness pass on for pushes.** The plan's `witness` stage, two passes per shard, the
-   negative controls, the three log checks, the empty-list skip, the audit, and a summary line with
+   negative controls, the four pass-aware checks (with the witness stats hash in the plan), the empty-list skip, the audit, and a summary line with
    the number of kills proved by a repeat. In the same PR, `docs/mutation-testing.md` and the
    header of `.github/workflows/mutation.yml` say what the witness pass is, and a gate fails a push
    sweep whose count of mutants run cold is above a committed number, changed only with a dated
