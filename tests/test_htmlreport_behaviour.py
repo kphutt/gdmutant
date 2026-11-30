@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from launch_budget import COUNTER
 
 from gdmutant.engine.htmlreport import finding_key, render_html, report_view
 
@@ -188,7 +189,11 @@ KEYS = [
 
 @pytest.fixture(scope="module")
 def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    """What the page displayed while the harness drove it."""
+    """What the page displayed while the harness drove it.
+
+    One harness run serves the whole module. Under pytest-xdist each worker that runs any of these
+    tests makes its own, so the launch is booked as work done once per process
+    (`tests/launch_budget.py`), not against whichever test asked first."""
     out = tmp_path_factory.mktemp("page")
     page = out / "report.html"
     multi, unscored = out / "multi.html", out / "unscored.html"
@@ -199,8 +204,15 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     unscored.write_text(render_html(_unscored_report()), encoding="utf-8")
     nocov.write_text(render_html(_no_coverage_report()), encoding="utf-8")
     nocov_sort.write_text(render_html(_no_coverage_sort_report()), encoding="utf-8")
-    result = subprocess.run(
-        ["node", str(HARNESS), str(page), str(multi), str(unscored), str(nocov), str(nocov_sort)],
+    with COUNTER.once_per_process("the page harness, once per module"):
+        result = _run_harness(page, multi, unscored, nocov, nocov_sort)
+    parsed: dict[str, Any] = json.loads(result.stdout)
+    return parsed
+
+
+def _run_harness(*pages: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["node", str(HARNESS), *map(str, pages)],
         capture_output=True,
         text=True,
         # Explicit, because the harness prints UTF-8 and Windows would otherwise decode its output
@@ -219,8 +231,6 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}),
         },
     )
-    parsed: dict[str, Any] = json.loads(result.stdout)
-    return parsed
 
 
 def test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel(

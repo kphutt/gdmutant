@@ -65,6 +65,16 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "First count of a whole run, measured in CI after #410. POSIX has one more once-per-"
         "process launch: the uname the platform module runs and caches.",
     ),
+    (
+        "2026-11-30",
+        {"posix": (274, 0, 41), "nt": (274, 0, 40)},
+        "GM-54, counted in CI. 196 fewer by tests: gdmutant's pre-run git status outside any "
+        "repository is answered from one real answer per process (conftest.py), the rehearsal "
+        "tests copy one repository per version and write their tags as ref files, and the "
+        "public-readiness scan lists the tracked files once. 15 more once per process: those "
+        "three templates (12), git's recorded answer, the tracked-file list, and the page "
+        "harness's one node run, now booked as once since pytest-xdist runs it per worker.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
@@ -359,7 +369,7 @@ def _rest(command: str, prefix: str) -> list[str] | None:
 
 #: Options that leave a run of the whole suite whole. Anything else, a path, ``-k`` or a flag not
 #: listed here, has to be judged and added on purpose.
-_WHOLE_RUN = re.compile(r"--durations=\d+|-q|-v|-ra|-rs")
+_WHOLE_RUN = re.compile(r"--durations=\d+|--numprocesses=(?:auto|\d+)|-q|-v|-ra|-rs")
 
 
 def _step(workflow: Any, job: str, name: str) -> dict[str, Any]:
@@ -505,6 +515,7 @@ def test_the_env_gated_files_are_the_ones_mutation_runs_leave_out() -> None:
 def test_the_narrowing_checks_do_not_reject_a_plain_or_durations_command() -> None:
     assert _rest("uv run pytest --durations=30", "uv run pytest") == ["--durations=30"]
     assert _rest("GDMUTANT_GODOT=godot uv run pytest", "uv run pytest") is None
+    assert _WHOLE_RUN.fullmatch("--numprocesses=auto") and _WHOLE_RUN.fullmatch("--numprocesses=4")
     assert not _WHOLE_RUN.fullmatch("tests/test_cli.py")
     assert not _WHOLE_RUN.fullmatch("-k")
 

@@ -59,7 +59,10 @@ the live self-test ends each session by checking its gdmutant runs against a com
 (`RUNS_LOG` in `tests/test_selftest_live.py`). Both fail when the count goes up. On CI they also
 fail when it goes down, and name the lower number to commit. `WORK_LOG` pins the flood sizes,
 sleeps and timeouts the suite's tests use. Change any of these numbers only by adding a log line
-that says why.
+that says why. `ci.yml`'s Verify runs the suite with `--numprocesses=auto` (pytest-xdist), and the
+ratchet adds up what each worker counted, so a launch that happens once per process and is then
+reused (a template, a cached answer) has to be booked as such (`COUNTER.once_per_process` in
+`tests/launch_budget.py`), or the count would depend on which worker ran which test.
 
 Three suites are env-gated and stay out of a plain `uv run pytest` (so `verify` stays
 Godot-free). Run them when touching the adapter, runners, parallelism, or CLI file-handling:

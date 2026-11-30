@@ -17,8 +17,9 @@ Counting uses a Python audit hook (`sys.addaudithook`), not a patched `subproces
 that swaps `subprocess.Popen` or `subprocess.run` for a fake starts no process and is rightly not
 counted, and no test can undo the hook by restoring what it patched.
 
-Launches made while no test runs (collection, import-time probes) and launches made while building
-a shared template (`template_cache.py`) are booked apart, as work done once per process. Under
+Launches made while no test runs (collection, import-time probes), launches made while building
+a shared template (`template_cache.py`) and the one ``git status`` whose answer `conftest.py` reuses
+outside any repository are booked apart, as work done once per process. Under
 pytest-xdist each worker does that work again, while the per-test counts only add up, so the two
 are judged differently (`tests/test_speed_budget.py`).
 

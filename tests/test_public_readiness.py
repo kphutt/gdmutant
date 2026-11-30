@@ -90,10 +90,12 @@ import subprocess
 import sys
 import warnings
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from launch_budget import COUNTER
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -761,19 +763,23 @@ def _tracked_files() -> list[Path]:
 
     An answer is kept for the rest of the run, per root: a dozen checks read the same list, and
     nothing in the suite commits a file. A refusal is never kept, so each check that meets one
-    meets it from git itself.
+    meets it from git itself. The one launch for this repository is booked as work done once
+    per process (`tests/launch_budget.py`), not against whichever check happened to ask first,
+    so the suite's launch count does not depend on which tests a process runs.
     """
     if REPO_ROOT in _TRACKED:
         return list(_TRACKED[REPO_ROOT])
+    once = REPO_ROOT == _REPOSITORY
     try:
-        out = subprocess.run(
-            ["git", "ls-files", "-z"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            check=True,
-        ).stdout
+        with COUNTER.once_per_process("git ls-files of this repository") if once else nullcontext():
+            out = subprocess.run(
+                ["git", "ls-files", "-z"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=True,
+            ).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
         raise _GitCannotAnswer(str(exc)) from exc
     _TRACKED[REPO_ROOT] = [REPO_ROOT / name for name in out.split("\0") if name]
@@ -782,6 +788,8 @@ def _tracked_files() -> list[Path]:
 
 #: `_tracked_files`'s answers so far, by the root git was asked about.
 _TRACKED: dict[Path, list[Path]] = {}
+#: The repository itself, before any test points `REPO_ROOT` at a throwaway tree.
+_REPOSITORY = REPO_ROOT
 
 
 def _scan_targets() -> list[Path]:
