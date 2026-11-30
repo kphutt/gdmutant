@@ -423,7 +423,7 @@ runner's core count was not recorded.
 | Test suite | `Tests + coverage` in the jobs `Verify (ubuntu-24.04)` and `Verify (windows-2025)` |
 | Live self-tests | `Live self-test (real Godot)` and `Live self-test (real Godot + GUT)` in their `Self-test` worker jobs |
 | Sweep on one runner | `Run mutmut (report mode)` in the `Mutation` workflow, on `main` before [#423](https://github.com/kphutt/gdmutant/pull/423) and on the branch `gm53-mutmut-cache` |
-| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`, and in every `Mutation` run on `main` that has a plan job and shard jobs; the wait for a free runner, from the run's creation to its first job, is counted apart |
+| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`, and in every `Mutation` run on `main` that has a plan job, except a green run with no shard jobs, which did not sweep (a failed run with no shard jobs is kept); the wait for a free runner, from the run's creation to its first job, is counted apart |
 
 The sweep's mutant counts are the highest `tested/total` count in each job's log. A run counts as
 stopped at its time limit when GitHub's own note on the job says it exceeded the maximum time.

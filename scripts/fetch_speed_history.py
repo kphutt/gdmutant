@@ -13,16 +13,18 @@ What it collects, for the report's fixed window (`SINCE` to `UNTIL`, UTC):
   leg's step ran (it started and ended). `seconds` is that step's end minus its start.
 - The sweep on `main`: the same for the `Mutation` workflow's `Run mutmut (report mode)` step,
   plus the highest `tested/total` mutant count its job log shows, and whether GitHub stopped the
-  job at its time limit. From #423 on, a `main` run is a sharded sweep instead (it has a plan job
-  and shard jobs): it is timed from the first job's start to the last job's end, like the sharded
-  branch runs, with `source` `main-sharded`. A `main` run with no plan job did not sweep.
+  job at its time limit. From #423 on, a `main` run with a plan job is a sharded sweep instead: it
+  is timed from the first job's start to the last job's end, like the sharded branch runs, with
+  `source` `main-sharded`. A `main` run with no plan job goes the one-runner way and is recorded
+  if its step ran.
 - The sweep on two branches, from `workflow_dispatch` runs: `gm53-mutmut-cache` (one runner, the
   same step) and `gm53-shard` (several shards, timed from the first job's start to the last job's
   end; `wait_seconds` is the run's creation to its first job's start).
 
 Runs that were cancelled or failed are kept, with their conclusion, so nothing that started is
-dropped. A branch that has since been deleted still has its runs; a log GitHub no longer keeps
-(after 90 days) leaves the mutant columns empty.
+dropped, with one exception: a green run with a plan job and no numbered shard jobs decided not to
+sweep, so it is not a sweep and is skipped. A branch that has since been deleted still has its
+runs; a log GitHub no longer keeps (after 90 days) leaves the mutant columns empty.
 """
 
 from __future__ import annotations
