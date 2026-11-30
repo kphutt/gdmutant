@@ -42,10 +42,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from gdtoolkit.parser import parser as gdscript_parser
 from launch_budget import COUNTER, in_ci, live_verdict, node_file
 
 from gdmutant import cli
-from gdmutant.adapters import gdscript
 from gdmutant.adapters.gdscript import ADAPTER, generate_mutants
 from gdmutant.adapters.gdscript.marker_run import RECORDER_DIR, WRITER_AUTOLOAD, GDScriptMarker
 from gdmutant.adapters.gdscript.markers import MarkedSource, RunEverything, place_markers
@@ -118,8 +118,30 @@ def engine_run(*args: Any, **kwargs: Any) -> MutationRun:
 # Each project copy gets a ``user://`` of its own (`_isolated`), the way gdmutant's own ``--jobs``
 # workers do, because tests that overlap must not share one.
 
-#: Tests running ahead at once: one per core, as gdmutant's own ``--jobs auto`` does.
-_AHEAD_WORKERS = os.cpu_count() or 4
+#: Tests running ahead at once: two per core. A Godot run spends part of its time waiting, on
+#: process start, on disk, and on the timers some fixtures await, so one per core leaves cores idle.
+_AHEAD_WORKERS = 2 * (os.cpu_count() or 4)
+
+#: The slowest tests, slowest first, which start before the rest (which start in file order), so
+#: that no long test starts last and runs on alone. Measured on CI on 2026-11-29. Where two tests
+#: share a run (`_once`), only one is named, so the other does not start early only to wait.
+_SLOWEST = (
+    "test_deferred_code_a_test_observes_is_never_no_coverage",
+    "test_coverage_analysis_gives_every_mutant_the_verdict_it_gets_without_it",
+    "test_deferred_code_that_crosses_test_files_runs_every_test_file",
+    "test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it",
+    "test_a_script_error_outside_every_test_stops_the_marker_run",
+    "test_gdunit4_against_real_godot",
+    "test_gut_against_real_godot",
+    "test_a_kill_is_not_believed_when_its_test_files_fail_unmutated",
+    "test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_coverage",
+    "test_an_excluded_single_test_never_runs_in_a_per_file_run",
+    "test_a_line_reached_only_at_load_time_runs_every_test_file",
+    "test_each_mutant_runs_one_of_the_three_test_files",
+    "test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage",
+    "test_command_runner_against_real_godot",
+    "test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly",
+)
 
 #: The run each test marked `_ahead` was started as, by node id, until its turn takes it.
 _STARTED: dict[str, Future[Any]] = {}
@@ -131,7 +153,7 @@ def _ahead[T: Callable[..., None]](test: T) -> T:
     @functools.wraps(test)
     def at_its_turn(*args: Any, **kwargs: Any) -> None:
         started = _STARTED.pop(COUNTER.current, None)
-        if started is None:  # not started ahead: the session check below did not see it
+        if started is None:  # not started ahead, so it runs now, at its turn
             test(*args, **kwargs)
         else:
             started.result()  # re-raises what the run raised: a failure, or a skip
@@ -143,8 +165,14 @@ def _ahead[T: Callable[..., None]](test: T) -> T:
 def _start_ahead(
     session: pytest.Session, factory: pytest.TempPathFactory, pool: ThreadPoolExecutor
 ) -> None:
-    """Start every selected test of this file marked `_ahead`, in file order."""
-    for item in session.items:
+    """Start every selected test of this file marked `_ahead`: `_SLOWEST` first, then the rest
+    in file order."""
+    rank = {name: place for place, name in enumerate(_SLOWEST)}
+
+    def place(item: pytest.Item) -> int:
+        return rank.get(getattr(item, "originalname", ""), len(rank))
+
+    for item in sorted(session.items, key=place):  # a stable sort: the rest keep file order
         test = getattr(getattr(item, "function", None), "ahead", None)
         if test is None or node_file(item.nodeid) != Path(__file__).name:
             continue
@@ -230,9 +258,9 @@ def _gdmutant_runs_per_session(
         for module in (loop, cli):  # the CLI holds its own references to both
             patch.setattr(module, "run", _counted(module.run))
             patch.setattr(module, "run_paths", _counted(module.run_paths))
-        # gdtoolkit parses with one shared parser that keeps state while it works, so two tests
-        # parsing GDScript at once on different threads corrupt each other's parse. One at a time.
-        patch.setattr(gdscript._gdparser, "parse", _one_at_a_time(gdscript._gdparser.parse))
+        # gdtoolkit parses with one shared parser (the one the adapter uses) that keeps state while
+        # it works, so two tests parsing at once on different threads corrupt each other's parse.
+        patch.setattr(gdscript_parser, "parse", _one_at_a_time(gdscript_parser.parse))
         with ThreadPoolExecutor(_AHEAD_WORKERS, thread_name_prefix="live-ahead") as pool:
             try:
                 _start_ahead(request.session, tmp_path_factory, pool)
