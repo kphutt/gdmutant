@@ -26,7 +26,7 @@ trusted, so no score is printed and the script fails rather than show a score th
 
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
 Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, or
-the `.meta` files beside it do not hold every mutant it counts.
+the `.meta` files beside it hold a different number of mutants than it counts.
 """
 
 from __future__ import annotations
