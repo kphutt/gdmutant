@@ -12,7 +12,7 @@ from typing import Any
 
 import coverage
 import pytest
-from hang_guard import GUARD
+from hang_guard import GUARD, find_stats, stats_candidates
 from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
@@ -55,9 +55,11 @@ def quiet_git(environ: Any) -> None:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Start this session's launch count from zero (`tests/launch_budget.py`), and turn off git's
-    background upkeep for every git started from here on (`QUIET_GIT`)."""
+    background upkeep for every git started from here on (`QUIET_GIT`). Under mutmut, also load the
+    hang guard's clean durations (`tests/hang_guard.py`)."""
     COUNTER.start_session()
     quiet_git(os.environ)
+    GUARD.load(find_stats(stats_candidates()))  # finds nothing outside mutmut's generated tree
 
 
 @pytest.hookimpl(wrapper=True)

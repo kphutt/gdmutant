@@ -39,14 +39,26 @@ TIMEOUT_EXIT = 36
 #: do not.
 _MUTANT_MARK = "__mutmut_"
 
-#: mutmut writes its stats (each test's clean duration) next to the copied `tests/` folder, in the
-#: generated tree only, so a normal run finds nothing here and the guard stays off.
-STATS = Path(__file__).resolve().parents[1] / "mutmut-stats.json"
-#: One line per mutant run: the test the guard stopped, if any, and the passing test that came
-#: closest to its limit.
-LOG = STATS.with_name("mutmut-hang-guard.jsonl")
-#: The thread stacks at the moment the guard stopped a run, one file per mutant.
-STACKS = STATS.with_name("mutmut-hang-guard")
+#: mutmut's stats file (each test's clean duration), in its generated tree only: next to the copied
+#: `tests/` folder, which is also the working directory mutmut runs every test from. A normal run
+#: finds neither, and the guard stays off.
+STATS_NAME = "mutmut-stats.json"
+#: One line per mutant run, next to the stats: the test the guard stopped, if any, and the passing
+#: test that came closest to its limit.
+LOG_NAME = "mutmut-hang-guard.jsonl"
+#: The thread stacks at the moment the guard stopped a run, one file per mutant, next to the stats.
+STACKS_NAME = "mutmut-hang-guard"
+
+
+def stats_candidates() -> tuple[Path, ...]:
+    """Where mutmut's stats file can be, most specific first."""
+    return (Path(__file__).resolve().parents[1] / STATS_NAME, Path.cwd() / STATS_NAME)
+
+
+def find_stats(candidates: tuple[Path, ...]) -> Path | None:
+    """The first of `candidates` that is a file, or ``None``."""
+    return next((path for path in candidates if path.is_file()), None)
+
 
 # Taken now, while nothing is patched: a test may replace any of these while its call runs.
 _Thread = threading.Thread
@@ -138,8 +150,8 @@ class HangGuard:
         self,
         durations: Mapping[str, float],
         environ: Mapping[str, str] = os.environ,
-        log: Path = LOG,
-        stacks: Path = STACKS,
+        log: Path = Path(LOG_NAME),
+        stacks: Path = Path(STACKS_NAME),
         exit: Callable[[int], Any] = _exit,
         clock: Callable[[], float] = _monotonic,
     ) -> None:
@@ -150,8 +162,25 @@ class HangGuard:
         self._exit = exit
         self._clock = clock
         self._watchdog = Watchdog(self._stop, clock)
+        self._loaded: tuple[Path, int] | None = None
         #: The passing test that came closest to its limit, as ``(share of limit, record)``.
         self._closest: tuple[float, dict[str, Any]] | None = None
+
+    def load(self, stats: Path | None) -> None:
+        """Read the clean durations from `stats` (none for ``None``) and keep the log beside it.
+        A file already read, unchanged since, is not read again: under mutmut every mutant's run
+        is forked from a process that read it once."""
+        try:
+            key = (stats, stats.stat().st_mtime_ns) if stats is not None else None
+        except OSError:
+            key = None
+        if key == self._loaded:
+            return
+        self._loaded = key
+        self._durations = clean_durations(stats) if stats is not None and key else {}
+        if stats is not None:
+            self._log = stats.with_name(LOG_NAME)
+            self._stacks = stats.with_name(STACKS_NAME)
 
     def active(self) -> bool:
         return bool(self._durations) and mutant_under_test(self._environ) is not None
@@ -215,6 +244,6 @@ def _record(watch: Watch, secs: float) -> dict[str, Any]:
     }
 
 
-#: The suite's one guard, built at import: under mutmut that is once, in the process every mutant's
-#: run is forked from, so the stats file is read once rather than once per mutant.
-GUARD = HangGuard(clean_durations(STATS))
+#: The suite's one guard. `conftest.py` loads it at the start of every session, which under mutmut
+#: includes the collection run in the process every mutant's run is forked from.
+GUARD = HangGuard({})

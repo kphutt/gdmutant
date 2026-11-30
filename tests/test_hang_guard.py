@@ -10,7 +10,14 @@ from typing import Any
 
 import hang_guard
 import pytest
-from hang_guard import TIMEOUT_EXIT, HangGuard, clean_durations, limit_secs, mutant_under_test
+from hang_guard import (
+    TIMEOUT_EXIT,
+    HangGuard,
+    clean_durations,
+    find_stats,
+    limit_secs,
+    mutant_under_test,
+)
 
 MUTANT = "gdmutant.engine.loop.x__run_pool__mutmut_7"
 
@@ -221,3 +228,44 @@ def test_a_disarmed_watch_never_fires(tmp_path: Path) -> None:
     watchdog.arm(hang_guard.Watch("t", 0.1, 3600.0, 0.0))
     watchdog.disarm()
     assert fired == []
+
+
+def test_the_stats_are_looked_for_beside_tests_then_in_the_working_directory(
+    tmp_path: Path,
+) -> None:
+    first, second = tmp_path / "a" / "s.json", tmp_path / "b" / "s.json"
+    assert find_stats((first, second)) is None
+    second.parent.mkdir()
+    second.write_text("{}", encoding="utf-8")
+    assert find_stats((first, second)) == second
+    first.parent.mkdir()
+    first.write_text("{}", encoding="utf-8")
+    assert find_stats((first, second)) == first
+
+
+def test_a_normal_run_finds_no_stats_so_the_guard_stays_off() -> None:
+    # Neither beside `tests/` nor in the working directory outside mutmut's generated tree.
+    assert find_stats(hang_guard.stats_candidates()) is None
+
+
+def test_loading_reads_the_stats_keeps_the_log_beside_them_and_skips_an_unchanged_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats = tmp_path / "mutmut-stats.json"
+    stats.write_text(json.dumps({"duration_by_test": {"t": 0.1}}), encoding="utf-8")
+    exit = _Exit()
+    guard = HangGuard({}, environ={"MUTANT_UNDER_TEST": MUTANT}, exit=exit, clock=_jump())
+    assert not guard.active()
+    guard.load(stats)
+    assert guard.active()
+    reads: list[Path] = []
+    monkeypatch.setattr(hang_guard, "clean_durations", lambda path: reads.append(path) or {})
+    guard.load(stats)
+    assert reads == []  # unchanged since it was read
+    with guard.watching("t"):
+        assert exit.called.wait(10)
+    (text,) = (tmp_path / "mutmut-hang-guard.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(text)["stopped"]["test"] == "t"
+    assert (tmp_path / "mutmut-hang-guard" / f"{MUTANT}.txt").is_file()
+    guard.load(None)
+    assert not guard.active()
