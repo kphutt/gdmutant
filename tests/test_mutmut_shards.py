@@ -645,11 +645,13 @@ def test_cmd_drift_compares_the_matched_survivors_that_are_not_deferred(
     plan = _drift_plan(dict.fromkeys(NAMES[:3], "survived"))
     plan["deferred"] = [NAMES[0]]
     plan["costs"] |= {"matched": 3, "matched_survivors": 3}
+    plan["mutants"][NAMES[0]]["shard"] = 1  # the deferred survivor sits on a shard of its own
     plan_dir = _drift_tree(tmp_path, plan, {NAMES[1]: 0, NAMES[2]: 1})
     listing = tmp_path / "lost.txt"
     assert shards.cmd_drift(plan_dir, tmp_path, listing) == 0
     captured = capsys.readouterr()
-    assert "compared 2 last-run survivors" in captured.out
+    # The shard count covers the same survivors as the comparison, so shard 1 is not counted.
+    assert "compared 2 last-run survivors across 1 shard(s)" in captured.out
     assert "::warning::" not in captured.err and "::error::" not in captured.err
     assert listing.read_text().split() == [NAMES[2]]
 

@@ -636,10 +636,12 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
         return 1
     codes = _codes(root)
     lost, compared = lost_survivors(plan, codes)
+    # The same survivors lost_survivors compares: a deferred one has no verdict and no shard.
+    deferred = set(plan.get("deferred", ()))
     shards_with = {
-        plan["mutants"][n]["shard"]
+        m["shard"]
         for n, m in plan["mutants"].items()
-        if m.get("class") == "survived"
+        if m.get("class") == "survived" and n not in deferred
     }
     new_killed = sum(
         1
@@ -668,12 +670,11 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
         # plan.json, so the two cannot disagree, and such an error could only ever fire on
         # deferred survivors, red for good. This sweep's costs are saved as usual, so the next
         # one compares again.
-        deferred = len(plan.get("deferred", ()))
         print(
             f"::warning::the restored costs file ({info.get('entries', 0)} entries, "
             f"{info.get('survivors_in_file', 0)} survivors) matched {info.get('matched', 0)} "
             f"mutant(s), {info.get('matched_survivors', 0)} of them survivors in unchanged "
-            f"functions, and {deferred} mutant(s) are deferred, so this sweep's drift check "
+            f"functions, and {len(deferred)} mutant(s) are deferred, so this sweep's drift check "
             "compared nothing; the next sweep compares against this one's verdicts",
             file=sys.stderr,
         )
