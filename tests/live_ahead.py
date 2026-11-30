@@ -50,6 +50,16 @@ def default_workers() -> int:
     return min(2 * (os.cpu_count() or 4), 8)
 
 
+class _Interrupt:
+    """A plugin that notes a Ctrl-C, which pytest reports by this hook alone, before it tears the
+    session's fixtures down."""
+
+    seen = False
+
+    def pytest_keyboard_interrupt(self) -> None:
+        self.seen = True
+
+
 class Ahead:
     """Tests that run ahead of their turn, and the work they share.
 
@@ -139,8 +149,10 @@ class Ahead:
         workers: int | None = None,
     ) -> Iterator[None]:
         """For the length of the block, run `module`'s marked tests ahead: `slowest` first, then the
-        rest in file order. Afterwards, unless the session was cut short, fail if any test that was
-        started never had its turn, naming each with what it raised."""
+        rest in file order. Afterwards, unless the session was cut short (``-x``, a failure limit
+        or Ctrl-C), fail if any test that was started never had its turn, naming each with what
+        it raised. A session cut short cancels the tests still queued instead of waiting for them.
+        """
         self.reset()
         workers = default_workers() if workers is None else workers
         refusal = self._refusal(session.config, workers)
@@ -153,16 +165,20 @@ class Ahead:
         assert not unknown, (
             f"named slowest, but not a test of {module.__name__} that runs ahead: {unknown}"
         )
-        with ThreadPoolExecutor(workers, thread_name_prefix="live-ahead") as pool:
-            try:
-                self._start(session.items, factory, pool, module, tuple(slowest))
-                yield
-            finally:
-                cut = bool(session.shouldfail or session.shouldstop)
-                if cut:
-                    for started in self.started.values():
-                        started.cancel()
-        if not cut:
+        interrupt = _Interrupt()
+        session.config.pluginmanager.register(interrupt)
+        pool = ThreadPoolExecutor(workers, thread_name_prefix="live-ahead")
+        stopped = True  # unless the block ends normally: a part-way `_start` included
+        try:
+            self._start(session.items, factory, pool, module, tuple(slowest))
+            yield
+            # pytest sets neither flag on Ctrl-C, so `_Interrupt` is what says the session stopped.
+            stopped = bool(interrupt.seen or session.shouldfail or session.shouldstop)
+        finally:
+            session.config.pluginmanager.unregister(interrupt)
+            # A stopped session waits only for the tests already running, not the queue behind.
+            pool.shutdown(wait=not stopped, cancel_futures=stopped)
+        if not stopped:
             self.check_claimed()
 
     def check_claimed(self) -> None:

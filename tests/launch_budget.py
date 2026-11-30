@@ -93,7 +93,6 @@ class LaunchCounter:
 
     def __init__(self) -> None:
         self.current = OUTSIDE
-        self._once: str | None = None
         #: Direct children each test started, gdmutant CLI children left out.
         self.launches: Counter[str] = Counter()
         #: gdmutant CLI children each test started.
@@ -108,7 +107,9 @@ class LaunchCounter:
         self.collected: set[str] = set()
         #: What each pytest-xdist worker counted, sent back to the controller.
         self.workers: list[dict[str, Any]] = []
-        #: The test `booked_to` names on each thread, if any.
+        #: Per thread: the test `booked_to` names (``test``), and what `once_per_process` is
+        #: booking (``once``), if any. Both per thread, so one thread's block never books another
+        #: thread's launches.
         self._booked = threading.local()
         #: Held while a count changes, so two threads launching at once cannot lose one.
         self._lock = threading.Lock()
@@ -151,8 +152,9 @@ class LaunchCounter:
             self.once["the platform module's uname"] += 1
             return
         test = self.test()
-        if self._once is not None or test == OUTSIDE:
-            self.once[self._once or OUTSIDE] += 1
+        once = getattr(self._booked, "once", None)
+        if once is not None or test == OUTSIDE:
+            self.once[once or OUTSIDE] += 1
         elif is_gdmutant(argv):
             self.gdmutant_children[test] += 1
             self.gdmutant_runs[test] += 1
@@ -162,11 +164,12 @@ class LaunchCounter:
     @contextmanager
     def once_per_process(self, what: str) -> Iterator[None]:
         """Book the launches made inside this block as work done once per process."""
-        outer, self._once = self._once, what
+        outer = getattr(self._booked, "once", None)
+        self._booked.once = what
         try:
             yield
         finally:
-            self._once = outer
+            self._booked.once = outer
 
     def count_gdmutant_run(self) -> None:
         """Book one in-process gdmutant run (an engine call, which starts no gdmutant process)."""

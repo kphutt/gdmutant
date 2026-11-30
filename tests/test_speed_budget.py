@@ -222,6 +222,33 @@ def test_what_a_thread_starts_is_booked_to_the_test_it_names() -> None:
     )
 
 
+def test_once_per_process_books_only_its_own_threads_launches() -> None:
+    """A thread inside `once_per_process` books its launches as once-per-process work; a launch
+    from another thread meanwhile is still its own test's."""
+    counter = LaunchCounter()
+    counter.current = "tests/test_x.py::test_running"
+    inside, done = threading.Event(), threading.Event()
+
+    def building() -> None:
+        with counter.once_per_process("template repo"):
+            inside.set()
+            done.wait(5)
+            _popen(counter, "git", "init")
+
+    thread = threading.Thread(target=building)
+    thread.start()
+    assert inside.wait(5)
+    with counter.booked_to("tests/test_x.py::test_ahead"):
+        _popen(counter, "godot", "--import")
+    _popen(counter, "git", "status")
+    done.set()
+    thread.join()
+    assert counter.once == Counter({"template repo": 1})
+    assert counter.launches == Counter(
+        {"tests/test_x.py::test_ahead": 1, "tests/test_x.py::test_running": 1}
+    )
+
+
 def test_launches_in_the_env_gated_files_are_left_out_of_the_snapshot() -> None:
     counter = LaunchCounter()
     counter.launches.update({"tests/test_cli.py::test_a": 2, "tests/test_selftest_live.py::b": 40})

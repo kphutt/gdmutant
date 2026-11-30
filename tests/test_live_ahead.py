@@ -46,7 +46,10 @@ def on_a_worker():
 
 def _run(pytester: pytest.Pytester, body: str, *args: str) -> pytest.RunResult:
     pytester.makepyfile(_HEAD + body)
-    return pytester.runpytest_inprocess("-p", "no:cacheprovider", "-rA", *args)
+    # `no_reraise_ctrlc`: a fake session's Ctrl-C stays in that session.
+    return pytester.runpytest_inprocess(
+        "-p", "no:cacheprovider", "-rA", *args, no_reraise_ctrlc=True
+    )
 
 
 def test_a_failure_is_reported_at_its_own_turn_with_its_own_traceback_and_output(
@@ -231,3 +234,22 @@ def test_here():
     )
     result.assert_outcomes(errors=1)
     result.stdout.fnmatch_lines(["*test_renamed_away*"])
+
+
+#: Eight tests that each take a second, more than two workers get through before a Ctrl-C.
+_SLOW = "".join(f"@AHEAD\ndef test_slow_{n}():\n    time.sleep(1)\n\n\n" for n in range(8))
+
+
+def test_ctrl_c_cancels_the_queue_and_reports_no_lost_results(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pytest sets no stop flag on Ctrl-C, so the run-ahead pool must notice it itself."""
+    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
+    result = _run(
+        pytester,
+        "import time\n\n\ndef test_interrupted():\n    raise KeyboardInterrupt\n\n\n" + _SLOW,
+    )
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    assert "never had their turn" not in result.stdout.str()
+    # Waiting for the whole queue takes four seconds; stopping waits only for the two running.
+    assert result.duration < 3, result.duration
