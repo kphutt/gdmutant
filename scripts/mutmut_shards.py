@@ -42,7 +42,10 @@ Subcommands, in the order the workflow runs them:
                                       `.meta` files under OUT
     summary PLAN_DIR ROOT             the job summary's plan and pending lines
     drift PLAN_DIR ROOT LIST          list the last run's survivors that no longer survive
-    drift-verify PLAN_DIR ROOT LIST   fail when any of them survives a fresh re-test under ROOT
+    drift-verify PLAN_DIR RECHECK LIST MERGED
+                                      fail when one the sweep called killed survives a fresh
+                                      re-test under RECHECK; score any other survivor of it as
+                                      survived in MERGED, and list it as unconfirmed
     costs ROOT OUT                    write the merged run's per-mutant durations and classes, for
                                       the next plan
 
@@ -612,34 +615,68 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
     return 0
 
 
-def cmd_drift_verify(plan_dir: Path, root: Path, listing: Path) -> int:
+def _summary(line: str) -> None:
+    """Print a line, and add it to the job summary when there is one."""
+    print(line)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+
+def cmd_drift_verify(plan_dir: Path, recheck: Path, listing: Path, merged: Path) -> int:
+    """Judge the re-test of the last run's lost survivors.
+
+    Decided 2026-11-30 (run 46357366289). A mutant the sweep called killed that survives a fresh
+    re-test is GM-10's signature, survivors counted as killed, and fails the sweep. One the sweep
+    called anything else (a timeout, suspicious, a crash) that survives the re-test does not fail:
+    timeouts are not confirmed before they count yet (GM-51's job), and a process-handling mutant
+    can time out under load. It is listed as unconfirmed and scored as the re-test says, survived,
+    by rewriting its verdict in the merged results under `merged`, so it cannot raise the score.
+    """
     lost = listing.read_text(encoding="utf-8").split() if listing.is_file() else []
-    codes = _codes(root)
-    still_survive = sorted(n for n in lost if class_of(codes.get(n)) == "survived")
-    untested = sorted(n for n in lost if codes.get(n) is None)
+    codes = _codes(recheck)
     try:
         swept = json.loads(listing.with_suffix(".json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         swept = {}
-    for name in still_survive[:50]:
-        print(
-            f"::error::{name}: the sweep reported it {swept.get(name, 'not surviving')}, "
-            "a fresh re-test says it survives"
-        )
+    survive = sorted(n for n in lost if class_of(codes.get(n)) == "survived")
+    untested = sorted(n for n in lost if codes.get(n) is None)
+    false_kills = [n for n in survive if swept.get(n, "killed") == "killed"]
+    unconfirmed = [n for n in survive if n not in false_kills]
+    for name in false_kills[:50]:
+        print(f"::error::{name}: the sweep reported it killed, a fresh re-test says it survives")
     if untested:
         print(
             f"::error::{len(untested)} lost survivor(s) got no verdict in the re-test, "
             f"e.g. {untested[0]}"
         )
-    if still_survive:
-        print(
-            f"::error::{len(still_survive)} of {len(lost)} re-tested mutant(s) survive in a fresh "
-            "process: the sweep counted surviving mutants as something else (GM-10)"
+    for name in unconfirmed:
+        _summary(
+            f"- unconfirmed {swept.get(name)}: sweep said {swept.get(name)}, "
+            f"fresh re-test survives: `{name}`"
         )
-    if still_survive or untested:
-        return 1
-    print(f"All {len(lost)} re-tested mutant(s) still do not survive: real changes, not GM-10.")
-    return 0
+    if unconfirmed:
+        # Score them as the re-test says.
+        for meta_path in sorted((merged / "mutants").rglob("*.meta")):
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            hits = [n for n in unconfirmed if n in meta["exit_code_by_key"]]
+            for name in hits:
+                meta["exit_code_by_key"][name] = 0
+            if hits:
+                meta_path.write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    _summary(
+        f"- **Drift re-test:** {len(lost)} re-tested; {len(lost) - len(survive) - len(untested)} "
+        f"still do not survive (real changes); {len(false_kills)} killed but survive (GM-10); "
+        f"{len(unconfirmed)} unconfirmed timeout(s) or other verdicts scored as survived; "
+        f"{len(untested)} without a verdict."
+    )
+    if false_kills:
+        print(
+            f"::error::{len(false_kills)} mutant(s) the sweep called killed survive in a fresh "
+            "process: the sweep counted surviving mutants as killed (GM-10)"
+        )
+    return 1 if false_kills or untested else 0
 
 
 def cmd_costs(root: Path, out: Path) -> int:
@@ -715,8 +752,8 @@ def main(argv: list[str]) -> int:
         return cmd_merge(Path(argv[1]), Path(argv[2]), [Path(a) for a in argv[3:]])
     if len(argv) == 4 and argv[0] == "drift":
         return cmd_drift(Path(argv[1]), Path(argv[2]), Path(argv[3]))
-    if len(argv) == 4 and argv[0] == "drift-verify":
-        return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]))
+    if len(argv) == 5 and argv[0] == "drift-verify":
+        return cmd_drift_verify(Path(argv[1]), Path(argv[2]), Path(argv[3]), Path(argv[4]))
     if len(argv) == 3 and argv[0] == "costs":
         return cmd_costs(Path(argv[1]), Path(argv[2]))
     if len(argv) == 3 and argv[0] == "summary":

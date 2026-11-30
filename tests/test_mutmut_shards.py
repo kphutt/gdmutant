@@ -616,28 +616,64 @@ def test_cmd_drift_allows_a_first_sweep_and_needs_a_plan(
     assert "no survivors to compare with" in capsys.readouterr().out
 
 
-def test_drift_verify_fails_when_a_lost_survivor_survives_a_fresh_retest(tmp_path: Path) -> None:
-    names = [f"{F}__mutmut_{i}" for i in range(3)]
+def _verify(tmp_path: Path, swept: dict[str, str], retest: dict[str, int | None]) -> int:
     listing = tmp_path / "lost.txt"
-    listing.write_text("".join(f"{n}\n" for n in names))
-    recheck = tmp_path / "recheck"
-    _write_tree(recheck, {"gdmutant/m.py.meta": _meta(dict.fromkeys(names, 1))})
-    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 0  # still killed: real kills
-    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({names[0]: 1, names[1]: 0, names[2]: 1})})
-    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 1  # GM-10
-    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({names[0]: 1, names[1]: 1, names[2]: None})})
-    assert shards.cmd_drift_verify(tmp_path, recheck, listing) == 1  # not re-tested
+    listing.write_text("".join(f"{n}\n" for n in swept))
+    listing.with_suffix(".json").write_text(json.dumps(swept))
+    recheck, merged = tmp_path / "recheck", tmp_path / "merged"
+    _write_tree(recheck, {"gdmutant/m.py.meta": _meta(retest)})
+    sweep_codes = {n: 36 if v == "timeout" else 1 for n, v in swept.items()}
+    _write_tree(merged, {"gdmutant/m.py.meta": _meta(sweep_codes)})
+    return shards.cmd_drift_verify(tmp_path, recheck, listing, merged)
 
 
-def test_the_merge_writes_the_score_before_the_drift_retest_and_saves_costs_after() -> None:
+def _merged_codes(tmp_path: Path) -> dict[str, int | None]:
+    return shards._codes(tmp_path / "merged")
+
+
+def test_drift_verify_passes_real_kills(tmp_path: Path) -> None:
+    names = [f"{F}__mutmut_{i}" for i in range(3)]
+    assert _verify(tmp_path, dict.fromkeys(names, "killed"), dict.fromkeys(names, 1)) == 0
+
+
+def test_drift_verify_fails_a_kill_that_survives_a_fresh_retest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = [f"{F}__mutmut_{i}" for i in range(2)]
+    assert _verify(tmp_path, dict.fromkeys(names, "killed"), {names[0]: 1, names[1]: 0}) == 1
+    assert "reported it killed" in capsys.readouterr().out
+
+
+def test_drift_verify_scores_an_unconfirmed_timeout_as_survived_and_lists_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    timeout, kill = f"{F}__mutmut_0", f"{F}__mutmut_1"
+    assert _verify(tmp_path, {timeout: "timeout", kill: "killed"}, {timeout: 0, kill: 1}) == 0
+    text = summary.read_text()
+    assert f"unconfirmed timeout: sweep said timeout, fresh re-test survives: `{timeout}`" in text
+    assert "1 unconfirmed timeout(s)" in text and "0 killed but survive" in text
+    assert _merged_codes(tmp_path)[timeout] == 0  # scored as the re-test says
+    assert _merged_codes(tmp_path)[kill] == 1
+
+
+def test_drift_verify_fails_a_lost_survivor_the_retest_never_judged(tmp_path: Path) -> None:
+    name = f"{F}__mutmut_0"
+    assert _verify(tmp_path, {name: "killed"}, {name: None}) == 1
+
+
+def test_the_merge_scores_after_the_drift_retest_whatever_it_finds_and_saves_costs_last() -> None:
     steps = [s.get("name", "") for s in _workflow()["jobs"]["merge"]["steps"]]
-    score = steps.index("Summarize the mutation score")
     drift = steps.index("List last run's survivors that no longer survive")
     retest = steps.index("Re-test them in a fresh process")
+    score = steps.index("Summarize the mutation score")
     save = steps.index("Save the mutant costs")
-    assert score < drift < retest < save
+    assert drift < retest < score < save
+    score_step = _workflow()["jobs"]["merge"]["steps"][score]
+    assert score_step["if"].startswith("always()")  # written whatever the re-test found
     runs = "\n".join(s.get("run", "") for s in _workflow()["jobs"]["merge"]["steps"])
-    assert "drift-verify plan/shards .recheck lost-survivors.txt" in runs
+    assert "drift-verify plan/shards .recheck lost-survivors.txt ." in runs
 
 
 def test_the_scope_diffs_from_the_last_swept_commit() -> None:

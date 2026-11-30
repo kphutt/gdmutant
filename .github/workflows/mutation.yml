@@ -395,6 +395,7 @@ jobs:
           path: shard-results
 
       - name: Merge the shards
+        id: mergestep
         # Fails unless every scheduled mutant has exactly one verdict, from the shard it was
         # assigned to, every deferred one has none, and every shard generated the same mutants. It
         # also fails when fewer shard results came back than the plan made.
@@ -403,19 +404,12 @@ jobs:
           dirs=(shard-results/mutmut-shard-*)
           uv run python scripts/mutmut_shards.py merge plan/shards . "${dirs[@]}"
 
-      - name: Summarize the mutation score
-        run: |
-          uv run mutmut export-cicd-stats || true
-          # check_mutmut_stats.py explains why `total == 0` is the wrong test (it counts every
-          # generated mutant) and fails when no mutant got an outcome.
-          uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
-          uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"
-
       # GM-10's fault, survivors counted as killed, shows as mutants that survived last time and
-      # do not now. Each is re-tested in a fresh process, in its own copy of the tracked tree: still
-      # not surviving means a real change (a new test, a changed function), and passes; surviving
-      # there means the sweep's verdict was wrong, and fails. Runs after the score is written, so a
-      # failure here still leaves the score in the summary.
+      # do not now. Each is re-tested in a fresh process, in its own copy of the tracked tree. Still
+      # not surviving means a real change, and passes. Decided 2026-11-30: one the sweep called
+      # killed that survives there is the fault, and fails; one it called a timeout (or suspicious,
+      # or a crash) that survives is listed as unconfirmed and scored survived (GM-51 confirms
+      # timeouts). The score below is written after this, whatever it finds.
       - name: List last run's survivors that no longer survive
         id: drift
         run: uv run python scripts/mutmut_shards.py drift plan/shards . lost-survivors.txt >> "$GITHUB_STEP_SUMMARY"
@@ -432,7 +426,18 @@ jobs:
           mapfile -t names < lost-survivors.txt
           (cd .recheck && "$GITHUB_WORKSPACE/.venv/bin/mutmut" run "${names[@]}" > ../mutmut-recheck.log 2>&1) || true
           uv run python scripts/mutmut_shards.py check-run mutmut-recheck.log
-          uv run python scripts/mutmut_shards.py drift-verify plan/shards .recheck lost-survivors.txt
+          uv run python scripts/mutmut_shards.py drift-verify plan/shards .recheck lost-survivors.txt .
+
+      - name: Summarize the mutation score
+        # After the re-test, which can re-score an unconfirmed timeout as survived, and whatever
+        # it found: a failed re-test still leaves the score in the summary.
+        if: always() && steps.mergestep.outcome == 'success'
+        run: |
+          uv run mutmut export-cicd-stats || true
+          # check_mutmut_stats.py explains why `total == 0` is the wrong test (it counts every
+          # generated mutant) and fails when no mutant got an outcome.
+          uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
+          uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"
 
       # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
       # and only after a merge that passed every check. Each save gets its own key.
