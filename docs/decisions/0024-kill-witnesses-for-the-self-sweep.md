@@ -134,7 +134,10 @@ A cold sweep at `C'` scores `m` killed when, with `m` active, some test among `m
 fails, in a run whose clean tests passed. A witness kill gives exactly that: a test that reaches
 `m`'s function at `C'` (rule 1), passes unmutated at `C'` (rule 2) and fails with `m` active at
 `C'` (rule 3). Run cold, `m`'s run either stops earlier at another failing test, which is also a
-kill, or reaches `t`, which fails. Either way the cold verdict is killed.
+kill, stops earlier as a timeout because a faster test hangs with `m` active, or reaches `t`, which
+fails. So the cold verdict is killed or timeout, never survived. That is why the audit and the daily
+comparison count a cold timeout as agreement. The timeout case can move the score a little; see
+[Pending](#pending).
 
 Every fact the proof uses is observed at `C'`. The old sweep only suggested which test to try. That
 is why the proof does not care whether `w`'s code, `m`'s function or anything else changed since:
@@ -216,6 +219,9 @@ So each witness pass carries **negative controls**. Planned:
   about 775 (7,746 kills over 10 shards), so it holds at least 3. A partial fault that fails two in
   three runs, as after GM-10's window, meets about 6 controls in a tail of that run's share (44%,
   about 340 mutants), and misses all of them with chance about (1/3)^6, near 0.1%, per shard.
+  What it does not catch: a partial fault that starts after the second-to-last control meets only
+  the last one, so a two-in-three fault there escapes 1 time in 3, for up to 49 witness mutants.
+  That case is left to the audit and the daily cold sweep.
 - **What it costs.** About 17 controls per shard (16 gaps of at most 49 in about 775). Each runs its function's cut-down list in full,
   since a survivor never stops early, so it costs at most a survivor's cold run: about 3.7 s on
   average in run 46312995193 (about 71 core-minutes over about 1,150 mutants). That is up to about
@@ -353,7 +359,7 @@ becomes real when a stage defers work to stay inside a budget, which is GM-70's 
 **How it is shown.** The job summary prints the pending count, with the first names, beside the
 score. A pending mutant is listed as pending, never as killed, survived or timed out.
 
-**How it is scored, and why it never inflates the score.** The score
+**How it is scored, and why pending never inflates the score.** The score
 `scripts/check_mutmut_stats.py` prints today is killed / (killed + survived). A "not checked"
 mutant falls out of both counts. That is harmless only while nothing is pending: if the pending
 mutants include survivors, leaving them out raises the score. So, planned, before anything can be
@@ -365,6 +371,15 @@ pending:
   as before;
 - the drift check skips a pending mutant, as it already does for a deferred one;
 - no number is copied into the notes, the README or a badge while anything is pending.
+
+**One case that can raise a push sweep's score a little.** A witness kill whose cold run would have
+ended as a timeout (a faster test that is not a witness hangs with the mutant active) is scored
+killed by the push sweep, while a cold sweep at the same commit leaves it out of the score as a
+timeout. Each such mutant adds one kill to roughly 8,800 scored mutants, which raises a score of 88
+to 89% (about 7,746 kills in run 46312995193) by about 0.001 percentage points; 20 of them, as many as the latest cold sweep's
+timeouts in all (run 46374266097), would add about 0.03. The daily cold comparison counts these
+cases at every commit it shares with a push sweep and prints the count, so the gap is measured, not
+assumed. The scheduled cold sweep's score stays the reference.
 
 ### The audit
 Planned. A kill proved by a witness is compared with nothing else in its own sweep. So the merge job
@@ -476,12 +491,15 @@ Each step is its own pull request, and none changes a verdict until step 4.
    line that says why, like the suite's launch ratchet. Done when: on 3 pushes to `main`,
    re-proving the kills that witnesses cover costs at most 20% of those kills' full cold cost, the
    median sweep wall time is at least 1 minute below the cold sweeps' at those commits, every
-   re-proven kill matches a cold run's verdict at the same commit, a replay of GM-10's two parts in a
-   witness pass's computed order voids the pass each time (controls placed at the rule's maximum
-   spacing of 49, and an all-fail window of 50 witness mutants that starts just after one control, and a fault that fails two in three runs from after the
-   second-to-last control on), a witness pass
+   re-proven kill's cold verdict at the same commit is killed or timeout, a replay of GM-10's two
+   parts in a witness pass's computed order voids the pass each time (controls placed at the rule's
+   maximum spacing of 49, an all-fail window of 50 witness mutants that starts just after one
+   control, an all-fail fault from after the second-to-last control on, and a fault that fails two
+   in three runs over the pass's last 44%, about 340 witness mutants, as after GM-10's window), a
+   witness pass
    whose clean run fails is voided and its mutants run cold, and the summary prints how many kills were proved by a repeat
-   (GM-69's Done when, plus the wall time).
+   (GM-69's Done when, plus the wall time; its "matches a cold run's verdict" is read as killed
+   or timeout, the same agreement the audit and the daily comparison use).
 5. **Keep the cold sweeps, and compare.** Scheduled and manual sweeps skip the witness pass, compare
    with the push sweep at the same commit as described above, and the shard settings
    (`MUTATION_SHARD_OVERHEAD_MINUTES`, `MUTATION_RUNNER_SPREAD`, `MUTATION_TARGET_MINUTES`, and
