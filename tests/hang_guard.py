@@ -14,6 +14,11 @@ normal run, the stats run or mutmut's forced-fail run, and not when ``GDMUTANT_H
 Anything it cannot work out (no clean duration for a test, no stats file) leaves that test to
 mutmut's own limit. Only the test call is timed: a fixture's setup or teardown that hangs still
 waits out mutmut's limit.
+
+Each run's line also names the first test that failed, in any phase, which under pytest's ``-x`` is
+the test that killed the mutant: its kill witness (ADR-0024,
+`docs/decisions/0024-kill-witnesses-for-the-self-sweep.md`). The line carries the sweep pass the
+run belongs to, from `PASS_ENV`. Nothing reads the witness to decide a verdict yet.
 """
 
 from __future__ import annotations
@@ -42,6 +47,9 @@ TIMEOUT_EXIT = 36
 #: Set to "0" to switch the guard off, as the merge job's re-test of a lost survivor does, so a
 #: guard timeout is confirmed under mutmut's own limit, not by the same guard again.
 SWITCH = "GDMUTANT_HANG_GUARD"
+#: Set by the sweep's shard step to the pass a mutant's run belongs to (``cold``, the only pass for
+#: now), and logged as the line's ``pass``. ADR-0024's witness pass would set its own.
+PASS_ENV = "GDMUTANT_SWEEP_PASS"
 #: Every mutant mutmut runs has this in its name; its own non-mutant runs ("stats", "fail", "")
 #: do not.
 _MUTANT_MARK = "__mutmut_"
@@ -50,8 +58,8 @@ _MUTANT_MARK = "__mutmut_"
 #: `tests/` folder, which is also the working directory mutmut runs every test from. A normal run
 #: finds neither, and the guard stays off.
 STATS_NAME = "mutmut-stats.json"
-#: One line per mutant run, next to the stats: the test the guard stopped, if any, and the passing
-#: test that came closest to its limit.
+#: One line per mutant run, next to the stats: the test the guard stopped, if any, the passing test
+#: that came closest to its limit, and the first test that failed.
 LOG_NAME = "mutmut-hang-guard.jsonl"
 #: The thread stacks at the moment the guard stopped a run, one file per mutant, next to the stats.
 STACKS_NAME = "mutmut-hang-guard"
@@ -180,6 +188,28 @@ class HangGuard:
         self._loaded: tuple[Path, int] | None = None
         #: The passing test that came closest to its limit, as ``(share of limit, record)``.
         self._closest: tuple[float, dict[str, Any]] | None = None
+        #: The first report of this session that failed, while a mutant was active: the witness.
+        self._failed: dict[str, Any] | None = None
+
+    def start_session(self) -> None:
+        """Forget what an earlier session in this process saw. mutmut forks every mutant's run from
+        its main process, which has already run the forced-fail session, so without this a fork
+        could inherit that session's failing test as its own witness."""
+        self._closest = None
+        self._failed = None
+
+    def record(self, report: Any) -> None:
+        """Keep the first failed report (setup, call or teardown) of a mutant's run. With ``-x``
+        the session stops there, so it names the test that killed the mutant."""
+        if self._failed is not None or not report.failed:
+            return
+        if mutant_under_test(self._environ) is None:
+            return
+        self._failed = {
+            "test": _test_id(report.nodeid),
+            "when": report.when,
+            "secs": round(float(report.duration), 3),
+        }
 
     def load(self, stats: Path | None) -> None:
         """Read the clean durations from `stats` (none for ``None``) and keep the log beside it.
@@ -245,8 +275,10 @@ class HangGuard:
     def _write(self, stopped: dict[str, Any] | None) -> None:
         line = {
             "mutant": mutant_under_test(self._environ),
+            "pass": self._environ.get(PASS_ENV) or None,
             "stopped": stopped,
             "closest": self._closest[1] if self._closest else None,
+            "failed": self._failed,
         }
         try:
             # One short append per run: whole on POSIX even with mutmut's workers writing at once.

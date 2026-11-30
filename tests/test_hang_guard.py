@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import hang_guard
 import pytest
 from hang_guard import (
+    PASS_ENV,
     TIMEOUT_EXIT,
     HangGuard,
     clean_durations,
@@ -198,7 +200,9 @@ def test_a_test_with_no_clean_duration_is_left_to_mutmuts_own_limit(tmp_path: Pa
         assert not exit.called.wait(_GRACE)  # every reading after the first is past any limit
     guard.finish()
     assert exit.codes == []
-    assert _log(tmp_path) == [{"mutant": MUTANT, "stopped": None, "closest": None}]
+    assert _log(tmp_path) == [
+        {"mutant": MUTANT, "pass": None, "stopped": None, "closest": None, "failed": None}
+    ]
 
 
 def test_a_call_past_its_limit_ends_the_run_as_a_mutmut_timeout(tmp_path: Path) -> None:
@@ -229,8 +233,10 @@ def test_a_call_within_its_limit_is_logged_as_the_closest_call(tmp_path: Path) -
     assert _log(tmp_path) == [
         {
             "mutant": MUTANT,
+            "pass": None,
             "stopped": None,
             "closest": {"test": "b", "secs": 15.0, "clean": 2.0, "limit": 55.0},
+            "failed": None,
         }
     ]
 
@@ -375,3 +381,124 @@ def test_a_test_is_matched_to_its_clean_duration_with_or_without_the_mutants_pre
     guard.load(stats)
     with guard.watching(nodeid):
         assert exit.called.wait(10), "the test was not matched, so it was never timed"
+
+
+# --- the kill witness (ADR-0024): the first test that failed in a mutant's run -------------------
+
+
+@dataclass
+class _Report:
+    """What the guard reads of a `pytest.TestReport`."""
+
+    nodeid: str
+    when: str = "call"
+    failed: bool = False
+    duration: float = 0.25
+
+
+def _reports(test: str, failed_when: str | None = None, duration: float = 0.25) -> list[_Report]:
+    """The three reports pytest makes for one test, failing in phase `failed_when` if given."""
+    return [
+        _Report(test, when, failed=when == failed_when, duration=duration)
+        for when in ("setup", "call", "teardown")
+    ]
+
+
+def _run(guard: HangGuard, *reports: _Report) -> None:
+    """One pytest session of a mutant's run, as conftest.py drives the guard."""
+    guard.start_session()
+    for report in reports:
+        guard.record(report)
+    guard.finish()
+
+
+def test_a_run_that_fails_at_its_second_test_names_that_test(tmp_path: Path) -> None:
+    environ = {"MUTANT_UNDER_TEST": MUTANT, PASS_ENV: "cold"}
+    guard = _guard(tmp_path, {"t": 0.1}, environ, _clock(0.0))
+    _run(guard, *_reports("tests/t.py::a"), *_reports("tests/t.py::b", "call", 0.41))
+    (line,) = _log(tmp_path)
+    assert line["pass"] == "cold"
+    assert line["failed"] == {"test": "tests/t.py::b", "when": "call", "secs": 0.41}
+
+
+def test_a_run_where_nothing_fails_names_no_test(tmp_path: Path) -> None:
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, _clock(0.0))
+    _run(guard, *_reports("tests/t.py::a"), *_reports("tests/t.py::b"))
+    (line,) = _log(tmp_path)
+    assert line["failed"] is None
+    assert line["pass"] is None  # no pass tag outside the sweep's shard step
+
+
+def test_only_the_first_failure_is_kept_whatever_its_phase(tmp_path: Path) -> None:
+    # A failing setup is the run's first failure, and a later teardown failure does not replace it.
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, _clock(0.0))
+    first = _Report("mutants/tests/t.py::a", "setup", failed=True, duration=0.0004)
+    _run(guard, first, _Report("tests/t.py::a", "teardown", failed=True))
+    (line,) = _log(tmp_path)
+    # The `mutants/` prefix goes, as for the clean durations, so the witness is a test's own ID.
+    assert line["failed"] == {"test": "tests/t.py::a", "when": "setup", "secs": 0.0}
+
+
+@pytest.mark.parametrize("earlier", ["fail", "stats", "", MUTANT])
+def test_a_failure_in_an_earlier_session_is_not_a_later_runs_witness(
+    tmp_path: Path, earlier: str
+) -> None:
+    # mutmut forks every mutant's run from its main process, after its forced-fail session ("fail")
+    # in which every test fails. Nothing from an earlier session, even another mutant's, carries.
+    environ = {"MUTANT_UNDER_TEST": earlier}
+    guard = _guard(tmp_path, {"t": 0.1}, environ, _clock(0.0))
+    guard.start_session()
+    guard.record(_Report("tests/t.py::forced", failed=True))
+    environ["MUTANT_UNDER_TEST"] = MUTANT
+    _run(guard, *_reports("tests/t.py::a"))
+    assert _log(tmp_path)[-1] == {
+        "mutant": MUTANT,
+        "pass": None,
+        "stopped": None,
+        "closest": None,
+        "failed": None,
+    }
+
+
+def test_outside_a_mutant_run_a_failure_is_never_recorded(tmp_path: Path) -> None:
+    guard = _guard(tmp_path, {"t": 0.1}, {"MUTANT_UNDER_TEST": "fail"}, _clock(0.0))
+    guard.start_session()
+    guard.record(_Report("tests/t.py::a", failed=True))
+    assert guard._failed is None
+
+
+def test_a_new_session_also_forgets_the_closest_call(tmp_path: Path) -> None:
+    clock = _clock(0.0, 3.0, 10.0)
+    guard = _guard(tmp_path, {"a": 0.1}, {"MUTANT_UNDER_TEST": MUTANT}, clock)
+    with guard.watching("a"):
+        pass
+    guard.start_session()
+    guard.finish()
+    assert _log(tmp_path)[-1]["closest"] is None
+
+
+class _Spy:
+    def __init__(self, calls: list[str], name: str) -> None:
+        self._calls = calls
+        self._name = name
+
+    def __getattr__(self, attr: str) -> Callable[..., None]:
+        return lambda *args, **kwargs: self._calls.append(f"{self._name}.{attr}")
+
+
+def test_the_suite_resets_the_guard_before_loading_it_and_hands_it_every_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The wiring in conftest.py. Its end-to-end proof is the sweep's merge job, which fails when
+    # kills named no witness at all (`scripts/mutmut_shards.py guard`).
+    import conftest
+
+    calls: list[str] = []
+    monkeypatch.setattr(conftest, "GUARD", _Spy(calls, "guard"))
+    monkeypatch.setattr(conftest, "COUNTER", _Spy(calls, "counter"))
+    monkeypatch.setattr(conftest, "quiet_git", lambda environ: None)
+    conftest.pytest_sessionstart(None)  # type: ignore[arg-type]
+    assert [c for c in calls if c.startswith("guard.")] == ["guard.start_session", "guard.load"]
+    calls.clear()
+    conftest.pytest_runtest_logreport(_Report("tests/t.py::a"))  # type: ignore[arg-type]
+    assert calls == ["guard.record"]

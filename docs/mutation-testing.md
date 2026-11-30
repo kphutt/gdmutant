@@ -108,6 +108,12 @@ all, and re-tests a lost survivor with the guard off (`GDMUTANT_HANG_GUARD=0`).
 [ADR-0023](decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md) has the diagnosis of every
 timeout it was built from and the soundness argument.
 
+Each line of that log also names the first test that failed in the run, which under mutmut's `-x`
+is the test that killed the mutant: its kill witness. The merge job prints how many kills named one
+and how many witnesses each function has, fails when kills named none at all, and keeps each
+kill's witness in the costs file for the next plan. Nothing uses a witness to judge a mutant yet;
+[ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md) is the plan for that.
+
 A second, narrower mutation run happens locally: the manual pre-commit hook (`gdmutant-mutation`)
 runs [poodle](https://github.com/WiredNerd/poodle), diff-scoped to files changed vs `origin/main`.
 It's local rather than a second CI job partly because mutmut can't run on the maintainer's Windows

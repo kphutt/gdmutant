@@ -7,9 +7,10 @@ created: 2026-11-30
 # Kill witnesses for gdmutant's own mutmut sweep
 
 ## Status
-Proposed. This is a design for review, and nothing in it is built yet. Every step under
-[Rollout](#rollout) is planned work (GM-69 in [`gdmutant-backlog.md`](../../gdmutant-backlog.md)),
-and each one lands as its own pull request. Step 3 is a go or no-go: its measurement may show the
+Proposed. This is a design for review. Of the steps under [Rollout](#rollout), step 2 is built:
+the sweep records each kill's witness and uses it for nothing. Every other step is planned work
+(GM-69 in [`gdmutant-backlog.md`](../../gdmutant-backlog.md)), and each one lands as its own pull
+request. Step 3 is a go or no-go: its measurement may show the
 saving is too small to build, and then the work stops there.
 
 This is about the self sweep only: mutmut mutating gdmutant's own Python source, as
@@ -239,7 +240,7 @@ So each witness pass carries **negative controls**. Planned:
   before the cold pass, which gives each its one real verdict.
 
 ### Recording the witness
-Planned. A `pytest_runtest_logreport` hook in `tests/conftest.py` keeps the first report that
+Built (rollout step 2). A `pytest_runtest_logreport` hook in `tests/conftest.py` keeps the first report that
 failed, in any phase (setup, call or teardown):
 
 - It records only while a mutant is active (`MUTANT_UNDER_TEST` names a mutant), never in the clean
@@ -347,8 +348,8 @@ run every mutant cold, with no witness pass. That keeps a full cold result at le
 it is the complete audit: when the scheduled sweep's commit already had a push sweep with a witness
 pass, the two are compared mutant by mutant. A mutant the push sweep scored killed by its witness
 that the cold sweep scores survived fails the scheduled run, which names it, the same rule as the
-drift check (2026-11-30, option (c)). A cold verdict of killed, timeout or a crash (mutmut's "segfault" or "suspicious") counts as
-agreement, the same verdicts the drift rule groups together.
+drift check (2026-11-30, option (c)). A cold verdict of killed, timeout or a crash (mutmut's
+"segfault" or "suspicious") counts as agreement, the same verdicts the drift rule groups together.
 
 ### Pending
 **What it is.** A mutant the plan defers to a later stage, or that a stage could not re-prove in
@@ -378,11 +379,13 @@ pending:
 **One case that can raise a push sweep's score a little.** A witness kill whose cold run would have
 ended as a timeout or a crash (a faster test that is not a witness hangs or brings the run down
 with the mutant active) is scored killed by the push sweep, while a cold sweep at the same commit
-leaves it out of the score, as `scripts/check_mutmut_stats.py` scores only killed and survived. Each such mutant adds one kill to roughly 8,800 scored mutants, which raises a score of 88
-to 89% (about 7,746 kills in run 46312995193) by about 0.001 percentage points; 20 of them, as many as the latest cold sweep's
-timeouts in all (run 46374266097), would add about 0.03. The daily cold comparison counts these
-cases at every commit it shares with a push sweep and prints the count, so the gap is measured, not
-assumed. The scheduled cold sweep's score stays the reference.
+leaves it out of the score, as `scripts/check_mutmut_stats.py` scores only killed and survived.
+Each such mutant adds one kill to roughly 8,800 scored mutants, which raises a score of 88 to 89%
+(about 7,746 kills in run 46312995193) by about 0.001 percentage points; 20 of them, as many as the
+latest cold sweep's timeouts and crashes in all (run 46374266097: 20 timeouts, and no "segfault" or
+"suspicious" in its `mutmut-cicd-stats.json`), would add about 0.03. The daily cold comparison
+counts these cases at every commit it shares with a push sweep and prints the count, so the gap is
+measured, not assumed. The scheduled cold sweep's score stays the reference.
 
 ### The audit
 Planned. A kill proved by a witness is compared with nothing else in its own sweep. So the merge job
@@ -435,6 +438,21 @@ saving may not repay the second pass. Step 3's thresholds decide.
   cannot be shown to catch it. At most 49 between controls puts at least 3 controls in a GM-10-sized window of a shard's
   pass of about 775, at most about 1 core-minute per shard. A borrowed control from a function with
   no witnesses would score "no tests" and void every pass.
+
+- 2026-11-30 — step 2: `witness_seconds` is the pytest duration of the witness's failing phase in
+  the cold run that recorded it — judgment call: nothing measures a witness run's cost before step
+  3, and step 4's plan may replace it with a measured witness cost.
+- 2026-11-30 — step 2: the pass tag is `GDMUTANT_SWEEP_PASS`, set to `cold` by the shard step, and
+  `null` in a line from any other run — judgment call. A line is still written only where the hang
+  guard is on, so the drift re-test (`GDMUTANT_HANG_GUARD=0`) records no witness.
+- 2026-11-30 — step 2: the merge job's guard step fails a sweep whose kills named no witness at all,
+  and only prints the share otherwise; the 99% of step 2's Done when is read from a sweep, not
+  gated — judgment call: a kill by pytest's internal error (exit 3) or a collection error names no
+  test, so a per-kill gate would fail sound sweeps, while none at all means the hook did not run.
+- 2026-11-30 — step 2: the session reset also clears the hang guard's closest call; the costs file
+  records a witness only from this sweep's kills, and the carry-over rules of
+  [The costs file](#the-costs-file) wait for step 4, the first step whose plan reads a witness —
+  judgment call: no plan reads one before then, and nothing is pending.
 
 ## Alternatives considered
 
