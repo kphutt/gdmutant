@@ -75,7 +75,11 @@ UPGRADE_STEPS = {
         "set the marker to `<!-- backlog-format: 4 -->` in all three files and, if the backlog "
         "has a Features table, list every open row under exactly one feature, and drop archived "
         "IDs from the Rows cells, then copy the rules-block bullets, the notes opening line and "
-        "an optional Decisions section, and the AGENTS.md step, per HOW-TO-START Format versions"
+        "an optional Decisions section, and the AGENTS.md step, which also confirms finished "
+        "features (Features done) and opens each sync PR with Features for review and the "
+        "kit-sha line. If your repo keeps its own tests for check_backlog.py, copy the kit's "
+        "tests at the same commit. See kphutt/skills, skills/backlogs/HOW-TO-START.md, "
+        "Format versions"
     ),
 }
 KIT_VERSION = f"backlogs kit, backlog format {max(SUPPORTED_FORMATS)}"
