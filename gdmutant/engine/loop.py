@@ -266,6 +266,10 @@ class MutantOutcome:
     out loud how often the tight budget was about to be wrong.
 
     `error` is why the run failed, for an `ERROR` verdict, and ``None`` for every other verdict.
+
+    `elapsed_secs` is the wall time this run spent evaluating the mutant, unrounded, including any
+    confirmation re-run and whole-suite fallback. It is ``None`` for a mutant that did not run in
+    this run: ignored, invalid, no coverage, or a verdict resumed from the journal.
     """
 
     mutant: Mutant
@@ -275,6 +279,7 @@ class MutantOutcome:
     order_coupled: bool = False
     over_budget: bool = False
     error: str | None = None
+    elapsed_secs: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -391,6 +396,14 @@ class MutationRun:
             o
             for o in self.outcomes
             if o.verdict not in (Verdict.IGNORED, Verdict.INVALID, Verdict.NO_COVERAGE)
+        )
+
+    def elapsed_by_verdict(self, verdict: Verdict) -> tuple[float, ...]:
+        """Each timed mutant's own elapsed seconds for `verdict`, in generation order."""
+        return tuple(
+            o.elapsed_secs
+            for o in self.outcomes
+            if o.verdict is verdict and o.elapsed_secs is not None
         )
 
     @property
@@ -1916,6 +1929,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
     3. If the self-check sampled this mutant, it runs the whole suite too and the two answers must
        match. They are the same run when step 2 already fell back to the whole suite.
     """
+    started = time.monotonic()
     files = plan.files
     ran = ctx.once(mutated, files)
     verdict = ran.verdict
@@ -1964,6 +1978,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
         order_coupled=coupled,
         over_budget=over_budget,
         error=error,
+        elapsed_secs=time.monotonic() - started,
     )
     return outcome
 
