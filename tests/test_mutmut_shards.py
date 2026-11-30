@@ -937,7 +937,50 @@ def test_cmd_drift_allows_a_first_sweep_and_needs_a_plan(
     assert shards.cmd_drift(tmp_path / "noplan", tmp_path, tmp_path / "lost.txt") == 1
     plan_dir = _drift_tree(tmp_path, _drift_plan({NAMES[0]: "new"}, restored=False), {NAMES[0]: 1})
     assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
-    assert "no survivors to compare with" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "no survivors to compare with" in captured.out
+    # The first sweep after a cost-cache loss says out loud that it has no drift guard.
+    assert "No drift guard this sweep" in captured.out
+    assert "::warning::" in captured.err and "no drift guard" in captured.err
+    assert "::error::" not in captured.err
+
+
+def _shard_kinds(plan: dict[str, Any], kinds: list[str]) -> None:
+    plan["shards"] = [
+        {"id": k, "kind": kind, "cost": 1.0, "mutants": 1} for k, kind in enumerate(kinds)
+    ]
+
+
+def test_cmd_drift_lists_and_warns_about_a_normal_shard_that_compared_no_survivor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Normal shards 0 and 1 and a timeout-only shard 2; only shard 0 holds a last-run survivor.
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "survived", NAMES[1]: "killed", NAMES[2]: "timeout"})
+    plan["mutants"][NAMES[1]]["shard"] = 1
+    plan["mutants"][NAMES[2]]["shard"] = 2
+    _shard_kinds(plan, ["normal", "normal", "timeouts"])
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 0, NAMES[1]: 1, NAMES[2]: 36})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0  # warns, never red
+    captured = capsys.readouterr()
+    # Exactly shard 1: not shard 0, which compared a survivor, nor timeout-only shard 2.
+    assert "Normal shards that compared no survivor:** 1." in captured.out
+    assert "::warning::" in captured.err and "normal shard(s) 1 compared no" in captured.err
+    assert "::error::" not in captured.err
+    assert "compared 1 last-run survivors across 1 shard(s)" in captured.out
+
+
+def test_cmd_drift_counts_a_shard_with_no_kind_as_normal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A missing kind lists the shard rather than hiding it.
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    plan = _drift_plan({NAMES[0]: "survived", NAMES[1]: "killed"})
+    plan["mutants"][NAMES[1]]["shard"] = 1
+    plan["shards"] = [{"id": k, "cost": 1.0, "mutants": 1} for k in range(2)]
+    plan_dir = _drift_tree(tmp_path, plan, {NAMES[0]: 0, NAMES[1]: 1})
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    assert "Normal shards that compared no survivor:** 1." in capsys.readouterr().out
 
 
 def _verify(tmp_path: Path, swept: dict[str, str], retest: dict[str, int | None]) -> int:
