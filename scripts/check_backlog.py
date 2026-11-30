@@ -33,10 +33,10 @@ sentences. An optional `## On hold` section, after Needs definition, holds one t
 open columns plus Since. Every cell is filled, Who is `maintainer`, Since is a date, and Next step
 starts `Ready: ` or `Needs definition: ` (a `Ready:` row's Done when never starts `Open:`). Its IDs
 are open rows for every other check, and a file without it passes. An optional `## Features`
-section, after the Next ID line and before In progress, must
-hold one table `Feature | Outcome | Done when | Rows`, every cell filled in, each
-listed ID in the backlog or archive and under one feature, each name once, and at least one listed
-row open; a file without it passes. `--help` prints the kit version.
+section, after the Next ID line and before In progress, must hold one table
+`Feature | Outcome | Done when | Rows`, every cell filled in and each name once. A Rows cell lists
+only open rows, and every open row is listed under exactly one feature. A file without the
+section passes. `--help` prints the kit version.
 
 Every structural assumption the checks rely on is itself checked, so a missing, renamed or
 misshapen part is a finding, never a silent skip: section names and counts, table headers and
@@ -66,8 +66,18 @@ OPEN_COLUMNS = ["#", "Item", "Who", "Description", "Next step", "Done when"]
 # The layout version each of the three files declares in a `<!-- backlog-format: N -->` line.
 # Bump it only for a change that makes an old file fail this script. 1 was the layout with an
 # Effort column and the rules block above the tables; 2 drops Effort and puts the rules last;
-# 3 keeps outside PRs off the board (they reach a row only through a cited issue).
-SUPPORTED_FORMATS = {3}
+# 3 keeps outside PRs off the board (they reach a row only through a cited issue). With 4, a
+# Features table lists every open row once, and no archived row.
+SUPPORTED_FORMATS = {4}
+# What to change in a file of an older format, so an old file gets steps, not just a refusal.
+UPGRADE_STEPS = {
+    3: (
+        "set the marker to `<!-- backlog-format: 4 -->` in all three files and, if the backlog "
+        "has a Features table, list every open row under exactly one feature, and drop archived "
+        "IDs from the Rows cells, then copy the rules-block bullets, the notes opening line and "
+        "an optional Decisions section, and the AGENTS.md step, per HOW-TO-START Format versions"
+    ),
+}
 KIT_VERSION = f"backlogs kit, backlog format {max(SUPPORTED_FORMATS)}"
 FORMAT_MARKER = re.compile(rf"<!-- backlog-format: ({ID_NUMBER}) -->")
 FORMAT_LIKE = re.compile(r"<!--.*backlog[\s_-]*format", re.I)
@@ -95,8 +105,7 @@ _NUM = r"[0-9]+(?![0-9A-Za-z-])"  # no trailing word or hyphen: "PR 2FA", "3-way
 OUTSIDE_PR = re.compile(rf"\b(?:PRs?|pull\s+requests?)\b[\s:#-]*#?{_NUM}|/pull/{_NUM}", re.I)
 ARCHIVE_COLUMNS = ["#", "Closed", "Item", "What wrapped up", "Shipped in", "Release"]
 # The optional Features section sits between the Next ID line and In progress. Its one table
-# groups open rows by the feature they serve. A row no feature lists is the exception.
-EM_DASH = chr(0x2014)
+# groups open rows by the feature they serve: each open row under exactly one feature.
 FEATURES = "Features"
 FEATURE_COLUMNS = ["Feature", "Outcome", "Done when", "Rows"]
 OLD_OUTCOME = "Outcome a user notices"
@@ -195,6 +204,13 @@ def check_format(raw: str, name: str, problems: list[str]) -> None:
     m = FORMAT_MARKER.fullmatch(line)
     if m is None:
         problems.append(f"{name}: malformed backlog-format marker {line.strip()!r}; write {want}")
+    elif int(m.group(1)) < min(SUPPORTED_FORMATS):
+        old = int(m.group(1))
+        steps = UPGRADE_STEPS.get(old, "upgrade one format at a time, oldest first")
+        problems.append(
+            f"{name}: backlog format {old} is older than this script's format "
+            f"{max(SUPPORTED_FORMATS)}. To upgrade, {steps}"
+        )
     elif int(m.group(1)) not in SUPPORTED_FORMATS:
         problems.append(
             f"{name}: unknown backlog format {m.group(1)}; this script supports "
@@ -390,13 +406,13 @@ def check_rows(table: dict, where: str, prefix: str, placeholder, need_anchor, p
     return good
 
 
-def check_features(
-    table: dict, prefix: str, open_ids: set, known: set, problems: list[str]
-) -> None:
+def check_features(table: dict, prefix: str, board: list, known: set, problems: list[str]) -> None:
     """Check the Features table: columns, filled cells, listed IDs, and names used once.
 
-    Every listed ID has this backlog's prefix, is in the backlog or the archive, and sits under
-    one feature only. A row with the wrong cell count is reported and its cells are not read.
+    `board` is every open row's ID, in the order the rows appear in the backlog. A Rows cell
+    lists only open rows of this backlog, in any order, and every open row is listed under exactly
+    one feature. A row with the wrong cell count is reported and its cells are not read. A table
+    with no rows is one finding, never one more per open row.
     """
     if OLD_OUTCOME in table["header"]:
         problems.append(
@@ -411,16 +427,20 @@ def check_features(
         return
     if not table["rows"]:
         problems.append(f"section '{FEATURES}' has no rows; delete the section")
+        return
+    open_rows = set(board)
     first_name: dict[str, str] = {}
     repeated: list[str] = []
     listed: dict[str, int] = {}
+    unread = False  # a row whose Rows cell could not be read, so coverage is not judged
     for line_no, cells in table["rows"]:
         name = cells[0]
         who = f"feature {name!r}" if re.search(r"\w", name) else f"the feature at line {line_no}"
         if len(cells) != len(FEATURE_COLUMNS):
             problems.append(f"{who} has {len(cells)} cells, its header has {len(FEATURE_COLUMNS)}")
+            unread = True
             continue
-        for column, cell in zip(FEATURE_COLUMNS, cells, strict=True):
+        for column, cell in zip(FEATURE_COLUMNS[:3], cells, strict=False):
             if not re.search(r"\w", cell):
                 problems.append(f"{who} has an empty {column} cell")
         if re.search(r"\w", name):
@@ -429,34 +449,44 @@ def check_features(
                 repeated.append(first_name[key])
             first_name.setdefault(key, name)
         if not re.search(r"\w", cells[3]):
+            problems.append(
+                f"{who} has an empty Rows cell: archive the feature once the maintainer confirms "
+                "its Done when held, or list its open rows"
+            )
             continue
         tokens = [t.strip() for t in cells[3].split(",")]
-        sound = True
         for token in tokens:
             if not re.fullmatch(rf"{prefix}-{ID_NUMBER}", token):
                 problems.append(
                     f"{who} lists {token!r}, which is not an ID with the prefix {prefix}"
                 )
-                sound = False
+                unread = True
                 continue
-            if token not in known:
+            listed[token] = listed.get(token, 0) + 1
+            if token in open_rows:
+                continue
+            if token in known:
+                problems.append(
+                    f"{who} lists {token}, which is archived: a Rows cell lists only open rows, "
+                    "so drop it, and archive the feature if no open row is left"
+                )
+            else:
                 problems.append(
                     f"{who} lists {token}, which is in neither the backlog nor the archive"
                 )
-                sound = False
-            listed[token] = listed.get(token, 0) + 1
-        if sound and not open_ids.intersection(tokens):
-            problems.append(
-                f"feature {name!r}: every listed row is archived {EM_DASH} archive the feature if "
-                "its Done when holds, or add the missing rows"
-            )
     for name in repeated:
         problems.append(f"feature name {name!r} is used more than once")
     for rid, count in listed.items():
         if count > 1:
             problems.append(
-                f"{rid} is listed under more than one feature; a row belongs to at most one, once"
+                f"{rid} is listed {count} times, but each open row belongs to exactly one "
+                "feature, once"
             )
+    if unread:
+        return
+    for rid in board:
+        if rid not in listed:
+            problems.append(f"{rid} is an open row that no feature lists: add it to one feature")
 
 
 def check_on_hold(table: dict, found: list, problems: list[str]) -> None:
@@ -1000,7 +1030,8 @@ def main(argv: list[str]) -> int:
     for required in (*REQUIRED, ON_HOLD):
         if required in names and required not in by_section:
             problems.append(f"section '{required}' has 0 tables, expected 1")
-    open_ids = {rid for rid, _ in rows}
+    board = [rid for rid, _ in rows]  # every open row, in the order it appears in the backlog
+    open_ids = set(board)
     check_links({r: c for r, c in rows if c is not None}, open_ids, prefix, problems, section_of)
 
     # The archive: one table with the template's header (Release is optional), every row dated.
@@ -1021,7 +1052,7 @@ def main(argv: list[str]) -> int:
 
     ids = [rid for rid, _ in rows]
     if len(feature_tables) == 1:
-        check_features(feature_tables[0], prefix, open_ids, set(ids), problems)
+        check_features(feature_tables[0], prefix, board, set(ids), problems)
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     if dupes:
         problems.append(f"an ID is used twice: {dupes}")
