@@ -3086,8 +3086,10 @@ def test_the_feeder_stays_exactly_two_mutants_per_worker_ahead(
     monkeypatch.setattr(
         loop_mod, "queue", SimpleNamespace(Queue=Watched, Empty=queue.Empty, Full=queue.Full)
     )
-    _run_paths(str(root), sources, Held(), adapter, catalog=catalog, jobs=jobs)
-    assert not stuck, "the pool never settled: no full queue and no end-of-work marker in 20 s"
+    try:
+        _run_paths(str(root), sources, Held(), adapter, catalog=catalog, jobs=jobs)
+    finally:  # a pool that never settled often raises too; name the real cause first
+        assert not stuck, "the pool never settled: no full queue and no end-of-work marker in 20 s"
     assert runs == 1 + total  # the baseline and every mutant
     # One in each of the 3 workers' hands, 6 queued, and the one the feeder waits to queue.
     assert counted == [10]
