@@ -177,13 +177,14 @@ def estimates(names: list[str], stats: dict[str, Any]) -> dict[str, float]:
 
 def is_seconds(value: Any) -> bool:
     """Whether `value` is a usable number of seconds: a finite, non-negative int or float. A bool is
-    an int to Python, and NaN or infinity compare false with 0, so each is ruled out by name."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value >= 0
-    )
+    an int to Python, and NaN or infinity compare false with 0, so each is ruled out by name. So is
+    an int too large for a float, which `math.isfinite` cannot convert."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:  # an int too large for a float
+        return False
 
 
 def valid_costs(data: Any) -> dict[str, Any] | None:

@@ -510,6 +510,24 @@ def test_a_costs_file_with_a_time_that_is_not_seconds_is_refused(bad: Any, field
     assert shards.valid_costs(json.loads(json.dumps(_costs_file({NAMES[0]: entry})))) is not None
 
 
+#: An int with 401 digits: JSON carries it whole, and it is too large for a float.
+_HUGE = 10**400
+
+
+@pytest.mark.parametrize("field", ["seconds", "witness_seconds"])
+def test_a_costs_file_with_a_time_too_large_for_a_float_falls_back_to_estimates(
+    tmp_path: Path, field: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert len(str(_HUGE)) == 401
+    entry = {"seconds": 1.0, "class": "killed", "hash": "h", "witness": "t", "witness_seconds": 0.1}
+    data = _costs_file({NAMES[0]: {**entry, field: _HUGE}})
+    path = tmp_path / "costs.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert shards.valid_costs(json.loads(path.read_text(encoding="utf-8"))) is None
+    assert shards._read_costs(path) is None  # the plan estimates instead of crashing
+    assert "estimating every cost" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("bad", _NOT_SECONDS)
 def test_costs_never_write_a_time_that_is_not_seconds(tmp_path: Path, bad: Any) -> None:
     # The writer refuses what the reader refuses: a witness with such a time is left out whole, and
