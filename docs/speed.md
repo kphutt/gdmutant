@@ -15,30 +15,31 @@ Terms in **bold** are in the [glossary](#glossary). All dates and times are UTC.
 
 In November, gdmutant's own checks got slow: two bug fixes added tests that took the Linux test
 suite from about 40 s to over 200 s, and the full **mutation sweep** of gdmutant's own code grew
-past what one machine could finish in its 90-minute limit. On 2026-11-29 and 2026-11-30, four of
-the five checks got about four to five times faster, and each now has a guard that fails when the
-work behind it grows. On `main`, the test suite went from 260 s to 56 s on Linux and from 349 s to
-65.5 s on Windows, and the two **live self-tests** went from 543 s to 113 s (GdUnit4) and from 417 s
-to 96 s (GUT). The full sweep took 58 and 84 minutes on one machine; split across machines it takes
-about 26 minutes, but that change is still an open **pull request** and is still over its 20-minute
-budget. We also learned that reusing old mutation results safely is harder than it looks: on this
+past what one machine could finish in its 90-minute limit. On 2026-11-29 and 2026-11-30, all five
+checks got about four to six times faster, and the first four each have a guard that fails when the
+work behind it grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s to
+76 s on Windows, and the two **live self-tests** went from 543 s to 113 s (GdUnit4) and from 417 s
+to 98 s (GUT). The full sweep took 58 and 84 minutes on one machine. Split across machines on
+`main`, its five finished runs took 26.2, 20.0, 18.8, 15.8 and 12.7 minutes as three changes
+landed, and the latest is under the 20-minute budget. Its other budget, at most 3 **timeouts**, is
+not met yet, and the sweep has no guard yet. We also learned that reusing old mutation results safely is harder than it looks: on this
 code, the one safe rule we tried re-tested 98% of the mutants on a typical **push**.
 
 ## Where each leg stands
 
 Each **leg** is one timed part of CI. "Before" and "now" are **medians** of runs on `main`, computed
 from the committed data by one rule for every leg (see
-[How the numbers were measured](#how-the-numbers-were-measured)). The now figures rest on only two
-runs each so far. The pull-request column is the median the fixing pull request measured on its
+[How the numbers were measured](#how-the-numbers-were-measured)). The now figures rest on five
+runs each, all from one day. The pull-request column is the median the fixing pull request measured on its
 own branch before it merged: different runs, in a different window.
 
 | Leg | Before, on `main` | Now, on `main` | Measured in the pull request | Budget | Floor | Fixed by |
 |---|---|---|---|---|---|---|
-| Test suite, Linux CI <!-- suite-linux --> | 260 s | 56 s (n=2) | 33 s, median of 5 (29 to 53 s) | 60 s | 5 to 12 s | [#410](https://github.com/kphutt/gdmutant/pull/410), [#420](https://github.com/kphutt/gdmutant/pull/420) |
-| Test suite, Windows CI <!-- suite-windows --> | 349 s | 65.5 s (n=2) | 70 s, median of 5 (59 to 77 s) | 100 s | 5 to 12 s | [#410](https://github.com/kphutt/gdmutant/pull/410), [#420](https://github.com/kphutt/gdmutant/pull/420) |
-| Live self-test, GdUnit4 <!-- selftest-gdunit4 --> | 543 s | 113 s (n=2) | 112 s, median of 5 (111 to 149 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
-| Live self-test, GUT <!-- selftest-gut --> | 417 s | 96 s (n=2) | 82 s, median of 5 (71 to 83 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
-| Full mutation sweep <!-- sweep --> | 58.4 and 84.0 min, the 2 of 5 one-runner sweeps on a branch that finished | not on `main` yet | 25.9 min, median of the 5 finished sharded runs; 25.7 min, median of the 3 runs of the current design | 20 min, at most 3 timeouts | about 13 min | [#423](https://github.com/kphutt/gdmutant/pull/423), open |
+| Test suite, Linux CI <!-- suite-linux --> | 260 s | 42 s (n=5) | 33 s, median of 5 (29 to 53 s) | 60 s | 5 to 12 s | [#410](https://github.com/kphutt/gdmutant/pull/410), [#420](https://github.com/kphutt/gdmutant/pull/420) |
+| Test suite, Windows CI <!-- suite-windows --> | 349 s | 76 s (n=5) | 70 s, median of 5 (59 to 77 s) | 100 s | 5 to 12 s | [#410](https://github.com/kphutt/gdmutant/pull/410), [#420](https://github.com/kphutt/gdmutant/pull/420) |
+| Live self-test, GdUnit4 <!-- selftest-gdunit4 --> | 543 s | 113 s (n=5) | 112 s, median of 5 (111 to 149 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
+| Live self-test, GUT <!-- selftest-gut --> | 417 s | 98 s (n=5) | 82 s, median of 5 (71 to 83 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
+| Full mutation sweep <!-- sweep --> | 58.4 and 84.0 min, the 2 of 5 one-runner sweeps on a branch that finished | 12.7 min, the latest of 5 finished sharded runs on `main` (26.2, 20.0, 18.8, 15.8, 12.7) | 25.7 min, median of the 7 finished sharded runs; 24.9 min, median of the 5 runs of the current design | 20 min, at most 3 timeouts | about 13 min | [#423](https://github.com/kphutt/gdmutant/pull/423), [#427](https://github.com/kphutt/gdmutant/pull/427), [#432](https://github.com/kphutt/gdmutant/pull/432) |
 
 Each **budget** is at most ten times the upper end of the leg's **floor**, the fastest that leg could
 run under any design. Both were recorded on 2026-11-29 in the decisions section of
@@ -47,27 +48,32 @@ and a slow run only warns.
 
 Two things in this table are not settled:
 
-- The Linux suite's two runs on `main` since [#420](https://github.com/kphutt/gdmutant/pull/420)
-  took 58 s and 54 s, above the pull request's 33 s median and close to the 60 s budget. Two runs
-  are too few to say whether `main` is slower than the branch was.
+- The Linux suite's 10 runs on `main` since [#420](https://github.com/kphutt/gdmutant/pull/420)
+  took 33 to 59 s. The first five, which give the now figure, took 58, 54, 40, 33 and 42 s, so the
+  first two were above the pull request's 33 s median and close to the 60 s budget.
 - One of the five GdUnit4 runs in [#422](https://github.com/kphutt/gdmutant/pull/422) took 149 s,
-  over the 2-minute budget. The median is under it.
+  over the 2-minute budget, and one of the 9 runs on `main` since took 143 s. The median is under
+  the budget.
+- The sweep meets its time budget on its latest run only. The budget is judged on a median of at
+  least 3 runs, and one has finished on `main` since [#432](https://github.com/kphutt/gdmutant/pull/432).
+  Its timeout budget is not met: the backlog row for the sweep's timeouts (GM-51) records 20 or 21
+  timeouts in the branch sweeps since #432, against a budget of at most 3.
 
 ## Each leg
 
 Each chart shows one leg's time for every CI run since 2026-10-01. A filled dot is a run that
 passed, and a hollow dot one that failed or was cancelled (a newer push cancels an older run of the
 same workflow). The dashed line is the budget, and a dotted line marks a pull request merging. The
-right panel zooms in on 29 Nov 16:00 to 30 Nov 06:00, when most of the fixes landed. Each chart's
+right panel zooms in on 29 Nov 16:00 to 30 Nov 13:00, when most of the fixes landed. Each chart's
 data is a CSV next to it, one row per run.
 
 ### Test suite, Linux and Windows
 
-![Test suite on Linux CI: about 40 s in October, rising to 200 to 370 s in November, then about 55 s after the fixes](images/speed-suite-linux.svg)
+![Test suite on Linux CI: about 40 s in October, rising to 200 to 370 s in November, then 33 to 59 s after the fixes](images/speed-suite-linux.svg)
 
 Data: [`data/speed-suite-linux.csv`](data/speed-suite-linux.csv)
 
-![Test suite on Windows CI: about 76 s in October, rising to 250 to 440 s in November, then 51 and 80 s after the fixes](images/speed-suite-windows.svg)
+![Test suite on Windows CI: about 76 s in October, rising to 250 to 440 s in November, then 51 to 84 s after the fixes](images/speed-suite-windows.svg)
 
 Data: [`data/speed-suite-windows.csv`](data/speed-suite-windows.csv)
 
@@ -95,11 +101,11 @@ Python that runs, not to what the tests check. Under that were the suite's proce
 
 ### Live self-tests with a real Godot, GdUnit4 and GUT
 
-![Live self-test with GdUnit4: 400 to 640 s from October to late November, then 113 s after the fix](images/speed-selftest-gdunit4.svg)
+![Live self-test with GdUnit4: 400 to 640 s from October to late November, then 109 to 143 s after the fix](images/speed-selftest-gdunit4.svg)
 
 Data: [`data/speed-selftest-gdunit4.csv`](data/speed-selftest-gdunit4.csv)
 
-![Live self-test with GUT: 380 to 510 s from October to late November, then 85 and 107 s after the fix](images/speed-selftest-gut.svg)
+![Live self-test with GUT: 380 to 510 s from October to late November, then 81 to 107 s after the fix](images/speed-selftest-gut.svg)
 
 Data: [`data/speed-selftest-gut.csv`](data/speed-selftest-gut.csv)
 
@@ -118,7 +124,7 @@ tests repeated now runs once and is shared.
 
 ### The full mutation sweep
 
-![Full mutation sweep: 10 to 70 minutes on main in October and November, many runs stopped early, then one-runner sweeps of 58 and 84 minutes and sharded runs of 22 to 30 minutes on branches](images/speed-sweep.svg)
+![Full mutation sweep: 10 to 70 minutes on main in October and November, many runs stopped early, then one-runner sweeps of 58 and 84 minutes on a branch and sharded runs of 12 to 30 minutes on branches and on main](images/speed-sweep.svg)
 
 Data: [`data/speed-sweep.csv`](data/speed-sweep.csv)
 
@@ -126,15 +132,17 @@ Data: [`data/speed-sweep.csv`](data/speed-sweep.csv)
 [mutation-testing.md](mutation-testing.md)). A full sweep makes every **mutant**, 8,919 of them in
 the runs below (8,951 on `main` by 2026-11-30), and runs the tests that reach each one.
 
-In this chart, blue is `main`. A filled dot tested every mutant, a hollow dot stopped early (most
-were cancelled by a newer push), and a cross is a run whose log shows no mutant count at all. The
-line joins only the sweeps that tested every mutant. From
+In this chart, blue is `main`. A filled dot tested every mutant (for a sharded run, the merge
+job checked that every mutant got one verdict), a hollow dot stopped early or failed (most were
+cancelled by a newer push), and a cross is a run whose log shows no mutant count at all. A line
+joins only the finished sweeps of one kind, and never a one-runner sweep to a sharded one. From
 [#369](https://github.com/kphutt/gdmutant/pull/369) on 2026-11-14 until
 [#407](https://github.com/kphutt/gdmutant/pull/407) on 2026-11-29, the sweep tested no mutants, so
 those 10-minute crosses are not sweeps. Then [#418](https://github.com/kphutt/gdmutant/pull/418)'s
 new guard test stopped the next three sweeps on `main` before they tested a mutant, until
 [#424](https://github.com/kphutt/gdmutant/pull/424) fixed the test. Orange is two branches: sweeps
-on one machine, then the sharded runs.
+on one machine, then the sharded runs. On `main`, the sweep ran on one machine until
+[#423](https://github.com/kphutt/gdmutant/pull/423) and sharded after it.
 
 **What was slow.** As the code grew, a sweep stopped fitting in one machine's 90-minute job limit.
 Four runs on `main` hit their job's time limit; three of them show how far they got: 6,257 of 7,684,
@@ -148,23 +156,43 @@ two within about 2 minutes (2.1 and 0.5).
 (27.0%). The run on `main` that stopped at 8,521 mutants, about 19 hours earlier on the same
 date, had 22 timeouts by then.
 
-**What is changing it.** [#423](https://github.com/kphutt/gdmutant/pull/423), still open, splits
-the sweep across several machines at once, called **shards**. A plan job makes the mutants and
+**What changed it.** [#423](https://github.com/kphutt/gdmutant/pull/423) split the sweep across
+several machines at once, called **shards**. A plan job makes the mutants and
 sizes each shard from each mutant's measured time in the last sweep. Each shard tests its own slice
 from scratch, at the same **commit**. A merge job then checks that every mutant got exactly one
 **verdict** before it scores the whole. Mutants that timed out last time get shards of their own,
 so they start at once instead of last. No verdict is reused from another commit.
 
-Five sharded runs finished: 30.2, 30.4, 22.1, 25.9 and 25.7 minutes, from the first job starting
-to the last job ending (median 25.9). Each ran a different commit of the pull request. The last
-three, 22.1, 25.9 and 25.7 minutes (median 25.7), use the current design, with timeouts in shards of
-their own. Three other runs failed, at 5.3, 23.7 and 21.9 minutes. The time spent waiting for a free
+Before the merge, seven sharded runs finished on its branch: 30.2, 30.4, 22.1, 25.9, 25.7, 24.9 and
+18.4 minutes, from the first job starting to the last job ending (median 25.7). They ran 6
+different commits of the pull request. The last five, 22.1, 25.9, 25.7, 24.9 and 18.4 minutes
+(median 24.9), use the current design, with timeouts in shards of their own. Three other runs failed, at 5.3, 23.7 and 21.9 minutes. The time spent waiting for a free
 machine is left out of those figures; it was over 5 minutes for three runs: 28.2, 17.6 and 18.4
 minutes.
 
-What sets the time now is the slowest timeout itself, 11 to 15 minutes in one shard. Cutting that
-changes which mutants count as timeouts, so it is its own piece of work (GM-51, under
-[Open problems](#open-problems)).
+Three more changes then landed, each measured by the next sweep on `main`, from the first job
+starting to the last job ending:
+
+| Change | Run on `main` | Time | What it did |
+|---|---|---|---|
+| [#423](https://github.com/kphutt/gdmutant/pull/423) | 46369586763 | 26.2 min | the first sharded sweep on `main`, cold |
+| [#427](https://github.com/kphutt/gdmutant/pull/427) | 46379816778 | 20.0 min | stops a hung test at a per-test limit, so one hung mutant no longer holds a shard |
+| [#432](https://github.com/kphutt/gdmutant/pull/432) | 46416767371 | 12.7 min | the plan hands its mutated tree to every shard and sizes the timeout shards by cost; under the 20 min budget |
+
+Two more sharded runs on `main` finished between them: 18.8 minutes (run 46383389650, after #427)
+and 15.8 minutes (run 46391257761, a scheduled run). Two failed, at 18.4 and 12.8 minutes (runs
+46381782090 and 46408171889), both in the merge job's re-test step. [#431](https://github.com/kphutt/gdmutant/pull/431)
+fixed the flake behind three red sweeps (runs 46381782090, 46357366289 and 46392241180, as its
+description lists them): the one test that bounded the pool's queue relied on a sleep, so one
+mutant of it, mutant 48, died only some of the time. The test now waits on a full queue instead of
+sleeping, and mutant 48 dies every run. We have not checked what failed run 46408171889.
+The waits for a free machine are left out of these times as well. Two `main` runs waited 6.5 and
+13.8 minutes (runs 46381782090 and 46383389650).
+
+What is left is the timeouts. Cutting them changes which mutants count as timeouts, so it is its
+own piece of work (GM-51, under [Open problems](#open-problems)). Killing the same mutants with
+fewer test runs, by trying each mutant's killing test first (kill witnesses), is planned (GM-69),
+with its design in the open pull request [#433](https://github.com/kphutt/gdmutant/pull/433).
 
 ## The guards that keep it fast
 
@@ -257,8 +285,8 @@ hits here.
 
 | Part | What it does | State |
 |---|---|---|
-| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | built on a branch, [#423](https://github.com/kphutt/gdmutant/pull/423), not merged |
-| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | planned (GM-69) |
+| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.7 min |
+| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | planned (GM-69); design in open pull request [#433](https://github.com/kphutt/gdmutant/pull/433) |
 | Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
 
@@ -280,16 +308,17 @@ between sweeps and re-tested only what a change could reach. The decision to dro
 
 ## Open problems
 
-- **The sweep's slow timeouts (GM-51).** A sweep's time is now its slowest timeout. Earlier sweeps
+- **The sweep's slow timeouts (GM-51).** Before #432 a sweep's time was its slowest timeout. Earlier sweeps
   went from 3 timeouts to 11, and at one commit the last 7% of mutants took 62% of the mutation
-  time. The fix starts by reading which mutants time out and why, and needs
-  [#423](https://github.com/kphutt/gdmutant/pull/423) first.
-- **No full sweep has finished on `main` since 2026-11-14** (run 43553107596, 69 minutes). Since
-  then, runs were cancelled by newer pushes, tested nothing, or stopped at the job limit. The
-  sharded sweep is the plan to fix that (GM-46, GM-53).
+  time. The fix starts by reading which mutants time out and why.
+  [#423](https://github.com/kphutt/gdmutant/pull/423) is merged, and the branch sweeps since
+  [#432](https://github.com/kphutt/gdmutant/pull/432) still had 20 or 21 timeouts.
+- **Only one sweep of the current design has finished on `main`.** No full sweep finished on
+  `main` between 2026-11-14 (run 43553107596, 69 minutes) and 2026-11-30, when a one-runner sweep
+  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. The sweep's time
+  budget needs a median of at least 3 runs of the current design (GM-46, GM-53).
 - **The sweep has no work-count guard yet** (GM-47 part 2).
-- **The now figures on `main` rest on two runs each.** A budget is judged on a median of at least
-  3.
+- **All the now figures come from one day,** 2026-11-30, from five runs each.
 - **The local Windows suite has no current time.** [#410](https://github.com/kphutt/gdmutant/pull/410)
   measured 434 s before and 225 s after on one Windows development machine, one run each, where each
   `git` launch costs about a second. Nothing has been measured there since, so its 100 s budget is
@@ -381,7 +410,7 @@ One mutation sweep, and what happens on the next push:
 ## How the numbers were measured
 
 **Source.** Every time comes from GitHub Actions: the start and end of one named step in one job,
-read from the Actions API. The data covers 2026-10-01 to 2026-11-30 06:00, and holds every completed
+read from the Actions API. The data covers 2026-10-01 to 2026-11-30 13:00, and holds every completed
 run in which the step ran, on `main` from push and schedule events, including failed and cancelled
 runs. Each row names its run, so it can be checked on that run's page.
 `scripts/fetch_speed_history.py` re-collects every CSV with read-only `gh api` calls; run it, then
@@ -392,8 +421,8 @@ runner's core count was not recorded.
 |---|---|
 | Test suite | `Tests + coverage` in the jobs `Verify (ubuntu-24.04)` and `Verify (windows-2025)` |
 | Live self-tests | `Live self-test (real Godot)` and `Live self-test (real Godot + GUT)` in their `Self-test` worker jobs |
-| Sweep on one runner | `Run mutmut (report mode)` in the `Mutation` workflow, on `main` and on the branch `gm53-mutmut-cache` |
-| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`; the wait for a free runner is counted apart |
+| Sweep on one runner | `Run mutmut (report mode)` in the `Mutation` workflow, on `main` before [#423](https://github.com/kphutt/gdmutant/pull/423) and on the branch `gm53-mutmut-cache` |
+| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`, and in every `Mutation` run on `main` that has a plan job and shard jobs; the wait for a free runner, from the run's creation to its first job, is counted apart |
 
 The sweep's mutant counts are the highest `tested/total` count in each job's log. A run counts as
 stopped at its time limit when GitHub's own note on the job says it exceeded the maximum time.
@@ -404,7 +433,7 @@ for the suite, [#422](https://github.com/kphutt/gdmutant/pull/422) for the self-
 median of the passing runs after the last fixing pull request merged, up to 5
 ([#420](https://github.com/kphutt/gdmutant/pull/420) for the suite). The sweep has no such window,
 because no full sweep finished on `main` in the days before the work. Its figures are the finished
-runs on the two branches. `uv run python scripts/plot_speed_history.py --summary` prints every
+runs on the two branches, and the finished sharded runs on `main` since #423. `uv run python scripts/plot_speed_history.py --summary` prints every
 figure above from the CSVs, and `tests/test_plot_speed_history.py` checks that this page quotes
 them.
 
@@ -424,8 +453,9 @@ data draws.
 
 **Not shown.** Every number here is gdmutant's own CI, on GitHub's shared machines, whose speed
 varies from run to run. It says nothing about how fast gdmutant runs on a user's GDScript project.
-The now figures on `main` are two runs each. The sharded sweep has only run on a branch, and its
-finished runs were five different commits. The reuse figures are a replay of 10 pushes against one
+The now figures on `main` are five runs each, from one day. The sharded sweep has five finished runs
+on `main`, each a different commit and each after a change to the sweep, so they are not repeats of
+one design. Before the merge, its seven finished branch runs used 6 different commits. The reuse figures are a replay of 10 pushes against one
 sweep, counting mutants re-tested, not minutes saved, and they do not measure how often a cheaper
 rule's kept verdict is wrong.
 
