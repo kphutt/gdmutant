@@ -558,8 +558,8 @@ cold pass agreed with the scored cold pass on every mutant both ran. The measure
   produced, which is what pending exists to prevent.
 
 ## Rollout
-Each step is its own pull request, and none changes a verdict until step 4. Steps 1 to 3 are done;
-step 3 was a no-go, so steps 4 and 5 are not built.
+Each step is its own pull request, and none changes a verdict until step 4. Steps 1 and 2 are done
+and step 3 is measured: it was a no-go, so steps 4 and 5 are not built.
 
 1. **Score pending as not killed.** `check_mutmut_stats.py` counts pending mutants in the
    denominator and says "at least" when any are pending. It can land first, since nothing is
