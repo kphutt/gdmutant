@@ -102,27 +102,32 @@ def test_a_log_fetch_that_fails_once_still_gives_counts(fetch: ModuleType) -> No
         return _LOG
 
     assert fetch.mutant_count(7, fetch=flaky, sleep=waits.append) == ("2000", "2000")
-    assert len(calls) == 2 and len(waits) == 1
+    assert len(calls) == 2 and waits == [2.0]
 
 
 def test_a_log_fetch_that_always_fails_raises_instead_of_blanking(fetch: ModuleType) -> None:
     calls: list[str] = []
+    waits: list[float] = []
 
     def down(path: str) -> str:
         calls.append(path)
         raise RuntimeError("gh api failed: HTTP 502")
 
     with pytest.raises(RuntimeError, match="no row is written"):
-        fetch.mutant_count(7, fetch=down, sleep=lambda _s: None)
+        fetch.mutant_count(7, fetch=down, sleep=waits.append)
     assert len(calls) == fetch.LOG_TRIES
+    assert waits == [2.0, 4.0, 8.0]
 
 
-def test_a_log_github_no_longer_keeps_gives_blanks_without_retrying(fetch: ModuleType) -> None:
+@pytest.mark.parametrize("status", ["404", "410"])
+def test_a_log_github_no_longer_keeps_gives_blanks_without_retrying(
+    fetch: ModuleType, status: str
+) -> None:
     calls: list[str] = []
 
     def gone(path: str) -> str:
         calls.append(path)
-        raise RuntimeError("gh api failed: gh: Not Found (HTTP 404)")
+        raise RuntimeError(f"gh api failed: gh: Not Found (HTTP {status})")
 
     assert fetch.mutant_count(7, fetch=gone, sleep=lambda _s: None) == ("", "")
     assert len(calls) == 1
@@ -138,3 +143,25 @@ def test_main_exits_non_zero_and_writes_nothing_when_collection_fails(
     monkeypatch.setattr(fetch, "DATA", tmp_path)
     assert fetch.main() == 1
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_sweep_row_is_never_written_with_a_blank_count(
+    fetch: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gh(path: str, *, raw: bool = False) -> object:
+        if path.endswith("/logs"):
+            assert raw, "a job log is text, so it is fetched raw"
+            raise RuntimeError(f"gh api {path} failed: HTTP 502")
+        return []
+
+    monkeypatch.setattr(fetch, "gh", gh)
+    monkeypatch.setattr(fetch, "LOG_BACKOFF", 0.0)
+    step = {
+        "name": fetch.SWEEP_STEP,
+        "conclusion": "success",
+        "started_at": "2026-10-01T00:00:00Z",
+        "completed_at": "2026-10-01T00:10:00Z",
+    }
+    job = {"id": 7, "name": fetch.SWEEP_JOB, "steps": [step]}
+    with pytest.raises(RuntimeError, match="no row is written"):
+        fetch._one_runner(RUN, [job], "main")
