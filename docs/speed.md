@@ -145,7 +145,8 @@ two within about 2 minutes (2.1 and 0.5).
 
 **Why.** There are a lot of mutants, and a few of them are very slow. In the sweep of run
 46312995193, 23 **timeouts** took 24.8% of the time, about as much as all 7,746 killed mutants
-(27.0%). The run on `main` that stopped at 8,521 mutants, a day earlier, had 22 timeouts by then.
+(27.0%). The run on `main` that stopped at 8,521 mutants, about 19 hours earlier on the same
+date, had 22 timeouts by then.
 
 **What is changing it.** [#423](https://github.com/kphutt/gdmutant/pull/423), still open, splits
 the sweep across several machines at once, called **shards**. A plan job makes the mutants and

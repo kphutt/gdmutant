@@ -13,6 +13,7 @@ unpacked source distribution.
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -78,17 +79,65 @@ def test_the_report_quotes_the_figures_the_data_gives(plot: ModuleType, leg: str
     assert cells[2] == f"{now:g} s (n={n_now})", f"{leg}: the report's now cell is out of date"
 
 
+#: Where the report quotes each sweep figure: a pattern for its own sentence, whose groups must
+#: equal the figures `sweep_facts` gives, in order. A plain `figure in doc` check let a stale
+#: `2.1` pass because `22.1` is on the page too, so each figure is read from its sentence instead.
+_N = r"(\d[\d,]*(?:\.\d+)?)"
+SWEEP_SENTENCES = {
+    "one-runner finished": rf"2 finished, testing all 8,919 mutants: {_N} and {_N} minutes",
+    "one-runner stopped": (
+        rf"one was cancelled at {_N} minutes after 8,757 mutants, and two within about 2 "
+        rf"minutes \({_N} and {_N}\)"
+    ),
+    "sharded finished": (
+        rf"Five sharded runs finished: {_N}, {_N}, {_N}, {_N} and {_N} minutes, from the first "
+        r"job starting to the last job ending"
+    ),
+    "sharded finished median": r"to the last job ending \(median " + _N + r"\)",
+    "sharded current design": rf"The last three, {_N}, {_N} and {_N} minutes \(median",
+    "sharded current design median": rf"The last three, [^()]* minutes \(median {_N}\)",
+    "sharded failed": rf"Three other runs failed, at {_N}, {_N} and {_N} minutes",
+    "sharded waits over 5 min": (
+        rf"it was over 5 minutes for three runs: {_N}, {_N} and {_N} minutes"
+    ),
+    "main time limit hits": (
+        rf"show how far they got: ({_N} of {_N}), ({_N} of {_N}), and ({_N} of {_N}) mutants"
+    ),
+}
+
+
+def _quoted(sentence: str, text: str) -> list[str]:
+    match = re.search(sentence, text)
+    assert match, f"the report no longer has the sentence {sentence!r}"
+    groups = [g for g in match.groups() if g]
+    # A "N of M" figure is captured whole and in parts; keep the whole one.
+    return [g for g in groups if " of " in g] or groups
+
+
 def test_the_report_quotes_the_sweep_figures_the_data_gives(plot: ModuleType) -> None:
     facts = plot.sweep_facts()
     # Each list must be non-empty, or the check below would pass while checking nothing.
     assert all(facts.values()), {name: v for name, v in facts.items() if not v}
-    doc = _doc()
-    for name, figures in facts.items():
-        for figure in figures:
-            assert figure in doc, f"the report does not quote the sweep's {name} figure {figure}"
-    sweep_row = _row("sweep")
-    assert facts["sharded finished median"][0] in sweep_row[3]
-    assert facts["sharded current design median"][0] in sweep_row[3]
+    assert set(facts) == set(SWEEP_SENTENCES)
+    text = " ".join(_doc().split())  # one line, so a sentence that wraps still matches
+    for name, sentence in SWEEP_SENTENCES.items():
+        assert _quoted(sentence, text) == facts[name], f"the report's {name} figures are stale"
+    cell = _row("sweep")[3]
+    assert re.fullmatch(
+        rf"{_N} min, median of the 5 finished sharded runs; {_N} min, median of the 3 runs of "
+        r"the current design",
+        cell,
+    ), cell
+    assert re.findall(_N, cell)[0] == facts["sharded finished median"][0]
+    assert re.findall(_N, cell)[2] == facts["sharded current design median"][0]
+
+
+def test_a_figure_inside_a_longer_number_does_not_pass(plot: ModuleType) -> None:
+    # The stale-figure case review found: `2.1` changed to `9.9` while `22.1` stays on the page.
+    text = " ".join(_doc().split()).replace("(2.1 and 0.5)", "(9.9 and 0.5)")
+    assert "22.1" in text
+    sentence = SWEEP_SENTENCES["one-runner stopped"]
+    assert _quoted(sentence, text) != plot.sweep_facts()["one-runner stopped"]
 
 
 def test_check_fails_on_a_missing_chart_and_passes_once_drawn(
