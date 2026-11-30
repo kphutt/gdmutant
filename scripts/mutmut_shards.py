@@ -675,8 +675,11 @@ def relabel_pyc(source: Path) -> bool:
 
     Python trusts a timestamp-checked `.pyc` while its header names the source's modification
     second and size, and only then: that is the check this repeats before it changes anything,
-    with one more, that the source has not been written since the `.pyc` was (a rewrite inside
-    the same second, at the same size, passes Python's own check). The
+    with one more, that the `.pyc` was written strictly after the source (a rewrite inside the
+    same second, at the same size, passes Python's own check). Strictly, because a file clock
+    ticks coarsely: on a Windows runner a source rewritten just after its `.pyc` was written
+    carried the very same timestamp in 32 of 200 tries, so a tie cannot tell which came first and
+    is refused. The plan compiles long after it generates, so its `.pyc` files are never tied. The
     compiled code is kept byte for byte; only the header changes, to the form `py_compile`'s
     ``CHECKED_HASH`` mode writes, which makes every later import hash the source and recompile on
     any difference. A `.pyc` that fails the check is removed, so nothing stale is handed on.
@@ -688,7 +691,7 @@ def relabel_pyc(source: Path) -> bool:
         return False
     stat = source.stat()
     header_ok = (
-        pyc.stat().st_mtime_ns >= stat.st_mtime_ns
+        pyc.stat().st_mtime_ns > stat.st_mtime_ns
         and len(data) > 16
         and data[:4] == importlib.util.MAGIC_NUMBER
         and int.from_bytes(data[4:8], "little") == 0

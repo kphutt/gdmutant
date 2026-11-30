@@ -1226,9 +1226,17 @@ def test_the_tree_record_fails_on_a_source_without_a_mutated_copy_or_no_source(
     assert shards.main(["tree", str(tmp_path / "plan2"), str(empty)]) == 1
 
 
+#: A source date safely before any .pyc a test compiles now, so the two never share a clock tick.
+SOURCE_DATE_NS = 1_700_000_000 * 10**9
+
+
 def _timestamp_pyc(source: Path) -> Path:
+    """Compile `source` the way an import does, after dating it in the past, as the plan's sources
+    are: generated long before the stats run compiles them. Without the date, a file clock that
+    ticks coarsely (Windows) can give the source and its .pyc the same timestamp."""
     import py_compile
 
+    shards.os.utime(source, ns=(SOURCE_DATE_NS, SOURCE_DATE_NS))
     stamp = py_compile.PycInvalidationMode.TIMESTAMP
     return Path(py_compile.compile(str(source), doraise=True, invalidation_mode=stamp))
 
@@ -1260,15 +1268,25 @@ def test_relabel_keeps_the_code_and_makes_the_pyc_hash_checked(tmp_path: Path) -
 @pytest.mark.parametrize(
     "change",
     [
-        pytest.param(lambda s: s.write_text("VALUE = 43\n"), id="source-rewritten"),
-        pytest.param(lambda s: shards.os.utime(s, (5, 5)), id="source-redated"),
+        pytest.param(lambda s, _: s.write_text("VALUE = 43\n"), id="source-rewritten"),
+        pytest.param(lambda s, _: shards.os.utime(s, (5, 5)), id="source-redated"),
+        pytest.param(
+            lambda s, pyc: (
+                s.write_text("VALUE = 43\n"),
+                shards.os.utime(s, ns=(SOURCE_DATE_NS, SOURCE_DATE_NS)),
+                shards.os.utime(pyc, ns=(SOURCE_DATE_NS, SOURCE_DATE_NS)),
+            ),
+            id="source-rewritten-in-the-same-tick",
+        ),
     ],
 )
 def test_relabel_removes_a_pyc_python_would_not_trust(tmp_path: Path, change: Any) -> None:
+    # The last case is the one Python's own check passes: same second, same size, and a .pyc
+    # dated exactly as its source, which a coarse file clock gives a rewrite right after compiling.
     source = tmp_path / "m.py"
     source.write_text("VALUE = 42\n")
     pyc = _timestamp_pyc(source)
-    change(source)
+    change(source, pyc)
     assert shards.relabel_pyc(source) is False
     assert not pyc.exists()
 
@@ -1340,7 +1358,7 @@ def test_check_tree_removes_bytecode_the_plan_did_not_record(tmp_path: Path) -> 
     root = _tree_root(tmp_path)
     mutated = root / "mutants" / "pkg" / "m.py"
     stamp = py_compile.PycInvalidationMode.TIMESTAMP
-    pyc = Path(py_compile.compile(str(mutated), doraise=True, invalidation_mode=stamp))
+    pyc = _timestamp_pyc(mutated)
     plan = tmp_path / "plan"
     assert shards.main(["tree", str(plan), str(root)]) == 0
     recorded = json.loads((plan / "tree.json").read_text())["pycs"]
@@ -1363,12 +1381,9 @@ def test_check_tree_removes_bytecode_the_plan_did_not_record(tmp_path: Path) -> 
 
 
 def test_check_tree_removes_bytecode_another_python_compiled(tmp_path: Path) -> None:
-    import py_compile
-
     root = _tree_root(tmp_path)
     mutated = root / "mutants" / "pkg" / "m.py"
-    stamp = py_compile.PycInvalidationMode.TIMESTAMP
-    pyc = Path(py_compile.compile(str(mutated), doraise=True, invalidation_mode=stamp))
+    pyc = _timestamp_pyc(mutated)
     plan = tmp_path / "plan"
     assert shards.main(["tree", str(plan), str(root)]) == 0
     record = json.loads((plan / "tree.json").read_text())
