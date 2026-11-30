@@ -31,10 +31,19 @@ def start_template_session(root: Path) -> None:
     _TEMPLATES.clear()
 
 
-def scratch_dir() -> Path:
-    """A new, empty directory under this run's template root, for work done once per process."""
+def session_root() -> Path:
+    """This pytest session's template root. It is new for every session, so a test's cache keyed
+    on it lasts one session, as `_TEMPLATES` does: mutmut runs several sessions in one process, and
+    a cache that outlived the first would hand later sessions, and the mutants they test, what the
+    first session computed."""
     (root,) = _TEMPLATE_ROOT
-    return Path(tempfile.mkdtemp(dir=root))
+    return root
+
+
+def scratch_dir() -> Path:
+    """A new, empty directory under this session's template root, for work done once per
+    process."""
+    return Path(tempfile.mkdtemp(dir=session_root()))
 
 
 def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:

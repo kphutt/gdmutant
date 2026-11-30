@@ -12,17 +12,18 @@ missing `node` report a clean `pytest` run without ever exercising these 42 test
 `mise.toml`; run `mise install` to get it.
 """
 
-import functools
 import json
 import os
 import shutil
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
 from launch_budget import COUNTER
-from template_cache import scratch_dir
+from template_cache import scratch_dir, session_root
 
 from gdmutant.engine.htmlreport import finding_key, render_html, report_view
 
@@ -192,18 +193,26 @@ KEYS = [
 @pytest.fixture
 def observed() -> dict[str, Any]:
     """What the page displayed while the harness drove it."""
-    return _observed()
+    root = session_root()
+    if root not in _OBSERVED:
+        _OBSERVED[root] = _observe()
+    return _OBSERVED[root]
 
 
-@functools.cache
-def _observed() -> dict[str, Any]:
-    """The one harness run every test here reads, made once per process.
+#: The harness run each pytest session's tests read, by `session_root`.
+#:
+#: Kept here rather than in a module-scoped fixture, because pytest-xdist can hand a worker this
+#: module's tests in more than one run of tests, and pytest sets a module fixture up again each
+#: time. Keyed on the session rather than kept for the process (``functools.cache``), because
+#: mutmut runs several sessions in one process: a page rendered in the first would be what every
+#: later session's tests read, so a mutant in `render_html` or `report_view` would never reach them.
+_OBSERVED: dict[Path, dict[str, Any]] = {}
 
-    Cached here rather than in a module-scoped fixture: pytest-xdist can hand a worker this
-    module's tests in more than one run of tests, and pytest sets a module fixture up again each
-    time. Each process that runs any of these tests makes exactly one, so the launch is booked as
-    work done once per process (`tests/launch_budget.py`), not against whichever test asked
-    first."""
+
+def _observe() -> dict[str, Any]:
+    """Render the pages and drive them once. Each session that runs any of these tests does this
+    exactly once in each process, so the launch is booked as work done once per process
+    (`tests/launch_budget.py`), not against whichever test asked first."""
     out = scratch_dir()
     page = out / "report.html"
     multi, unscored = out / "multi.html", out / "unscored.html"
@@ -701,3 +710,46 @@ def test_every_mark_is_a_real_button_so_tab_reaches_it() -> None:
     )
     assert 'class="mark ' not in page.replace('<button type="button" class="mark ', "")
     assert '<button type="button" class="mark ' in page.split("function paintSource", 1)[1]
+
+
+#: Two pytest sessions in one process, as mutmut runs them, on one test of this file. Between the
+#: two, `report_view` is replaced by a mutant that raises, the way a mutant in it would break the
+#: page. Each session's code is printed, so the test can tell which one noticed.
+_TWO_SESSIONS = textwrap.dedent(
+    """
+    import pytest
+    from gdmutant.engine import htmlreport
+
+    test = "tests/test_htmlreport_behaviour.py::" + {test!r}
+    args = ["--no-cov", "-p", "no:cacheprovider", "-q", test]
+    first = int(pytest.main(args))
+
+    def mutant(*args, **kwargs):
+        raise RuntimeError("a mutant in report_view")
+
+    htmlreport.report_view = mutant
+    second = int(pytest.main(args))
+    print("CODES", first, second)
+    """
+)
+
+
+def test_a_second_session_in_one_process_renders_the_page_again() -> None:
+    """mutmut runs several pytest sessions in one process. A page kept for the whole process
+    would be the first session's, so a mutant in `render_html` or `report_view` would never reach
+    these tests in a later one, and they would pass whatever it broke."""
+    script = _TWO_SESSIONS.format(
+        test=test_the_page_opens_on_the_first_finding_rather_than_an_empty_panel.__name__
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=HARNESS.parent.parent.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    codes = [line for line in done.stdout.splitlines() if line.startswith("CODES ")]
+    assert codes == ["CODES 0 1"], done.stdout[-3000:] + done.stderr[-3000:]
