@@ -104,6 +104,16 @@ SWEEP_SENTENCES = {
         rf"its five finished runs took {_N}, {_N}, {_N}, {_N} and {_N} minutes as three changes"
     ),
     "main sharded failed": rf"Two failed, at {_N} and {_N} minutes \(runs",
+    "main sharded failed ids": rf"Two failed, at [^(]*\(runs {_N} and {_N}\)",
+    "main sharded waits over 5 min": rf"Two `main` runs waited {_N} and {_N} minutes \(runs",
+    "main sharded wait ids": rf"Two `main` runs waited [^(]*\(runs {_N} and {_N}\)",
+    "main sharded other finished ids": (
+        rf"minutes \(run {_N}, after #427\) and [\d.]+ minutes \(run {_N}, a scheduled run\)"
+    ),
+    "main change table": (
+        rf"pull/423\) \| {_N} \| {_N} min \|.*?pull/427\) \| {_N} \| {_N} min \|"
+        rf".*?pull/432\) \| {_N} \| {_N} min \|"
+    ),
     "main time limit hits": (
         rf"show how far they got: ({_N} of {_N}), ({_N} of {_N}), and ({_N} of {_N}) mutants"
     ),

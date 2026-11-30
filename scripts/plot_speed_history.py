@@ -465,6 +465,21 @@ def sweep_facts() -> dict[str, list[str]]:
             _minutes(r["wait_seconds"]) for r in sharded if float(r["wait_seconds"] or 0) > 300
         ],
         "main sharded finished": [_minutes(r["seconds"]) for r in main_done],
+        "main change table": [
+            text
+            for r in (main_done[0], main_done[1], main_done[-1])
+            for text in (r["run_id"], _minutes(r["seconds"]))
+        ],
+        "main sharded other finished ids": [r["run_id"] for r in main_done[2:-1]],
+        "main sharded failed ids": [
+            r["run_id"] for r in on_main if r["run_conclusion"] != "success"
+        ],
+        "main sharded waits over 5 min": [
+            _minutes(r["wait_seconds"]) for r in on_main if float(r["wait_seconds"] or 0) > 300
+        ],
+        "main sharded wait ids": [
+            r["run_id"] for r in on_main if float(r["wait_seconds"] or 0) > 300
+        ],
         "main sharded failed": [
             _minutes(r["seconds"]) for r in on_main if r["run_conclusion"] != "success"
         ],

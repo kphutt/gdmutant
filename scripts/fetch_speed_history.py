@@ -22,8 +22,8 @@ What it collects, for the report's fixed window (`SINCE` to `UNTIL`, UTC):
   end; `wait_seconds` is the run's creation to its first job's start).
 
 Runs that were cancelled or failed are kept, with their conclusion, so nothing that started is
-dropped, with one exception: a green run with a plan job and no numbered shard jobs decided not to
-sweep, so it is not a sweep and is skipped. A branch that has since been deleted still has its
+dropped, with one exception: a run whose plan job was skipped decided not to sweep, so it is not
+a sweep and is skipped. A branch that has since been deleted still has its
 runs; a log GitHub no longer keeps (after 90 days) leaves the mutant columns empty.
 """
 
@@ -209,9 +209,11 @@ def _sharded(run: dict[str, Any], run_jobs: list[dict[str, Any]], source: str) -
         return []
     first, last = min(started, key=_when), max(ended, key=_when)
     shards = [j for j in run_jobs if re.search(r"\bshard \d+", j["name"])]
-    # A plan job but no numbered shard jobs, and a green run: it decided not to sweep. A run that
-    # failed (say in its plan job) is kept, like every other failed run.
-    if not shards and run["conclusion"] == "success":
+    # A skipped plan job means the run decided not to sweep, whatever its conclusion (the decide
+    # job runs the suite instead, and that suite can fail). A plan job that ran and failed is kept,
+    # like every other failed run.
+    plan = next((j for j in run_jobs if j["name"].startswith(PLAN_JOB)), None)
+    if plan is not None and plan.get("conclusion") == "skipped":
         return []
     return [
         {

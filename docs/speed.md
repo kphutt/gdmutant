@@ -193,7 +193,7 @@ The waits for a free machine are left out of these times as well. Two `main` run
 What is left is the timeouts. Cutting them changes which mutants count as timeouts, so it is its
 own piece of work (GM-51, under [Open problems](#open-problems)). Killing the same mutants with
 fewer test runs, by trying each mutant's killing test first (kill witnesses), is planned (GM-69),
-with its design in the open pull request [#433](https://github.com/kphutt/gdmutant/pull/433).
+with its design in [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md) ([#437](https://github.com/kphutt/gdmutant/pull/437)).
 
 ## The guards that keep it fast
 
@@ -287,7 +287,7 @@ hits here.
 | Part | What it does | State |
 |---|---|---|
 | Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.7 min |
-| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | planned (GM-69); design in open pull request [#433](https://github.com/kphutt/gdmutant/pull/433) |
+| Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | planned (GM-69); design in [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md), [#437](https://github.com/kphutt/gdmutant/pull/437) |
 | Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
 
@@ -423,7 +423,7 @@ runner's core count was not recorded.
 | Test suite | `Tests + coverage` in the jobs `Verify (ubuntu-24.04)` and `Verify (windows-2025)` |
 | Live self-tests | `Live self-test (real Godot)` and `Live self-test (real Godot + GUT)` in their `Self-test` worker jobs |
 | Sweep on one runner | `Run mutmut (report mode)` in the `Mutation` workflow, on `main` before [#423](https://github.com/kphutt/gdmutant/pull/423) and on the branch `gm53-mutmut-cache` |
-| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`, and in every `Mutation` run on `main` that has a plan job, except a green run with no shard jobs, which did not sweep (a failed run with no shard jobs is kept); the wait for a free runner, from the run's creation to its first job, is counted apart |
+| Sharded sweep | the first job's start to the last job's end, in `Mutation` runs started by hand on [#423](https://github.com/kphutt/gdmutant/pull/423)'s branch, `gm53-shard`, and in every `Mutation` run on `main` that has a plan job, except a run whose plan job was skipped, which did not sweep (a run whose plan job ran and failed is kept); the wait for a free runner, from the run's creation to its first job, is counted apart |
 
 The sweep's mutant counts are the highest `tested/total` count in each job's log. A run counts as
 stopped at its time limit when GitHub's own note on the job says it exceeded the maximum time.
@@ -455,8 +455,10 @@ data draws.
 **Not shown.** Every number here is gdmutant's own CI, on GitHub's shared machines, whose speed
 varies from run to run. It says nothing about how fast gdmutant runs on a user's GDScript project.
 The now figures on `main` are five runs each, from one day. The sharded sweep has five finished runs
-on `main`, each a different commit and each after a change to the sweep, so they are not repeats of
-one design. Before the merge, its seven finished branch runs used 6 different commits. The reuse figures are a replay of 10 pushes against one
+on `main`, on four commits. Runs 46383389650 and 46391257761 (a scheduled run) are the same commit,
+at 18.8 and 15.8 minutes, so the set holds one repeat and shows the spread between runs; the other
+three each followed a change to the sweep. Before the merge, its seven finished branch runs used 6
+different commits. The reuse figures are a replay of 10 pushes against one
 sweep, counting mutants re-tested, not minutes saved, and they do not measure how often a cheaper
 rule's kept verdict is wrong.
 
