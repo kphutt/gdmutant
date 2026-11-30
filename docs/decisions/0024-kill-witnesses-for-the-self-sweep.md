@@ -147,14 +147,14 @@ The argument rests on two assumptions about `w`, and a cold sweep rests on the s
   longer run a cold sweep would give it.
 
 A cold sweep accepts any failure in a run of one mutant's tests. The witness run changes which tests
-share the run, not what counts as a kill. Rule 4 is not about `w` at all: it guards against the
-whole pass going wrong at once, which the argument above cannot see.
+share the run, not what counts as a kill. Rule 4 is not about `w` at all: it guards against many
+runs of the pass going wrong together, which the argument above cannot see.
 
 ### When it breaks, and what the design does
 
 | Case | What can go wrong | What the design does |
 |---|---|---|
-| Every run in the pass fails from some point on, as in GM-10's fault (run 41665692646's survivor count stayed flat from mutant 2,691 to 4,302, and it counted 464 survivors where a clean replay of the same commit found 901) | Every witness mutant from that point on looks killed, which is what a witness pass expects | A negative control placed after the onset comes back killed, so the pass is void and its mutants run cold. The controls are placed so the last function group always holds one. |
+| A window of runs in the pass all fail, or a share of them fail, as in GM-10's fault. In run 41665692646 the survivor count stayed flat at 394 from mutant 2,691 to 4,302 (20.8% of the run), where a clean replay of the same commit found 278 survivors, and after the window it found 70 survivors where the clean replay found 215 | Every witness mutant in the window, and some after it, look killed, which is what a witness pass expects | Negative controls sit at the first and last place in the pass's run order and at least every 50 witness mutants between, so any all-fail window of 50 or more holds one, and a partial fault meets several. A control that comes back killed voids the pass, and its mutants run cold. |
 | A flaky test fails by chance with `m` active | A false kill | The same exposure a cold sweep has. Contained by the audit and the daily cold sweep below. |
 | A flaky test passes by chance | A miss | `m` runs cold. Costs time only. |
 | `w` failed last time only because of what ran before it | A miss, since `w` now runs in a shorter run | `m` runs cold. Costs time only. |
@@ -169,28 +169,64 @@ whole pass going wrong at once, which the argument above cannot see.
 | The costs file is lost | No witnesses | Every mutant runs cold, as today. Safe and slower. |
 
 ### Negative controls
-A witness pass expects every mutant to die. So a fault that makes every run fail from some point on
-looks exactly like success there. GM-10's fault was that shape: in run 41665692646 the survivor
-count was normal, then flat from mutant 2,691 to 4,302, and the sweep's other guards cannot see it in this
-pass: the drift check compares only last sweep's survivors, which run cold; the flat-stretch check
-needs 640 mutants in a row, and a cold pass of about 117 mutants per shard can never reach that; and
-an audit of 50 would catch any one flipped mutant about 0.65% of the time.
+A witness pass expects every mutant to die. So a fault that makes runs fail for no reason looks
+exactly like success there. GM-10's fault had two parts. In run 41665692646, against a clean replay
+of the same commit (the progress lines in `tests/fixtures/`), the survivor count was close to
+normal up to mutant 2,691 (394 against 408), then flat at 394 up to mutant 4,302, a window of 1,611
+mutants (20.8% of the run) where the clean replay found 278 survivors. After the window the run
+found 70 survivors where the clean replay found 215, so about two in three survivors there still
+read as killed. The sweep's other guards cannot see either part in this pass: the drift check
+compares only last sweep's survivors, which run cold; the flat-stretch check needs 640 mutants in a
+row, and a cold pass of about 117 mutants per shard can never reach that; and an audit of 50 would
+catch any one flipped mutant about 0.65% of the time.
+
+**Rule 3 does not settle it.** Rule 3 checks each mutant on its own: its log line has to name the
+failing test. If every GM-10 false kill had ended with no named failure (a crash, a worker error,
+an exit code with no failing test report), rule 3 would catch windows and partial tails alike, and
+the controls would only be a backstop. That cannot be shown. The only record of the fault is the
+progress lines, which count verdicts and keep no exit code or failing test, and GM-38 records that
+its trigger is a guess no public run shows. A false kill from state one run leaves for the next,
+such as a stray process or a busy machine, is an ordinary failing test with a name. So the controls
+are sized to catch the fault themselves, by density.
 
 So each witness pass carries **negative controls**. Planned:
 
-- The plan picks at least 5 of the shard's last-sweep survivors from functions that have witnesses,
-  in unchanged functions where it can. mutmut orders a pass by `estimated_worst_case_time`, which is
-  the sum of the *function's* test durations, so a control sorts together with its function's
-  witness mutants, in that function's group. A fault that starts after the last control's group
-  would slip through, so the plan requires at least one control from the function group that sorts
-  last in the witness pass and one from the group that sorts first, and spreads the rest between.
-  Parallel workers blur the order, but they do not remove the tail. The controls run in the witness pass against the same cut-down test
-  lists as the witness mutants. A shard with no such survivor borrows them from another function
-  the shard holds; a pass with no possible control at all is not run, and its mutants run cold.
-- Each control must come back survived. If any does not, the whole pass is void: none of its
-  verdicts count, every one of its mutants runs in the cold pass, and the job summary names the
-  control. A control killed for a real reason, such as a new test, costs a void pass, never a wrong
-  verdict.
+- **Where they run.** A control is a last-sweep survivor of a function that has witnesses in the
+  pass, in an unchanged function where the plan can find one. It runs in the witness pass against
+  that function's cut-down test list, the same shape of run as the witness mutants it guards.
+- **No borrowing.** A survivor of a function with no witnesses has an empty test list in the
+  cut-down stats, so mutmut would score it "no tests", never survived. Giving it its full test list
+  instead would make it a different shape of run, at a full survivor's cost. So a control always
+  comes from a function with witnesses, and a stretch of the order no control can cover is handled
+  below instead.
+- **Where they sit, exactly.** mutmut submits a pass's mutants in a stable sort by
+  `estimated_worst_case_time`, which is per function (the sum of its tests' clean durations in the
+  pass's stats), over its own file and key order. So within a function's group the order is file
+  order, and a control's place is fixed by its function and its key. The shard computes that exact
+  order on its own runner, right before the pass, with mutmut's own functions on its own tree and
+  the pass's stats, and a test pins that computation against mutmut 3.8.1's sort. Then:
+  - the first and the last mutant in the order must be controls;
+  - no run of more than 50 witness mutants in a row may lack a control;
+  - witness mutants that no placement covers (before the first control, after the last, or in a
+    gap no available survivor can fill) leave the pass and run cold.
+
+  Parallel workers blur the order a little, but a fault in time still covers a stretch of it.
+- **What that catches.** Any window of 50 or more consecutive witness mutants that all fail holds
+  a control. GM-10's window, 20.8% of a run, is about 160 mutants of a shard's witness pass of
+  about 775 (7,746 kills over 10 shards), so it holds at least 3. A partial fault that fails two in
+  three runs, as after GM-10's window, meets about 6 controls in a tail of that run's share (44%,
+  about 340 mutants), and misses all of them with chance about (1/3)^6, near 0.1%, per shard.
+- **What it costs.** About 16 controls per shard. Each runs its function's cut-down list in full,
+  since a survivor never stops early, so it costs at most a survivor's cold run: about 3.7 s on
+  average in run 46312995193 (about 71 core-minutes over about 1,150 mutants). That is up to about
+  1 core-minute per shard and up to about 10 across 10 shards, against a killed row of 30.6 to 39.9
+  core-minutes in all, which bounds any saving. Step 3 counts it in its go-or-no-go measure. It also needs about 160 last-sweep
+  survivors in functions with witnesses; where they run short, more witness mutants go cold.
+- **What a control's verdict means.** Each control must come back survived. If any does not, the
+  whole pass is void: none of its verdicts count, every one of its mutants runs in the cold pass,
+  and the job summary names the control. A control killed for a real reason, such as a new test,
+  costs a void pass, never a wrong verdict. A pass with no possible control at all is not run, and
+  its mutants run cold.
 - The controls are survivors, so they run cold anyway. Their witness-pass verdicts are cleared
   before the cold pass, which gives each its one real verdict.
 
@@ -365,6 +401,14 @@ saving may not repay the second pass. Step 3's thresholds decide.
   merge 2, from `MUTATION_PLAN_MINUTES`, `MUTATION_SHARD_OVERHEAD_MINUTES` and
   `MUTATION_MERGE_MINUTES`, measured in run 46387726905), so no reuse rule reaches 5 minutes with
   this job shape.
+- 2026-11-30 — negative controls sized by density (first and last place in the exact computed
+  order, then at least one per 50 witness mutants, never borrowed), not left to rule 3 — data:
+  GM-10's only record is progress lines (`tests/fixtures/mutmut_progress_faulty_run_41665692646.txt`
+  against the clean replay's): a window of 1,611 mutants, 20.8% of the run, then 70 survivors where
+  the clean replay found 215. No exit code or failing test of a false kill was recorded, so rule 3
+  cannot be shown to catch it. 50 puts at least 3 controls in a GM-10-sized window of a shard's
+  pass of about 775, at most about 1 core-minute per shard. A borrowed control from a function with
+  no witnesses would score "no tests" and void every pass.
 
 ## Alternatives considered
 
@@ -425,8 +469,10 @@ Each step is its own pull request, and none changes a verdict until step 4.
    line that says why, like the suite's launch ratchet. Done when: on 3 pushes to `main`,
    re-proving the kills that witnesses cover costs at most 20% of those kills' full cold cost, the
    median sweep wall time is at least 1 minute below the cold sweeps' at those commits, every
-   re-proven kill matches a cold run's verdict at the same commit, a replayed fault whose onset
-   begins after the second-to-last control voids the pass through the last one, a witness pass
+   re-proven kill matches a cold run's verdict at the same commit, a replay of GM-10's two parts in a
+   witness pass's computed order voids the pass each time (an all-fail window of 50 mutants that
+   starts just after one control, and a fault that fails two in three runs from after the
+   second-to-last control on), a witness pass
    whose clean run fails is voided and its mutants run cold, and the summary prints how many kills were proved by a repeat
    (GM-69's Done when, plus the wall time).
 5. **Keep the cold sweeps, and compare.** Scheduled and manual sweeps skip the witness pass, compare
