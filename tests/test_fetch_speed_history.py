@@ -86,3 +86,55 @@ def test_a_run_with_numbered_shards_gives_one_row(fetch: ModuleType) -> None:
     ]
     (row,) = fetch._sharded(RUN, jobs, "main-sharded")
     assert (row["seconds"], row["shards"], row["source"]) == (720, 2, "main-sharded")
+
+
+_LOG = "noise 5/12\nmutmut 1500/2000\nmutmut 2000/2000\n"
+
+
+def test_a_log_fetch_that_fails_once_still_gives_counts(fetch: ModuleType) -> None:
+    calls: list[str] = []
+    waits: list[float] = []
+
+    def flaky(path: str) -> str:
+        calls.append(path)
+        if len(calls) == 1:
+            raise RuntimeError("gh api failed: HTTP 502")
+        return _LOG
+
+    assert fetch.mutant_count(7, fetch=flaky, sleep=waits.append) == ("2000", "2000")
+    assert len(calls) == 2 and len(waits) == 1
+
+
+def test_a_log_fetch_that_always_fails_raises_instead_of_blanking(fetch: ModuleType) -> None:
+    calls: list[str] = []
+
+    def down(path: str) -> str:
+        calls.append(path)
+        raise RuntimeError("gh api failed: HTTP 502")
+
+    with pytest.raises(RuntimeError, match="no row is written"):
+        fetch.mutant_count(7, fetch=down, sleep=lambda _s: None)
+    assert len(calls) == fetch.LOG_TRIES
+
+
+def test_a_log_github_no_longer_keeps_gives_blanks_without_retrying(fetch: ModuleType) -> None:
+    calls: list[str] = []
+
+    def gone(path: str) -> str:
+        calls.append(path)
+        raise RuntimeError("gh api failed: gh: Not Found (HTTP 404)")
+
+    assert fetch.mutant_count(7, fetch=gone, sleep=lambda _s: None) == ("", "")
+    assert len(calls) == 1
+
+
+def test_main_exits_non_zero_and_writes_nothing_when_collection_fails(
+    fetch: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def boom() -> None:
+        raise RuntimeError("log fetch failed")
+
+    monkeypatch.setattr(fetch, "collect", boom)
+    monkeypatch.setattr(fetch, "DATA", tmp_path)
+    assert fetch.main() == 1
+    assert list(tmp_path.iterdir()) == []
