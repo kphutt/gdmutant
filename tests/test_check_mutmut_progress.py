@@ -192,10 +192,10 @@ def test_main_fails_on_an_empty_log(tmp_path: Path) -> None:
 
 def test_mutation_workflow_runs_the_check_right_after_mutmut_run() -> None:
     workflow = yaml.safe_load((REPO / ".github" / "workflows" / "mutation.yml").read_text("utf-8"))
-    steps = workflow["jobs"]["mutation"]["steps"]
+    steps = workflow["jobs"]["shard"]["steps"]
     names = [step.get("name", "") for step in steps]
     run_at = next(i for i, n in enumerate(names) if n.startswith("Run mutmut"))
     check = steps[run_at + 1]
     assert "scripts/check_mutmut_progress.py" in check["run"]
     assert "mutmut-run.log" in check["run"]
-    assert check["if"] == steps[run_at]["if"]  # only when the sweep ran
+    assert check.get("if") == steps[run_at].get("if")  # whenever mutmut ran

@@ -54,23 +54,38 @@ surfaces the score on the run summary and never fails the build over survivors o
 a *baseline* failure (the suite not running cleanly unmutated, so mutmut evaluates zero mutants)
 is a different thing entirely: that's a real defect, not an advisory signal, so it fails the job (and
 the run) for real. See `.github/workflows/mutation.yml`'s header comment for why that split exists
-and why the job deliberately has no job-level `continue-on-error`. The job also fails when the
-survivor count stays flat for 640 or more mutants in a row. That usually means mutmut counted
+and why the job deliberately has no job-level `continue-on-error`. Each shard also fails when its
+survivor count stays flat for 640 or more mutants in a row, but a shard of about 1,100 mutants can
+barely produce a stretch that long, so that check is only a backstop. The per-shard guard is the
+merge job's drift re-test: every mutant that survived the last sweep and does not survive this one
+is tested again in a fresh process (`scripts/mutmut_shards.py drift`). One the sweep called
+killed that survives there fails the job. One it called a timeout, suspicious or a crash that
+survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
+score; confirming timeouts is GM-51's job. A kill that only happens under a shard's load and not
+alone fails every sweep until its test is made deterministic: that failure names the mutant, and
+`mutmut run <name>` locally reproduces the survive. A flat stretch or a failed re-test usually means mutmut counted
 surviving mutants as killed and the score is wrong. The other cause is a jump in the suite's kill
 rate, so re-measure before raising the limit (`scripts/check_mutmut_progress.py` has the
 measurement behind it). It complements the coverage gate:
 coverage says a line *ran*, mutation says a bug there would be *caught*.
 
-A full mutmut sweep from a clean checkout took 58 and 84 minutes in the two of five runs on one CI
-runner that finished, both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before it finished.
-Splitting the sweep across runners is in progress; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in
+A full mutmut sweep on one CI runner took 58 and 84 minutes in the two of five runs that finished,
+both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before
+it finished; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in
 `mutants/`: a hash of each function's source and each mutant's result. Per its README (the version
 pinned in `uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source
-changed, and it skips mutants that already have a result. A changed dependency or build file does not
-re-test anything by default: mutmut warns and keeps the cached results, unless `on_dependency_change`
-is set to `rerun`. To benefit, a CI run has to persist `mutants/` from one run to the next; a run that
-starts without that folder is a full sweep, and today's CI does start without it, so every sweep there
-is a full one. A pull request never gets one, even when
+changed. CI does not reuse that: an edited test or a changed file a test reads would leave old
+verdicts standing, and a reuse rule that catches those re-tested a median 98% of mutants over the
+last ten pushes to `main` anyway. Instead, CI shards the sweep. A plan job generates the mutants
+and collects mutmut's stats once, several runners each run stock `mutmut run` on their own slice at
+the same commit, and a merge job checks that every mutant got exactly one verdict from the shard it
+was assigned to before it scores the whole. The only thing kept between runs is each mutant's
+measured cost, which decides where it runs and never what it is judged to be. The plan picks the
+fewest shards that should finish within a target wall time, capped at a runner limit, and balances
+them by cost. Known timeouts get shards of their own, so one sweep can use up to 14 runners;
+GitHub runs a limited number of an account's jobs at once (20 on the Free plan, 40 on Pro) and
+queues the rest. `scripts/mutmut_shards.py` has the details, including the classes and the pending
+state that later stages can use. A pull request never gets a sweep, even when
 the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during review, and paying
 that cost on every push for a number that mostly doesn't move isn't worth it. Only a push to `main`
 (a change that already landed) can trigger the full sweep, and even then only if that diff touches
