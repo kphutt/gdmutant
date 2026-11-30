@@ -595,6 +595,7 @@ def test_cmd_drift_lists_lost_survivors_and_says_what_it_compared(
     listing = tmp_path / "lost.txt"
     assert shards.cmd_drift(plan_dir, tmp_path, listing) == 0
     assert listing.read_text().split() == [names[2]]
+    assert json.loads(listing.with_suffix(".json").read_text()) == {names[2]: "killed"}
     assert "compared 4 last-run survivors across 1 shard(s); 1 no longer survive" in (
         capsys.readouterr().out
     )

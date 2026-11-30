@@ -588,6 +588,10 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
         if m.get("class") == "new" and class_of(codes.get(n)) == "killed"
     )
     out.write_text("".join(f"{n}\n" for n in lost), encoding="utf-8")
+    # The sweep's own verdicts, so a failed re-test can say what the sweep reported instead.
+    out.with_suffix(".json").write_text(
+        json.dumps({n: class_of(codes.get(n)) for n in lost}), encoding="utf-8"
+    )
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print(
         f"- **Drift:** compared {compared} last-run survivors across {len(shards_with)} shard(s); "
@@ -613,9 +617,13 @@ def cmd_drift_verify(plan_dir: Path, root: Path, listing: Path) -> int:
     codes = _codes(root)
     still_survive = sorted(n for n in lost if class_of(codes.get(n)) == "survived")
     untested = sorted(n for n in lost if codes.get(n) is None)
+    try:
+        swept = json.loads(listing.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        swept = {}
     for name in still_survive[:50]:
         print(
-            f"::error::{name}: the sweep reported it not surviving, "
+            f"::error::{name}: the sweep reported it {swept.get(name, 'not surviving')}, "
             "a fresh re-test says it survives"
         )
     if untested:
