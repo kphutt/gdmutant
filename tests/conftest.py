@@ -12,6 +12,7 @@ from typing import Any
 
 import coverage
 import pytest
+from hang_guard import GUARD, find_stats, stats_candidates
 from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
@@ -54,9 +55,11 @@ def quiet_git(environ: Any) -> None:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Start this session's launch count from zero (`tests/launch_budget.py`), and turn off git's
-    background upkeep for every git started from here on (`QUIET_GIT`)."""
+    background upkeep for every git started from here on (`QUIET_GIT`). Under mutmut, also load the
+    hang guard's clean durations (`tests/hang_guard.py`)."""
     COUNTER.start_session()
     quiet_git(os.environ)
+    GUARD.load(find_stats(stats_candidates()))  # finds nothing outside mutmut's generated tree
 
 
 @pytest.hookimpl(wrapper=True)
@@ -67,6 +70,14 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
         return (yield)
     finally:
         COUNTER.current = OUTSIDE
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> object:
+    """Under mutmut's run of one mutant, end the run as a timeout once a test call runs past its
+    limit (`tests/hang_guard.py`). Anywhere else this only runs the test."""
+    with GUARD.watching(item.nodeid):
+        return (yield)
 
 
 def pytest_collectreport(report: pytest.CollectReport) -> None:
@@ -93,6 +104,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
     A pytest-xdist worker only sends its counts to the controller, which adds them up and judges
     the whole run. The verdict is printed on every run, and a broken ratchet fails the session."""
+    GUARD.finish()  # under mutmut's run of one mutant only: its closest call, for the sweep's log
     from test_speed_budget import check_session
 
     selected = [item.nodeid for item in session.items]
@@ -169,6 +181,19 @@ _GIT_ENV_LEAKS = (
     "GIT_COMMON_DIR",
     "GIT_PREFIX",
 )
+
+
+@pytest.fixture(autouse=True)
+def _idle_load_average(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: the machine's load average reads idle, wherever the platform has one.
+
+    `--jobs auto` waits up to 30 s for the real load average before each extra worker. A test
+    that means to reach that wait patches the reading itself. Any other test could still reach it
+    through a mutant (one that turns the throttle on for every run, say), and then its time would
+    depend on how busy the runner was, which is how no-op mutants once timed out under mutmut and
+    counted as detected (docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md)."""
+    if hasattr(os, "getloadavg"):
+        monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0))
 
 
 @pytest.fixture(autouse=True)

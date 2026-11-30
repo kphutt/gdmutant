@@ -440,9 +440,13 @@ def test_the_process_tree_is_released_however_the_command_ends(
 ) -> None:
     closed: list[bool] = []
     monkeypatch.setattr(process_tree.ProcessTree, "close", lambda tree: closed.append(True))
+    begun = time.monotonic()
     with contextlib.suppress(subprocess.TimeoutExpired):
         runner_mod.run_bounded(_runs(script), str(tmp_path), timeout)
     assert closed == [True]
+    # Stopped at its timeout, not waited out: a command that ran its whole minute would pass the
+    # check above too, slowly (see docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md).
+    assert time.monotonic() - begun < 30
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Job Object exists only on Windows")
@@ -493,9 +497,13 @@ def test_a_timed_out_commands_children_are_stopped_too(tmp_path: Path, parent: s
         f"while not os.path.exists({str(beats)!r}):\n"  # time out only once the child is beating
         "    time.sleep(0.05)\n"
     ) + ("time.sleep(60)\n" if parent == "waits" else "")
+    begun = time.monotonic()
     try:
         with pytest.raises(SuiteTimeout):
             CommandRunner(_runs(script), timeout=2).run(str(tmp_path))
+        # Stopped at its timeout: a parent that sleeps its minute out still raises the timeout
+        # above, because its child holds the pipes, so only the clock tells the two apart.
+        assert time.monotonic() - begun < 30, "the command was waited out, not stopped"
         assert beats.exists(), "the command's child never started"
         time.sleep(0.5)
         before = beats.stat().st_size
