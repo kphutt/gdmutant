@@ -1380,7 +1380,9 @@ def test_check_tree_removes_bytecode_the_plan_did_not_record(tmp_path: Path) -> 
     assert namespace["f"]() == 2
 
 
-def test_check_tree_removes_bytecode_another_python_compiled(tmp_path: Path) -> None:
+def test_check_tree_removes_bytecode_another_python_compiled(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = _tree_root(tmp_path)
     mutated = root / "mutants" / "pkg" / "m.py"
     pyc = _timestamp_pyc(mutated)
@@ -1390,5 +1392,13 @@ def test_check_tree_removes_bytecode_another_python_compiled(tmp_path: Path) -> 
     assert record["python"] == sys.version
     record["python"] = "3.12.0 (another build)"
     (plan / "tree.json").write_text(json.dumps(record))
+    capsys.readouterr()
     assert shards.main(["check-tree", str(plan), str(root)]) == 0
     assert not pyc.exists()
+    # Not fatal, since it costs time and never a verdict, but loud: an annotation in the summary.
+    assert "::warning::removed 1 bytecode file(s)" in capsys.readouterr().out
+    # A tree whose bytecode is all kept warns about nothing.
+    record["python"] = sys.version
+    (plan / "tree.json").write_text(json.dumps(record))
+    assert shards.main(["check-tree", str(plan), str(root)]) == 0
+    assert "::warning::" not in capsys.readouterr().out

@@ -819,6 +819,11 @@ def cmd_check_tree(plan_dir: Path, root: Path) -> int:
     for rel in tree["files"]:
         os.utime(root / "mutants" / rel)
     kept, removed = drop_unrecorded_pycs(tree, root)
+    if removed:
+        print(
+            f"::warning::removed {removed} bytecode file(s) the plan did not record; "
+            "this shard compiles them again"
+        )
     print(
         f"Kept the plan's {len(tree['files'])} mutated files: each matches the plan, from the "
         f"same source as this checkout. Kept {kept} bytecode file(s) the plan recorded, and "
