@@ -1,11 +1,11 @@
 """scripts/dependabot_automerge.py: merge a Dependabot uv patch or minor update only after Litmus
-reviewed its exact head, and refuse on any doubt (GM-20)."""
+reviewed its exact head and the lockfile changes only what the commit says, and refuse on any
+doubt (GM-20)."""
 
 from __future__ import annotations
 
 import copy
 import importlib.util
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -30,17 +30,64 @@ REQUIRED = [("Verify (ubuntu-24.04)", "github-actions"), ("Socket Security: Proj
 LITMUS_BODY = (
     "> [!NOTE]\n> Automated review. An AI wrote this, not a project maintainer.\n\n"
     f"Head {SHA[:7]}.\n\n**Verdict: safe-looking patch bump, 5/5.**\n\n"
-    "Counts: P1 0, P2 0, P3 0 (grounded 0, opinion 0).\n"
+    "Counts: P1 0, P2 0, P3 0 (grounded 0, opinion 0).\nRound: 1/3\n"
 )
 
+PYPI = {"registry": "https://pypi.org/simple"}
+HOST = "https://files.pythonhosted.org"
 
-def _dep(**over: Any) -> dict[str, Any]:
+
+def _message(*updates: tuple[str, str, str]) -> str:
+    """A Dependabot grouped-update commit message naming `updates` as (name, old, new)."""
+    lines = ["deps: bump the python group", ""]
+    lines += [
+        f"Updates `{name}` from {old} to {new}\n- [Commits](x)\n" for name, old, new in updates
+    ]
+    lines += ["---", "updated-dependencies:"]
+    for name, _, new in updates:
+        lines += [
+            f"- dependency-name: {name}",
+            f"  dependency-version: {new}",
+            "  dependency-type: direct:development",
+        ]
+    lines += ["...", "", "Signed-off-by: dependabot[bot] <bot@example.com>"]
+    return "\n".join(lines)
+
+
+def _package(name: str, version: str, source: Any = None, host: str = HOST) -> dict[str, Any]:
     return {
-        "dependencyName": "ruff",
-        "packageEcosystem": "uv",
-        "updateType": "version-update:semver-patch",
-        **over,
+        "name": name,
+        "version": version,
+        "source": PYPI if source is None else source,
+        "sdist": {"url": f"{host}/{name}-{version}.tar.gz", "hash": f"sha256:{version}"},
+        "wheels": [{"url": f"{host}/{name}-{version}.whl", "hash": f"sha256:w{version}"}],
     }
+
+
+def _toml_value(value: Any) -> str:
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"{k} = {_toml_value(v)}" for k, v in value.items()) + " }"
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    if isinstance(value, int):
+        return str(value)
+    return f'"{value}"'
+
+
+def _lock(packages: list[dict[str, Any]], revision: int = 3) -> str:
+    out = ["version = 1", f"revision = {revision}", 'requires-python = ">=3.12"', ""]
+    for package in packages:
+        out.append("[[package]]")
+        out += [f"{key} = {_toml_value(value)}" for key, value in package.items()]
+        out.append("")
+    return "\n".join(out)
+
+
+BASE_PACKAGES = [_package("ruff", "0.17.5"), _package("mypy", "2.4.0"), _package("pytest", "9.1.1")]
+
+
+def _head_packages(**versions: str) -> list[dict[str, Any]]:
+    return [_package(p["name"], versions.get(p["name"], p["version"])) for p in BASE_PACKAGES]
 
 
 def _run(name: str, app: str, conclusion: str | None = "success") -> dict[str, Any]:
@@ -48,14 +95,15 @@ def _run(name: str, app: str, conclusion: str | None = "success") -> dict[str, A
     return {"id": 1, "name": name, "app": {"slug": app}, "status": status, "conclusion": conclusion}
 
 
-def _snap() -> Any:
+def _snap(
+    message: str | None = None, head: list[dict[str, Any]] | None = None, base: str | None = None
+) -> Any:
     runs = [_run(name, app) for name, app in REQUIRED]
-    runs.append(_run(am.OWN_CHECK_NAME, am.ACTIONS_APP, None))
     return am.Snapshot(
         pr={
             "state": "open",
             "draft": False,
-            "mergeable_state": "unstable",
+            "mergeable_state": "blocked",
             "user": {"login": "dependabot[bot]"},
             "head": {"sha": SHA, "ref": "dependabot/uv/python-abc", "repo": {"full_name": "a/b"}},
             "base": {"ref": "main", "repo": {"full_name": "a/b"}},
@@ -64,7 +112,12 @@ def _snap() -> Any:
             {
                 "sha": SHA,
                 "author": {"login": "dependabot[bot]"},
-                "commit": {"verification": {"verified": True}},
+                "commit": {
+                    "verification": {"verified": True},
+                    "message": _message(("ruff", "0.17.5", "0.17.6"))
+                    if message is None
+                    else message,
+                },
             }
         ],
         files=[{"filename": "uv.lock"}],
@@ -92,12 +145,14 @@ def _snap() -> Any:
         check_runs=runs,
         check_total=len(runs),
         status={"total_count": 0, "statuses": []},
+        base_lock=_lock(BASE_PACKAGES) if base is None else base,
+        head_lock=_lock(_head_packages(ruff="0.17.6") if head is None else head),
         required=list(REQUIRED),
     )
 
 
-def _decide(snap: Any = None, deps: Any = None) -> tuple[str, str]:
-    verdict, reason, _ = am.decide(snap or _snap(), [_dep()] if deps is None else deps)
+def _decide(snap: Any = None) -> tuple[str, str]:
+    verdict, reason, _ = am.decide(snap or _snap())
     return verdict, reason
 
 
@@ -105,30 +160,165 @@ def test_a_clean_patch_update_reviewed_at_its_head_merges() -> None:
     assert _decide() == (am.MERGE, "")
 
 
-def test_a_minor_update_merges_and_a_group_needs_every_entry_allowed() -> None:
-    minor = _dep(updateType="version-update:semver-minor")
-    assert _decide(deps=[_dep(), minor])[0] == am.MERGE
-    major = _dep(dependencyName="gdtoolkit", updateType="version-update:semver-major")
-    verdict, reason = _decide(deps=[_dep(), major])
-    assert verdict == am.REFUSE and "gdtoolkit" in reason
+def test_a_group_of_patch_and_minor_updates_merges() -> None:
+    message = _message(("ruff", "0.17.5", "0.17.6"), ("pytest", "9.1.1", "9.2.0"))
+    snap = _snap(message, _head_packages(ruff="0.17.6", pytest="9.2.0"))
+    assert _decide(snap) == (am.MERGE, "")
+
+
+# --- the version comparison ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "deps",
+    ("old", "new", "kind"),
     [
-        [],
-        None,
-        {"updateType": "version-update:semver-patch"},
-        ["ruff"],
-        [_dep(updateType=None)],
-        [_dep(updateType="")],
-        [_dep(packageEcosystem="github_actions")],
-        [_dep(packageEcosystem="pip")],
-        [_dep(), _dep(packageEcosystem="github_actions")],
+        ("0.17.5", "0.17.6", "patch"),
+        ("11.0", "11.2", "minor"),
+        ("9.1.1", "9.2.0", "minor"),
+        ("1", "1.0.1", "patch"),
+        ("1.9.9", "1.10", "minor"),
+        ("1.2.3", "2.0.0", None),
+        ("0.17.6", "0.17.5", None),
+        ("1.2.3", "1.2.3", None),
+        ("1.2.3", "1.2.4rc1", None),
+        ("1.2.3", "1.2.3.post1", None),
+        ("1.2.3", "1!1.2.4", None),
+        ("1.2.3", "1.2.3.4", None),
+        ("1.2.3", "1.2.4+local", None),
+        ("v1.2.3", "v1.2.4", None),
+        ("", "1.0", None),
     ],
 )
-def test_metadata_that_is_missing_unknown_or_outside_uv_refuses(deps: Any) -> None:
-    assert am.check_update(deps) is not None
+def test_bump_names_only_upward_plain_release_moves(old: str, new: str, kind: str | None) -> None:
+    assert am.bump(old, new) == kind
+
+
+# --- what the commit claims ---------------------------------------------------------------------
+
+
+def test_claims_read_grouped_and_single_update_messages() -> None:
+    assert am.claims(_message(("Foo_Bar", "1.0", "1.1"))) == {"foo-bar": ("1.0", "1.1")}
+    single = (
+        "deps: bump wcmatch from 11.0 to 11.2\n\n"
+        "Bumps [wcmatch](https://github.com/x/wcmatch) from 11.0 to 11.2.\n\n---\n"
+        "updated-dependencies:\n- dependency-name: wcmatch\n  dependency-version: '11.2'\n...\n"
+    )
+    assert am.claims(single) == {"wcmatch": ("11.0", "11.2")}
+
+
+@pytest.mark.parametrize(
+    ("message", "words"),
+    [
+        ("deps: bump things\n\nnothing here\n", "names no update"),
+        (_message(("ruff", "1.0", "1.1"), ("Ruff", "1.0", "1.1")), "twice"),
+        (
+            _message(("ruff", "1.0", "1.1")).replace("dependency-name: ruff", "dependency-name: x"),
+            "other packages",
+        ),
+        (
+            _message(("ruff", "1.0", "1.1")).replace(
+                "dependency-version: 1.1", "dependency-version: 1.2"
+            ),
+            "metadata gives ruff 1.2",
+        ),
+        (_message(("ruff", "1.0", "1.1")).split("---")[0], "other packages"),
+    ],
+)
+def test_a_message_that_does_not_name_its_updates_consistently_refuses(
+    message: str, words: str
+) -> None:
+    reason = am.claims(message)
+    assert isinstance(reason, str) and words in reason
+    verdict, why = _decide(_snap(message))
+    assert verdict == am.REFUSE and words in why
+
+
+# --- what the lockfile changes ------------------------------------------------------------------
+
+
+def _lock_reason(head: list[dict[str, Any]] | str, message: str | None = None) -> str:
+    snap = _snap(message)
+    snap.head_lock = head if isinstance(head, str) else _lock(head)
+    verdict, reason = _decide(snap)
+    assert verdict == am.REFUSE
+    return reason
+
+
+def test_a_transitive_package_the_commit_does_not_name_refuses() -> None:
+    head = _head_packages(ruff="0.17.6", mypy="2.4.1")
+    assert "but the commit names" in _lock_reason(head)
+
+
+def test_a_named_package_that_did_not_change_refuses() -> None:
+    message = _message(("ruff", "0.17.5", "0.17.6"), ("mypy", "2.4.0", "2.4.1"))
+    assert "but the commit names" in _lock_reason(_head_packages(ruff="0.17.6"), message)
+
+
+def test_a_version_other_than_the_commit_claims_refuses() -> None:
+    assert "not as the commit says" in _lock_reason(_head_packages(ruff="0.17.7"))
+
+
+def test_an_old_version_other_than_the_commit_claims_refuses() -> None:
+    message = _message(("ruff", "0.17.4", "0.17.6"))
+    assert "not as the commit says" in _lock_reason(_head_packages(ruff="0.17.6"), message)
+
+
+def test_a_major_bump_named_honestly_still_refuses() -> None:
+    message = _message(("ruff", "0.17.5", "1.0.0"))
+    assert "not a patch or minor" in _lock_reason(_head_packages(ruff="1.0.0"), message)
+
+
+def test_a_hash_change_without_a_version_change_refuses() -> None:
+    head = _head_packages(ruff="0.17.6")
+    head[1]["sdist"]["hash"] = "sha256:tampered"
+    assert "but the commit names" in _lock_reason(head)
+
+
+def test_a_changed_source_refuses() -> None:
+    head = _head_packages(ruff="0.17.6")
+    head[0]["source"] = {"registry": "https://evil.example/simple"}
+    assert "changes its source" in _lock_reason(head)
+
+
+def test_a_download_from_a_new_host_refuses() -> None:
+    head = _head_packages()
+    head[0] = _package("ruff", "0.17.6", host="https://evil.example")
+    assert "did not use before" in _lock_reason(head)
+
+
+def test_an_added_or_removed_package_refuses() -> None:
+    added = [*_head_packages(ruff="0.17.6"), _package("evil", "1.0")]
+    assert "adds ['evil']" in _lock_reason(added)
+    removed = _head_packages(ruff="0.17.6")[:2]
+    assert "removes ['pytest']" in _lock_reason(removed)
+
+
+def test_a_change_outside_the_package_list_refuses() -> None:
+    head = _lock(_head_packages(ruff="0.17.6"), revision=5)
+    assert "outside its package list" in _lock_reason(head)
+
+
+@pytest.mark.parametrize(
+    ("head", "words"),
+    [
+        ("this is [not toml", "does not parse"),
+        ("version = 1\n", "lists no packages"),
+        ("version = 1\npackage = []\n", "lists no packages"),
+        (_lock([*_head_packages(ruff="0.17.6"), _package("Ruff", "0.17.6")]), "repeated"),
+        (_lock([*_head_packages(ruff="0.17.6"), {"version": "1.0"}]), "missing or repeated"),
+    ],
+)
+def test_a_lockfile_that_cannot_be_read_plainly_refuses(head: str, words: str) -> None:
+    assert words in _lock_reason(head)
+
+
+def test_an_unreadable_base_lockfile_refuses() -> None:
+    snap = _snap(base="")
+    verdict, reason = _decide(snap)
+    assert verdict == am.REFUSE and "merge base" in reason
+
+
+# --- who and what the pull request is ----------------------------------------------------------
 
 
 def _edit(path: str, value: Any) -> Any:
@@ -164,6 +354,7 @@ def _edit(path: str, value: Any) -> Any:
         ("commits.0.author", None, "not a verified commit"),
         ("commits.0.commit.verification", {"verified": False}, "not a verified commit"),
         ("commits.0.commit.verification", None, "not a verified commit"),
+        ("commits.0.sha", "f" * 40, "not the head"),
         ("files", [], "one page"),
         ("files", [{"filename": "uv.lock"}, {"filename": "pyproject.toml"}], "pyproject.toml"),
         ("files", [{"filename": ".github/workflows/ci.yml"}], ".github"),
@@ -188,21 +379,15 @@ def test_no_repository_on_either_side_refuses_rather_than_matching() -> None:
     assert verdict == am.REFUSE and "not in this repository" in reason
 
 
-def test_a_second_commit_by_someone_else_refuses() -> None:
+def test_exactly_one_commit_even_when_every_commit_is_dependabot_s() -> None:
     snap = _snap()
-    snap.commits.append(
-        {
-            "sha": "f" * 40,
-            "author": {"login": "kphutt"},
-            "commit": {"verification": {"verified": True}},
-        }
-    )
-    assert _decide(snap)[0] == am.REFUSE
+    snap.commits.append(copy.deepcopy(snap.commits[0]))
+    verdict, reason = _decide(snap)
+    assert verdict == am.REFUSE and "2 commits" in reason
 
 
-def test_a_full_page_of_commits_files_or_reviews_refuses_rather_than_guess() -> None:
+def test_a_full_page_of_files_or_reviews_refuses_rather_than_guess() -> None:
     for attr, item in (
-        ("commits", _snap().commits[0]),
         ("files", {"filename": "uv.lock"}),
         ("reviews", {"state": "COMMENTED", "user": {"login": "x"}, "body": ""}),
     ):
@@ -211,6 +396,19 @@ def test_a_full_page_of_commits_files_or_reviews_refuses_rather_than_guess() -> 
         keep = getattr(snap, attr)[:1]
         setattr(snap, attr, keep + [copy.deepcopy(item) for _ in range(am.PAGE - 1)])
         assert _decide(snap)[0] == am.REFUSE, attr
+
+
+def test_candidates_are_dependabot_uv_branches_only() -> None:
+    def pr(login: str, ref: str) -> dict[str, Any]:
+        return {"user": {"login": login}, "head": {"ref": ref}}
+
+    assert am.is_candidate(pr("dependabot[bot]", "dependabot/uv/python-1"))
+    assert not am.is_candidate(pr("dependabot[bot]", "dependabot/github_actions/x"))
+    assert not am.is_candidate(pr("kphutt", "dependabot/uv/python-1"))
+    assert not am.is_candidate({})
+
+
+# --- Litmus -------------------------------------------------------------------------------------
 
 
 def _review(snap: Any, **over: Any) -> Any:
@@ -250,13 +448,15 @@ def test_the_full_head_sha_in_the_body_counts() -> None:
     [
         (LITMUS_BODY.replace("5/5", "4/5"), "scores 4/5"),
         (LITMUS_BODY.replace("5/5", "4.5/5"), "scores 4.5/5"),
-        (LITMUS_BODY.replace("5/5", "five out of five"), "no score"),
-        (LITMUS_BODY + "\nAn earlier round was 3/5.\n", "scores 3/5"),
+        (LITMUS_BODY.replace("5/5", "five out of five"), "0 scores"),
+        (LITMUS_BODY + "\nAn earlier round was 5/5.\n", "2 scores"),
         (LITMUS_BODY.replace("P3 0", "P3 1"), "lists findings"),
         (LITMUS_BODY.replace("P1 0", "P1 2"), "lists findings"),
+        (LITMUS_BODY.replace("Counts: P1 0, P2 0, P3 0", "Counts: none"), "0 finding counts"),
+        (LITMUS_BODY + "Counts: P1 0, P2 0, P3 0\n", "2 finding counts"),
     ],
 )
-def test_a_litmus_review_below_5_of_5_or_with_findings_refuses(body: str, words: str) -> None:
+def test_a_litmus_review_without_exactly_one_clean_5_of_5_refuses(body: str, words: str) -> None:
     verdict, reason = _decide(_review(_snap(), body=body))
     assert verdict == am.REFUSE and words in reason
 
@@ -300,6 +500,9 @@ def test_a_thread_answer_that_cannot_be_read_raises_so_the_run_fails() -> None:
         _decide(snap)
 
 
+# --- checks -------------------------------------------------------------------------------------
+
+
 def test_a_required_check_still_running_or_missing_waits() -> None:
     snap = _snap()
     snap.check_runs[0] = _run(*REQUIRED[0], None)
@@ -334,12 +537,9 @@ def test_the_newest_run_of_a_check_is_the_one_that_counts() -> None:
     assert _decide(snap)[0] == am.REFUSE
 
 
-def test_any_other_failing_or_running_check_blocks_but_skipped_and_own_runs_do_not() -> None:
+def test_any_other_failing_or_running_check_blocks_but_a_skipped_one_does_not() -> None:
     snap = _snap()
-    snap.check_runs += [
-        _run("Mutation sweep", "github-actions", "skipped"),
-        _run(am.OWN_CHECK_NAME, am.ACTIONS_APP, "cancelled"),
-    ]
+    snap.check_runs.append(_run("Mutation sweep", "github-actions", "skipped"))
     snap.check_total = len(snap.check_runs)
     assert _decide(snap)[0] == am.MERGE
     snap.check_runs.append(_run("License compliance", "github-actions", "failure"))
@@ -347,13 +547,6 @@ def test_any_other_failing_or_running_check_blocks_but_skipped_and_own_runs_do_n
     assert _decide(snap)[0] == am.REFUSE
     snap.check_runs[-1] = _run("License compliance", "github-actions", None)
     assert _decide(snap)[0] == am.WAIT
-
-
-def test_a_check_named_like_this_job_from_another_app_still_counts() -> None:
-    snap = _snap()
-    snap.check_runs.append(_run(am.OWN_CHECK_NAME, "someone-else", "failure"))
-    snap.check_total += 1
-    assert _decide(snap)[0] == am.REFUSE
 
 
 def test_check_runs_or_statuses_not_all_read_refuse() -> None:
@@ -392,31 +585,24 @@ def test_the_required_checks_come_from_the_branch_protection_source() -> None:
     assert "Verify (ubuntu-24.04)" in names and "Workflow security (zizmor)" in names
     socket = [app for name, app in required if name.startswith("Socket Security")]
     assert socket and set(socket) == {am.REQUIRED_APP_CHECK_APP}
-    assert am.OWN_CHECK_NAME not in names
+    assert "Dependabot auto-merge" not in names
 
 
-# --- the loop -----------------------------------------------------------------------------------
+# --- the sweep ----------------------------------------------------------------------------------
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.now += seconds
-        assert self.now < 10**6, "the loop never gave up"
-
-
-def _loop(looks: list[Any], deps: Any = None, merge_error: bool = False) -> tuple[int, list[Any]]:
+def _sweep(
+    looks: dict[int, Any], numbers: Any = None, merge_error: bool = False
+) -> tuple[int, list[Any]]:
     merged: list[Any] = []
-    clock = _Clock()
-    queue = list(looks)
+
+    def candidates(repo: str) -> list[int]:
+        if isinstance(numbers, Exception):
+            raise numbers
+        return list(looks) if numbers is None else numbers
 
     def look(repo: str, number: int) -> Any:
-        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        item = looks[number]
         if isinstance(item, Exception):
             raise item
         return item
@@ -424,62 +610,68 @@ def _loop(looks: list[Any], deps: Any = None, merge_error: bool = False) -> tupl
     def do_merge(repo: str, number: int, sha: str) -> None:
         if merge_error:
             raise subprocess.CalledProcessError(1, ["gh"])
-        merged.append((repo, number, sha))
+        merged.append((number, sha))
 
-    code = am.run(
-        REPO_NAME,
-        7,
-        [_dep()] if deps is None else deps,
-        wait_minutes=10,
-        look=look,
-        do_merge=do_merge,
-        sleep=clock.sleep,
-        clock=clock,
-        poll_seconds=60,
-    )
+    code = am.sweep(REPO_NAME, candidates=candidates, look=look, do_merge=do_merge)
     return code, merged
 
 
-def test_the_loop_waits_for_checks_then_merges_the_exact_head() -> None:
+def test_the_sweep_merges_ready_ones_and_leaves_the_rest() -> None:
     waiting = _snap()
     waiting.check_runs[0] = _run(*REQUIRED[0], None)
-    code, merged = _loop([waiting, waiting, _snap()])
-    assert code == 0 and merged == [(REPO_NAME, 7, SHA)]
+    refused = _edit("pr.base.ref", "release")
+    assert _sweep({1: waiting, 2: _snap(), 3: refused}) == (0, [(2, SHA)])
 
 
-def test_the_loop_refuses_without_merging_and_exits_0() -> None:
-    code, merged = _loop([_snap()], deps=[_dep(updateType="version-update:semver-major")])
-    assert (code, merged) == (0, [])
-
-
-def test_the_loop_gives_up_with_an_error_when_checks_never_finish() -> None:
-    waiting = _snap()
-    waiting.check_runs[0] = _run(*REQUIRED[0], None)
-    assert _loop([waiting]) == (1, [])
+def test_the_sweep_with_nothing_to_do_exits_0() -> None:
+    assert _sweep({}) == (0, [])
 
 
 @pytest.mark.parametrize(
     "error",
     [subprocess.CalledProcessError(1, ["gh"]), ValueError("bad json"), KeyError("head")],
 )
-def test_an_unreadable_answer_fails_the_run_without_merging(error: Exception) -> None:
-    assert _loop([error]) == (1, [])
+def test_an_unreadable_answer_fails_the_run_but_the_others_are_still_judged(
+    error: Exception,
+) -> None:
+    assert _sweep({1: error, 2: _snap()}) == (1, [(2, SHA)])
+    assert _sweep({}, numbers=error) == (1, [])
 
 
 def test_a_failed_merge_fails_the_run() -> None:
-    assert _loop([_snap()], merge_error=True) == (1, [])
+    assert _sweep({1: _snap()}, merge_error=True) == (1, [])
 
 
-def test_main_needs_a_repo_and_json_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UPDATED_DEPENDENCIES", json.dumps([_dep()]))
-    assert am.main(["7", "--repo", "not a repo"]) == 2
-    monkeypatch.setenv("UPDATED_DEPENDENCIES", "")
-    assert am.main(["7", "--repo", REPO_NAME]) == 2
+def test_api_text_cannot_start_a_new_log_line(capsys: pytest.CaptureFixture[str]) -> None:
+    hostile = "x\n::error::forged\r\x1b[31m"
+    waiting = _snap()
+    waiting.check_runs[0] = _run(hostile, "github-actions", None)
+    waiting.check_total = len(waiting.check_runs)
+    refused = _snap()
+    refused.reviews.append({"id": 2, "state": "CHANGES_REQUESTED", "user": {"login": hostile}})
+    _sweep({1: waiting, 2: refused, 3: ValueError(hostile)})
+    out = capsys.readouterr().out
+    assert "\n::error::forged" not in out and "\r" not in out and "\x1b" not in out
+    assert am.clean("a\nb\tc") == "a\\x0ab\\x09c"
+
+
+@pytest.mark.parametrize("verdict", ["refuse", "wait"])
+def test_every_reason_printed_is_escaped(
+    verdict: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(am, "decide", lambda snap: (verdict, "x\n::error::forged\r", SHA))
+    assert _sweep({1: _snap()}) == (0, [])
+    out = capsys.readouterr().out
+    assert "\n::error::forged" not in out and "\r" not in out
+    assert "x\\x0a::error::forged\\x0d" in out
+
+
+def test_main_needs_a_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert am.main(["--repo", "not a repo"]) == 2
     calls: list[Any] = []
-    monkeypatch.setenv("UPDATED_DEPENDENCIES", json.dumps([_dep()]))
-    monkeypatch.setattr(am, "run", lambda *args: calls.append(args) or 0)
-    assert am.main(["7", "--repo", REPO_NAME, "--wait-minutes", "3"]) == 0
-    assert calls == [(REPO_NAME, 7, [_dep()], 3.0)]
+    monkeypatch.setattr(am, "sweep", lambda repo: calls.append(repo) or 0)
+    assert am.main(["--repo", REPO_NAME]) == 0
+    assert calls == [REPO_NAME]
 
 
 def test_merge_passes_the_head_and_never_admin_or_auto(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -505,27 +697,33 @@ def _workflow() -> dict[Any, Any]:
     return loaded
 
 
-def test_the_workflow_runs_on_reviews_only_and_never_on_pull_request_target() -> None:
+def test_the_workflow_runs_only_from_main_s_copy_of_itself() -> None:
     wf = _workflow()
     triggers = wf[True]  # PyYAML reads the bare key `on` as True
-    assert set(triggers) == {"pull_request_review"}
+    # Neither trigger takes the workflow file, or any input, from a pull request.
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert triggers["workflow_dispatch"] is None
+    assert triggers["schedule"] == [{"cron": "11,41 * * * *"}]
     assert wf["permissions"] == {}
+    assert wf["concurrency"]["cancel-in-progress"] is False
 
 
-def test_the_workflow_job_is_dependabot_scoped_and_runs_main_s_code() -> None:
+def test_the_write_token_job_runs_no_action_and_no_pull_request_input() -> None:
     (job,) = _workflow()["jobs"].values()
-    assert job["name"] == am.OWN_CHECK_NAME
-    assert "dependabot[bot]" in job["if"] and "github.repository" in job["if"]
-    assert set(job["permissions"]) == {"contents", "pull-requests", "checks", "statuses"}
+    assert job["name"] == "Dependabot auto-merge"
+    assert job["if"] == (
+        "github.repository == 'kphutt/gdmutant' && github.ref == 'refs/heads/main'"
+    )
+    assert job["permissions"] == {
+        "contents": "write",
+        "pull-requests": "write",
+        "checks": "read",
+        "statuses": "read",
+    }
     steps = job["steps"]
-    assert steps[0]["uses"].startswith("dependabot/fetch-metadata@")
-    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
-    assert checkout["with"]["persist-credentials"] is False
+    assert all("uses" not in step for step in steps)
     for step in steps:
-        if "uses" in step:
-            ref = step["uses"].split("@", 1)[1]
-            assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref), step["uses"]
-    run = steps[-1]["run"]
-    assert "dependabot_automerge.py" in run and "${{" not in run
-    assert "--admin" not in run and "--auto" not in run
+        assert "${{" not in step["run"], step["name"]
+    assert steps[-1]["env"] == {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+    assert steps[-1]["run"] == "python3 scripts/dependabot_automerge.py"
+    assert "GH_TOKEN" not in steps[0].get("env", {})

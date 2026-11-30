@@ -1,40 +1,41 @@
 #!/usr/bin/env python3
-"""Merge a Dependabot uv lockfile patch or minor update once Litmus has reviewed its exact head.
+"""Merge Dependabot uv lockfile patch and minor updates once Litmus has reviewed their exact head.
 
-`.github/workflows/dependabot-automerge.yml` runs this when a review lands on a Dependabot pull
-request (GM-20). It merges only when every one of these holds, read fresh from the GitHub API on
-each look, and it merges nothing on any doubt:
+`.github/workflows/dependabot-automerge.yml` runs this on a schedule, from `main`'s copy of this
+file (GM-20). Each run looks once at every open pull request on a `dependabot/uv/` branch and merges
+one only when all of these hold, read fresh from the GitHub API. On any doubt it merges nothing,
+and the next run looks again.
 
 - The pull request is open, not a draft, opened by `dependabot[bot]` from a branch in this
-  repository that starts `dependabot/uv/`, and aimed at `main`. Every commit on it is authored by
-  `dependabot[bot]` and carries a signature GitHub verified, and `uv.lock` is the only file it
-  changes.
-- Dependabot's own metadata (the `dependabot/fetch-metadata` action, run by the workflow) names at
-  least one dependency, and every one of them is a semver patch or minor update in the `uv`
-  ecosystem. A dependency with no update type, or any other ecosystem, refuses.
+  repository that starts `dependabot/uv/`, and aimed at `main`. It has exactly one commit, authored
+  by `dependabot[bot]` with a signature GitHub verified, and `uv.lock` is the only file it changes.
+- What `uv.lock` actually changes matches what the commit claims. Both lockfiles (at the merge base
+  and at the head) are parsed. The set of packages is the same. Every package that changed is
+  named in the commit message's `Updates`/`Bumps` lines with the same old and new versions, and
+  every named package changed. Each change is a patch or minor bump by this script's own
+  comparison of plain release versions (anything else, a pre-release included, refuses). No
+  package's `source` changed, no download URL moved to a different host, and nothing outside the
+  package list changed.
 - Litmus has reviewed the current head: a review by `LITMUS_LOGIN` whose `commit_id` is the head
-  SHA, whose body carries the "Automated review" banner and a `Head <sha>` line that is a prefix of
-  the same SHA, and whose score is 5/5 with no P1, P2 or P3 finding. Every such review on the head
-  has to pass, not just the newest. No review on the pull request may be requesting changes.
-- Every review thread is resolved, read through GraphQL, which fails closed past one page.
+  SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line that is a
+  prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and exactly one
+  `P1 n, P2 n, P3 n` line (all zero). Every such review on the head has to pass, not just the
+  newest. No review on the pull request may be requesting changes.
+- Every review thread is resolved, read through GraphQL, which refuses past one page.
 - Every required check, derived from the workflow files by `scripts/harden_github.py` (the script
   that sets branch protection), has a successful newest run from the expected app on the head, and
-  no other check or commit status on it is failing or still running, apart from this job's own.
+  no other check or commit status on it is failing or still running.
 
-While a check is still running it waits, up to `--wait-minutes`. It then merges with
-`gh pr merge --squash --match-head-commit <sha>`, so GitHub refuses the merge if the head moved
-after the last look. It never passes `--admin` and never enables auto-merge: auto-merge would merge
-whatever head the pull request has when its checks pass, which can be a commit Litmus never saw.
+It merges with `gh pr merge --squash --match-head-commit <sha>`, so GitHub refuses the merge if the
+head moved after the look. It never passes `--admin` and never enables auto-merge, which would merge
+whatever head the pull request has when its checks pass, possibly a commit Litmus never saw.
 
-A refusal (not eligible, a failed check, a review score below 5/5, a branch behind `main`) exits 0
-with a notice, since the pull request then simply waits for a person. Anything it cannot read, and
-a wait that runs out, exits 1.
+A pull request that is not ready yet, or never will be, is reported and left alone. The run exits 1
+only when an answer could not be read or a merge failed.
 
 Usage::
 
-    python3 scripts/dependabot_automerge.py <pr-number> [--repo owner/name] [--wait-minutes N]
-
-`UPDATED_DEPENDENCIES` must hold fetch-metadata's `updated-dependencies-json` output.
+    python3 scripts/dependabot_automerge.py [--repo owner/name]
 """
 
 from __future__ import annotations
@@ -45,11 +46,12 @@ import os
 import re
 import subprocess
 import sys
-import time
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -57,20 +59,17 @@ import harden_github  # noqa: E402  (a sibling script, found through the line ab
 
 # The dials. Each one only narrows what merges; widening any of them is a maintainer decision,
 # recorded in the pull request that changes it.
-ALLOWED_UPDATE_TYPES = frozenset({"version-update:semver-patch", "version-update:semver-minor"})
-ALLOWED_ECOSYSTEMS = frozenset({"uv"})
+ALLOWED_BUMPS = frozenset({"patch", "minor"})
+BRANCH_PREFIX = "dependabot/uv/"  # the ecosystem: Dependabot names each branch after it
 ALLOWED_FILES = frozenset({"uv.lock"})
 LITMUS_LOGIN = "kphutt"
 REQUIRED_SCORE = 5.0
 
 DEPENDABOT_LOGIN = "dependabot[bot]"
-BRANCH_PREFIX = "dependabot/uv/"
 BASE_BRANCH = "main"
 LITMUS_BANNER = "Automated review"
+LOCKFILE = "uv.lock"
 
-#: The check run this script runs inside. Its own runs (this one, and older ones a newer review
-#: cancelled) are left out of the "is anything else failing or running" look.
-OWN_CHECK_NAME = "Dependabot auto-merge"
 ACTIONS_APP = "github-actions"
 #: The app behind every check in `harden_github.REQUIRED_APP_CHECKS`. A new app check there refuses
 #: every merge here until this names its app too.
@@ -84,11 +83,17 @@ MERGE, WAIT, REFUSE = "merge", "wait", "refuse"
 _HEAD_LINE = re.compile(r"^Head ([0-9a-f]{7,40})\.?\s*$", re.MULTILINE)
 _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 _COUNTS = re.compile(r"P1 (\d+), P2 (\d+), P3 (\d+)")
+_UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
+_BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
+_METADATA = re.compile(
+    r"^- dependency-name: (\S+)\n  dependency-version: '?([^'\s]+)'?$", re.MULTILINE
+)
+_RELEASE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 
 
 @dataclass
 class Snapshot:
-    """Everything one look at the pull request read from the API."""
+    """Everything one look at a pull request read from the API."""
 
     pr: dict[str, Any]
     commits: list[dict[str, Any]]
@@ -98,7 +103,14 @@ class Snapshot:
     check_runs: list[dict[str, Any]]
     check_total: int
     status: dict[str, Any]
+    base_lock: str = ""
+    head_lock: str = ""
     required: list[tuple[str, str]] = field(default_factory=list)
+
+
+def clean(text: object) -> str:
+    """`text` with every control character escaped, so an API string cannot start a new log line."""
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in str(text))
 
 
 def required_checks() -> list[tuple[str, str]]:
@@ -108,18 +120,112 @@ def required_checks() -> list[tuple[str, str]]:
     return actions + apps
 
 
-def check_update(dependencies: Any) -> str | None:
-    """Why Dependabot's metadata rules this update out, or None when every dependency is allowed."""
-    if not isinstance(dependencies, list) or not dependencies:
-        return "Dependabot's metadata lists no updated dependency"
-    for dep in dependencies:
-        if not isinstance(dep, dict):
-            return "Dependabot's metadata holds an entry that is not an object"
-        name = dep.get("dependencyName")
-        if dep.get("packageEcosystem") not in ALLOWED_ECOSYSTEMS:
-            return f"{name} is in the {dep.get('packageEcosystem')!r} ecosystem, not uv"
-        if dep.get("updateType") not in ALLOWED_UPDATE_TYPES:
-            return f"{name} is a {dep.get('updateType')!r} update, not a patch or minor one"
+def is_candidate(pr: dict[str, Any]) -> bool:
+    """Whether an open pull request from the list is one this script judges at all."""
+    return (pr.get("user") or {}).get("login") == DEPENDABOT_LOGIN and str(
+        (pr.get("head") or {}).get("ref", "")
+    ).startswith(BRANCH_PREFIX)
+
+
+def normalize(name: str) -> str:
+    """A package name in the form uv.lock writes it (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def bump(old: str, new: str) -> str | None:
+    """ "patch" or "minor" for an upward move between two plain release versions, else None.
+
+    Only 1 to 3 numeric parts count as a plain release. A pre-release, post-release, dev, local or
+    epoch version, or a fourth part, returns None, and so does a major bump or a downgrade.
+    """
+    a, b = _RELEASE.fullmatch(old), _RELEASE.fullmatch(new)
+    if not a or not b:
+        return None
+    x = tuple(int(part or 0) for part in a.groups())
+    y = tuple(int(part or 0) for part in b.groups())
+    if y <= x or y[0] != x[0]:
+        return None
+    return "minor" if y[1] != x[1] else "patch"
+
+
+def claims(message: str) -> dict[str, tuple[str, str]] | str:
+    """The updates Dependabot's commit message names, as {name: (old, new)}, or why it can't tell.
+
+    A grouped update lists each package on an "Updates `name` from A to B" line; a single update
+    says "Bumps [name](link) from A to B." in its place. The `updated-dependencies` block must
+    name the same packages, at the same new versions.
+    """
+    found = _UPDATES.findall(message) or _BUMPS.findall(message)
+    if not found:
+        return "the commit message names no update"
+    named: dict[str, tuple[str, str]] = {}
+    for name, old, new in found:
+        key = normalize(name)
+        if key in named:
+            return f"the commit message names {name} twice"
+        named[key] = (old, new)
+    metadata = {normalize(name): version for name, version in _METADATA.findall(message)}
+    if set(metadata) != set(named):
+        return "the commit's metadata block names other packages than its Updates lines"
+    for key, version in metadata.items():
+        if version != named[key][1]:
+            return f"the commit's metadata gives {key} {version}, its text {named[key][1]}"
+    return named
+
+
+def _packages(text: str, side: str) -> tuple[dict[str, Any], dict[str, dict[str, Any]]] | str:
+    try:
+        lock = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return f"uv.lock at the {side} does not parse: {exc}"
+    packages = lock.pop("package", None)
+    if not isinstance(packages, list) or not packages:
+        return f"uv.lock at the {side} lists no packages"
+    by_name: dict[str, dict[str, Any]] = {}
+    for package in packages:
+        name = normalize(str(package.get("name", "")))
+        if not name or name in by_name:
+            return f"uv.lock at the {side} has a missing or repeated package name {name!r}"
+        by_name[name] = package
+    return lock, by_name
+
+
+def _hosts(package: dict[str, Any]) -> set[str]:
+    entries = list(package.get("wheels") or [])
+    if package.get("sdist"):
+        entries.append(package["sdist"])
+    parts = [urlsplit(str(entry.get("url"))) for entry in entries]
+    return {f"{part.scheme}://{part.netloc}" for part in parts}
+
+
+def check_lock(base: str, head: str, named: dict[str, tuple[str, str]]) -> str | None:
+    """Why the lockfile change is not exactly the patch or minor updates named, or None."""
+    before, after = _packages(base, "merge base"), _packages(head, "head")
+    if isinstance(before, str):
+        return before
+    if isinstance(after, str):
+        return after
+    (base_top, old), (head_top, new) = before, after
+    if base_top != head_top:
+        return "uv.lock changes something outside its package list"
+    if set(old) != set(new):
+        added, removed = sorted(set(new) - set(old)), sorted(set(old) - set(new))
+        return f"uv.lock adds {added} and removes {removed}"
+    changed = {name for name in old if old[name] != new[name]}
+    if changed != set(named):
+        return f"uv.lock changes {sorted(changed)}, but the commit names {sorted(named)}"
+    for name in sorted(changed):
+        was, now = old[name], new[name]
+        versions = (str(was.get("version")), str(now.get("version")))
+        if versions != named[name]:
+            return f"{name} moves {versions[0]} to {versions[1]}, not as the commit says"
+        kind = bump(*versions)
+        if kind not in ALLOWED_BUMPS:
+            return f"{name} {versions[0]} to {versions[1]} is not a patch or minor bump"
+        if was.get("source") != now.get("source"):
+            return f"{name} changes its source"
+        if not _hosts(now) <= _hosts(was):
+            return f"{name} downloads from a host it did not use before"
     return None
 
 
@@ -139,13 +245,14 @@ def check_identity(
         return f"the branch does not start with {BRANCH_PREFIX}"
     if base.get("ref") != BASE_BRANCH:
         return f"the pull request does not target {BASE_BRANCH}"
-    if not commits or len(commits) >= PAGE:
-        return f"the pull request has {len(commits)} commits, which this does not judge"
-    for commit in commits:
-        author = (commit.get("author") or {}).get("login")
-        verified = ((commit.get("commit") or {}).get("verification") or {}).get("verified")
-        if author != DEPENDABOT_LOGIN or verified is not True:
-            return f"commit {commit.get('sha')} is not a verified commit by {DEPENDABOT_LOGIN}"
+    if len(commits) != 1:
+        return f"the pull request has {len(commits)} commits, not exactly 1"
+    author = (commits[0].get("author") or {}).get("login")
+    verified = ((commits[0].get("commit") or {}).get("verification") or {}).get("verified")
+    if author != DEPENDABOT_LOGIN or verified is not True:
+        return f"its commit is not a verified commit by {DEPENDABOT_LOGIN}"
+    if commits[0].get("sha") != head.get("sha"):
+        return "its one commit is not the head"
     if not files or len(files) >= PAGE:
         return "the pull request's changed files could not be listed in one page"
     changed = {f.get("filename") for f in files}
@@ -156,14 +263,17 @@ def check_identity(
 
 
 def _score_reason(body: str) -> str | None:
-    scores = [float(s) for s in _SCORE.findall(body)]
-    if not scores:
-        return "has no score"
-    if min(scores) < REQUIRED_SCORE:
-        return f"scores {min(scores):g}/5"
-    for counts in _COUNTS.findall(body):
-        if any(int(n) for n in counts):
-            return f"lists findings (P1 {counts[0]}, P2 {counts[1]}, P3 {counts[2]})"
+    scores = _SCORE.findall(body)
+    if len(scores) != 1:
+        return f"has {len(scores)} scores, not exactly 1"
+    if float(scores[0]) < REQUIRED_SCORE:
+        return f"scores {scores[0]}/5"
+    counts = _COUNTS.findall(body)
+    if len(counts) != 1:
+        return f"has {len(counts)} finding counts lines, not exactly 1"
+    if any(int(n) for n in counts[0]):
+        p1, p2, p3 = counts[0]
+        return f"lists findings (P1 {p1}, P2 {p2}, P3 {p3})"
     return None
 
 
@@ -173,7 +283,7 @@ def check_reviews(reviews: list[dict[str, Any]], head_sha: str) -> str | None:
         return "the pull request has too many reviews to read in one page"
     for review in reviews:
         if review.get("state") == "CHANGES_REQUESTED":
-            return f"{(review.get('user') or {}).get('login')} requested changes"
+            return f"{(review.get('user') or {}).get('login')!r} requested changes"
     litmus = []
     for review in reviews:
         body = review.get("body") or ""
@@ -230,22 +340,16 @@ def check_checks(
         return REFUSE, "could not read every commit status on the head"
     newest = _newest(runs)
     for key, run in newest.items():
-        if key == (OWN_CHECK_NAME, ACTIONS_APP):
-            continue
         if run.get("status") == "completed" and run.get("conclusion") not in PASSING:
-            return REFUSE, f"check {key[0]!r} ended {run.get('conclusion')}"
+            return REFUSE, f"check {key[0]!r} ended {run.get('conclusion')!r}"
     waiting = []
     for name, app in required:
         run = newest.get((name, app))
         if run is None or run.get("status") != "completed":
             waiting.append(name)
         elif run.get("conclusion") != "success":
-            return REFUSE, f"required check {name!r} ended {run.get('conclusion')}"
-    waiting += [
-        key[0]
-        for key, run in newest.items()
-        if key != (OWN_CHECK_NAME, ACTIONS_APP) and run.get("status") != "completed"
-    ]
+            return REFUSE, f"required check {name!r} ended {run.get('conclusion')!r}"
+    waiting += [key[0] for key, run in newest.items() if run.get("status") != "completed"]
     for item in statuses:
         state = item.get("state")
         if state in ("failure", "error"):
@@ -253,21 +357,24 @@ def check_checks(
         if state != "success":
             waiting.append(str(item.get("context")))
     if waiting:
-        return WAIT, f"waiting on {', '.join(sorted(set(waiting)))}"
+        return WAIT, f"waiting on {', '.join(repr(name) for name in sorted(set(waiting)))}"
     return MERGE, ""
 
 
-def decide(snap: Snapshot, dependencies: Any) -> tuple[str, str, str]:
+def decide(snap: Snapshot) -> tuple[str, str, str]:
     """(verdict, reason, head sha) for one look at the pull request."""
     head_sha = str((snap.pr.get("head") or {}).get("sha", ""))
     if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         return REFUSE, "the pull request has no readable head SHA", head_sha
-    for reason in (
-        check_update(dependencies),
-        check_identity(snap.pr, snap.commits, snap.files),
-    ):
-        if reason:
-            return REFUSE, reason, head_sha
+    reason = check_identity(snap.pr, snap.commits, snap.files)
+    if reason:
+        return REFUSE, reason, head_sha
+    named = claims(str((snap.commits[0].get("commit") or {}).get("message", "")))
+    if isinstance(named, str):
+        return REFUSE, named, head_sha
+    reason = check_lock(snap.base_lock, snap.head_lock, named)
+    if reason:
+        return REFUSE, reason, head_sha
     if snap.pr.get("mergeable_state") in ("behind", "dirty"):
         return REFUSE, f"the branch is {snap.pr.get('mergeable_state')} against main", head_sha
     for reason in (check_reviews(snap.reviews, head_sha), check_threads(snap.threads)):
@@ -292,16 +399,32 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
-def _gh(args: list[str]) -> Any:
-    out = subprocess.run(
+def _gh_text(args: list[str]) -> str:
+    return subprocess.run(
         ["gh", *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
-        errors="replace",  # a stray byte must not lose the whole answer
+        errors="strict",  # a lockfile that is not UTF-8 is an error, never a guess
         check=True,
     ).stdout
-    return json.loads(out)
+
+
+def _gh(args: list[str]) -> Any:
+    return json.loads(_gh_text(args))
+
+
+def _lockfile(repo: str, sha: str) -> str:
+    raw = "Accept: application/vnd.github.raw+json"
+    return _gh_text(["api", "-H", raw, f"repos/{repo}/contents/{LOCKFILE}?ref={sha}"])
+
+
+def list_candidates(repo: str) -> list[int]:
+    """The numbers of the open pull requests this script judges. Raises on anything unreadable."""
+    prs = _gh(["api", f"repos/{repo}/pulls?state=open&per_page={PAGE}"])
+    if not isinstance(prs, list) or len(prs) >= PAGE:
+        raise ValueError("could not read every open pull request in one page")
+    return [int(pr["number"]) for pr in prs if is_candidate(pr)]
 
 
 def fetch(repo: str, number: int) -> Snapshot:
@@ -309,6 +432,7 @@ def fetch(repo: str, number: int) -> Snapshot:
     owner, name = repo.split("/")
     pr = _gh(["api", f"repos/{repo}/pulls/{number}"])
     sha = pr["head"]["sha"]
+    compare = _gh(["api", f"repos/{repo}/compare/{pr['base']['sha']}...{sha}"])
     page = f"per_page={PAGE}"
     runs = _gh(["api", f"repos/{repo}/commits/{sha}/check-runs?{page}"])
     return Snapshot(
@@ -333,6 +457,8 @@ def fetch(repo: str, number: int) -> Snapshot:
         check_runs=runs["check_runs"],
         check_total=runs["total_count"],
         status=_gh(["api", f"repos/{repo}/commits/{sha}/status?{page}"]),
+        base_lock=_lockfile(repo, compare["merge_base_commit"]["sha"]),
+        head_lock=_lockfile(repo, sha),
         required=required_checks(),
     )
 
@@ -362,64 +488,60 @@ def merge(repo: str, number: int, sha: str) -> None:
     )
 
 
-def run(
+_ERRORS = (
+    OSError,
+    subprocess.CalledProcessError,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+)
+
+
+def sweep(
     repo: str,
-    number: int,
-    dependencies: Any,
-    wait_minutes: float,
+    candidates: Callable[[str], list[int]] = list_candidates,
     look: Callable[[str, int], Snapshot] = fetch,
     do_merge: Callable[[str, int, str], None] = merge,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-    poll_seconds: float = 30,
 ) -> int:
-    deadline = clock() + wait_minutes * 60
-    while True:
+    """Judge every candidate once. 0 unless an answer was unreadable or a merge failed."""
+    try:
+        numbers = candidates(repo)
+    except _ERRORS as exc:
+        print(f"::error::could not list the open pull requests: {clean(exc)}")
+        return 1
+    print(f"{len(numbers)} open Dependabot uv pull request(s): {numbers}")
+    code = 0
+    for number in numbers:
         try:
-            verdict, reason, sha = decide(look(repo, number), dependencies)
-        except (
-            OSError,
-            subprocess.CalledProcessError,
-            ValueError,
-            LookupError,
-            TypeError,
-            AttributeError,
-        ) as exc:
-            print(f"::error::could not read pull request #{number}: {exc}")
-            return 1
+            verdict, reason, sha = decide(look(repo, number))
+        except _ERRORS as exc:
+            print(f"::error::could not read pull request #{number}: {clean(exc)}")
+            code = 1
+            continue
         if verdict == REFUSE:
-            print(f"::notice::not merging #{number}: {reason}")
-            return 0
-        if verdict == MERGE:
+            print(f"::notice::not merging #{number}: {clean(reason)}")
+        elif verdict == WAIT:
+            print(f"#{number} not yet: {clean(reason)}")
+        else:
             try:
                 do_merge(repo, number, sha)
             except (OSError, subprocess.CalledProcessError) as exc:
-                print(f"::error::merging #{number} at {sha} failed: {exc}")
-                return 1
+                print(f"::error::merging #{number} at {clean(sha)} failed: {clean(exc)}")
+                code = 1
+                continue
             print(f"merged #{number} at {sha}")
-            return 0
-        if clock() >= deadline:
-            print(f"::error::gave up on #{number} after {wait_minutes:g} min: {reason}")
-            return 1
-        print(f"{reason}; checking again in {poll_seconds:.0f}s")
-        sleep(poll_seconds)
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("number", type=int, help="the pull request number")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
-    parser.add_argument("--wait-minutes", type=float, default=40)
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo):
         print("::error::need --repo owner/name (or GITHUB_REPOSITORY)")
         return 2
-    try:
-        dependencies = json.loads(os.environ.get("UPDATED_DEPENDENCIES", ""))
-    except ValueError:
-        print("::error::UPDATED_DEPENDENCIES is not JSON from dependabot/fetch-metadata")
-        return 2
-    return run(args.repo, args.number, dependencies, args.wait_minutes)
+    return sweep(args.repo)
 
 
 if __name__ == "__main__":

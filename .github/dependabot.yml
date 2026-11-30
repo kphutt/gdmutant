@@ -8,8 +8,9 @@
 #
 # A uv patch or minor update that changes only uv.lock merges itself once Litmus has reviewed its
 # exact head and every check has passed (workflows/dependabot-automerge.yml, GM-20). A
-# github-actions update never does. Changing a group or a prefix below can change what that
-# workflow sees, so read scripts/dependabot_automerge.py first.
+# github-actions update never does. That script reads the `Updates`/`Bumps` lines and the
+# `updated-dependencies` block of Dependabot's commit message, so a change to a group, a prefix or
+# the commit-message settings below can stop every merge; read scripts/dependabot_automerge.py first.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
