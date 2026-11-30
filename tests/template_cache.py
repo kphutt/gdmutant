@@ -31,6 +31,12 @@ def start_template_session(root: Path) -> None:
     _TEMPLATES.clear()
 
 
+def scratch_dir() -> Path:
+    """A new, empty directory under this run's template root, for work done once per process."""
+    (root,) = _TEMPLATE_ROOT
+    return Path(tempfile.mkdtemp(dir=root))
+
+
 def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
     """Fill `dest` with a copy of a directory built once per test run, and return what `build`
     returned when it built it.
@@ -44,8 +50,7 @@ def copy_of_template(dest: Path, key: str, build: Callable[[Path], Any]) -> Any:
     ever sees the copy. Anything that must point between the copied files, like a git remote, has to
     be relative for the same reason."""
     if key not in _TEMPLATES:
-        (root,) = _TEMPLATE_ROOT
-        template = Path(tempfile.mkdtemp(dir=root))
+        template = scratch_dir()
         # Built once per process, so its launches are booked as such (`launch_budget.py`).
         with COUNTER.once_per_process(f"template {key}"):
             _TEMPLATES[key] = (template, build(template))

@@ -12,7 +12,7 @@ from typing import Any
 import coverage
 import pytest
 from launch_budget import COUNTER, OUTSIDE, narrowed
-from template_cache import copy_of_template, start_template_session
+from template_cache import copy_of_template, scratch_dir, start_template_session
 
 from gdmutant.engine.runner import (
     CAPTURE_ENCODING,
@@ -154,6 +154,90 @@ def _isolate_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
     code included) acts on its own tmp repo, never the repo of a hook that spawned pytest."""
     for var in _GIT_ENV_LEAKS:
         monkeypatch.delenv(var, raising=False)
+
+
+#: `subprocess.run` as the suite found it, so a test that swapped it for a fake can be told apart.
+_REAL_RUN = subprocess.run
+
+#: What git answered, once per process, when `cli._git_backup` asked about a file in a directory
+#: with no repository above it. Empty until first asked; ``[None]`` when that answer could not be
+#: had (git missing, or the temporary directory sits inside a repository).
+_NOT_A_REPO: list[subprocess.CompletedProcess[str] | None] = []
+
+
+def _outside_any_repo(path: str) -> bool:
+    """Whether no directory from `path`'s own up to the root holds a ``.git``. git then has no
+    repository to find, so its answer cannot depend on the file: it is "not a git repository"."""
+    folder = Path(os.path.realpath(path)).parent
+    return not any((d / ".git").exists() for d in (folder, *folder.parents))
+
+
+def _not_a_repo_answer(git_backup: Callable[[str], Any]) -> subprocess.CompletedProcess[str] | None:
+    """git's real answer to `git_backup` (the real `cli._git_backup`) outside any repository,
+    recorded once per process."""
+    if not _NOT_A_REPO:
+        from gdmutant import cli
+
+        probe = scratch_dir() / "probe.gd"
+        probe.write_text("", encoding="utf-8")
+        recorded: list[subprocess.CompletedProcess[str]] = []
+
+        def record(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            recorded.append(_REAL_RUN(*args, **kwargs))
+            return recorded[-1]
+
+        answer = None
+        if _outside_any_repo(str(probe)):
+            with COUNTER.once_per_process("git's answer outside any repository"):
+                _with_run(cli, record, lambda: git_backup(str(probe)))
+            if recorded and recorded[0].returncode != 0:
+                answer = recorded[0]
+        _NOT_A_REPO.append(answer)
+    return _NOT_A_REPO[0]
+
+
+def _with_run[T](module: Any, run: Callable[..., Any], call: Callable[[], T]) -> T:
+    """`call()` with `module`'s own name `subprocess` pointing at a stand-in whose `run` is `run`.
+    Only that module's view changes, so a thread elsewhere starting a process is unaffected."""
+    real = module.subprocess
+    module.subprocess = type("RecordedSubprocess", (), {"run": staticmethod(run)})
+    try:
+        return call()
+    finally:
+        module.subprocess = real
+
+
+@pytest.fixture(autouse=True)
+def _git_status_outside_a_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: answer gdmutant's pre-run ``git status`` for a source with no repository above it
+    from git's own answer, recorded once per process, instead of starting git again.
+
+    Most tests run gdmutant on a file in a bare temporary directory, so before each run
+    `cli._git_backup` asks git about it and git says "not a git repository", the same every time:
+    the suite started git over a hundred times for that one answer. The function itself still runs
+    whole, in-process, on the recorded result, so every decision it makes from git's answer is the
+    one it makes for real. A source with a ``.git`` anywhere above it, and any test that swapped
+    `subprocess.run` for a fake or spy of its own, gets the real call. The tests of `_git_backup`
+    itself import it by name, so they always run git for real."""
+    from gdmutant import cli
+
+    real = cli._git_backup
+
+    def backup(source_path: str) -> Any:
+        if subprocess.run is not _REAL_RUN or not _outside_any_repo(source_path):
+            return real(source_path)
+        answer = _not_a_repo_answer(real)
+        if answer is None:
+            return real(source_path)
+
+        def run(command: Sequence[str], *args: Any, **kwargs: Any) -> Any:
+            if list(command[:2]) != ["git", "status"]:
+                return _REAL_RUN(command, *args, **kwargs)
+            return answer
+
+        return _with_run(cli, run, lambda: real(source_path))
+
+    monkeypatch.setattr(cli, "_git_backup", backup)
 
 
 def shares_nothing(_copy_dir: str, _token: str) -> None:

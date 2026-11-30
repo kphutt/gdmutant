@@ -758,7 +758,13 @@ def _tracked_files() -> list[Path]:
     `git ls-files` rather than a walk: a new directory is in scope the moment it is committed,
     and there is no ignore list here to fall out of date. Git failing raises instead of returning
     nothing, because "no answer" and "no files" are different facts and only one of them is safe.
+
+    An answer is kept for the rest of the run, per root: a dozen checks read the same list, and
+    nothing in the suite commits a file. A refusal is never kept, so each check that meets one
+    meets it from git itself.
     """
+    if REPO_ROOT in _TRACKED:
+        return list(_TRACKED[REPO_ROOT])
     try:
         out = subprocess.run(
             ["git", "ls-files", "-z"],
@@ -770,7 +776,12 @@ def _tracked_files() -> list[Path]:
         ).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
         raise _GitCannotAnswer(str(exc)) from exc
-    return [REPO_ROOT / name for name in out.split("\0") if name]
+    _TRACKED[REPO_ROOT] = [REPO_ROOT / name for name in out.split("\0") if name]
+    return list(_TRACKED[REPO_ROOT])
+
+
+#: `_tracked_files`'s answers so far, by the root git was asked about.
+_TRACKED: dict[Path, list[Path]] = {}
 
 
 def _scan_targets() -> list[Path]:
