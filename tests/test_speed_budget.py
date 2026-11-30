@@ -637,6 +637,34 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         },
         "First pins, at the sizes #410 cut the flood tests to.",
     ),
+    (
+        "2026-11-30",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 727.7,
+        },
+        "GM-74: the pool's feeder-bound test holds its workers instead of sleeping 0.45 s, so a "
+        "queue of three per worker fails it every time, not only when the feeder keeps up.",
+    ),
+    (
+        "2026-11-30",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 727.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.0,
+        },
+        "GM-74: pins the literal bounds on event, condition and process waits, now 300 s, "
+        "including the feeder-bound test's 20 s settle wait, which fails a pool that stops "
+        "without settling instead of hanging.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
@@ -665,6 +693,28 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
                     values.append(node.args[2])
             timeouts += sum(_number(value) for value in values)
     return round(slept, 6), round(timeouts, 6)
+
+
+def _literal_wait_bounds(tests: Path) -> float:
+    """Seconds of literal bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a
+    condition, a process) in every test file under `tests` the suite's ratchet counts: a wait that
+    ends only at its bound costs that long, so a bigger one is more fixed work."""
+    bounds = 0.0
+    for path in sorted(tests.glob("test_*.py")):
+        source = path.read_text(encoding="utf-8")
+        if path.name in ENV_GATED or "wait" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            place = {"wait": 0, "wait_for": 1}.get(node.func.attr)
+            if place is None:
+                continue
+            values = [k.value for k in node.keywords if k.arg == "timeout"]
+            if len(node.args) > place:
+                values.append(node.args[place])
+            bounds += sum(_number(value) for value in values)
+    return round(bounds, 6)
 
 
 def _number(node: ast.expr) -> float:
@@ -710,6 +760,9 @@ def measured_work(tests: Path = TESTS) -> dict[str, float]:
         "Godot-runner tail flood, lines per stream": godot["_TAIL_FLOOD_LINES"],
         "seconds slept by tests (literal time.sleep calls)": slept,
         "seconds of runner timeouts set by tests (literal timeout values)": timeouts,
+        "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": (
+            _literal_wait_bounds(tests)
+        ),
     }
 
 
@@ -1060,6 +1113,23 @@ def test_undoing_410s_flood_cut_fails_the_work_pins(tmp_path: Path) -> None:
         "seconds slept by tests (literal time.sleep calls): 2.0, committed 1.0",
         "seconds of runner timeouts set by tests (literal timeout values): 5.0, committed 2.0",
     ]
+
+
+def test_wait_bounds_count_literal_wait_and_wait_for_timeouts(tmp_path: Path) -> None:
+    source = "".join(
+        f"{line}\n"
+        for line in (
+            "done.wait(5)",
+            "state.wait_for(ready, 20.0)",
+            "proc.wait(timeout=60)",
+            "state.wait_for(ready, timeout=1.5)",
+            "state.wait_for(ready)",
+            "done.wait()",
+            "done.wait(limit)",
+        )
+    )
+    (tmp_path / "test_waits.py").write_text(source, encoding="utf-8")
+    assert _literal_wait_bounds(tmp_path) == 86.5
 
 
 def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
