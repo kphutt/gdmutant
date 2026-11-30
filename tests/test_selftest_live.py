@@ -1215,6 +1215,36 @@ def _coverage_project(
     return _imported_copy(tmp_path / name, key, build, addons)
 
 
+def _fixtures(tmp_path: Path, name: str, framework: str) -> Path:
+    """A corpus copy holding every fixture of the deferred and per-file tests below, with
+    `framework`'s test folders, imported (`_coverage_project`).
+
+    One project serves them all, not one each, because each different project costs one more
+    import scan (`_imported_copy`), and each test points its runner at a folder of its own, so the
+    other folders never run. No fixture here adds an autoload, which would run under every test;
+    the tests whose fixtures do keep projects of their own."""
+    return _coverage_project(tmp_path, name, _fixture_files(framework))
+
+
+def _fixture_files(framework: str) -> dict[str, str]:
+    """Every file `_fixtures` writes for `framework`, by path."""
+    ordered = "ordered_test" if framework == "gdunit4" else "ordered_gut"
+    seed_body, _ = _shared_bodies(framework)
+    seeder = _suite(framework, "seeds", "\tShared.seed()\n" + seed_body)
+    return {
+        "split.gd": _SPLIT,
+        **_split_tests(framework),
+        "deferred.gd": _DEFERRED,
+        **(_DEFERRED_GDUNIT if framework == "gdunit4" else _DEFERRED_GUT),
+        "crossing.gd": _CROSSING,
+        **_crossing_tests(framework),
+        "shared.gd": _SHARED,
+        **_coupled_tests(framework, "coupled_test" if framework == "gdunit4" else "coupled_gut"),
+        f"{ordered}/test_a_one.gd": seeder,
+        f"{ordered}/test_b_two.gd": seeder,
+    }
+
+
 def _runner_args(runner: str, tests: str | None = None) -> list[str]:
     if runner == "command":
         return [
@@ -1522,7 +1552,7 @@ def test_deferred_code_a_test_observes_is_never_no_coverage(tmp_path: Path, runn
         pytest.skip(f"{runner} addon not installed")
     tests = _DEFERRED_GDUNIT if runner == "gdunit4" else _DEFERRED_GUT
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, "deferred", {"deferred.gd": _DEFERRED, **tests})
+    project = _fixtures(tmp_path, "deferred", runner)
     off, on, _, _ = _both_ways(tmp_path, project, "deferred.gd", _runner_args(runner, test_dir))
     _assert_two_sided(off, on)
     statuses = _statuses(on)
@@ -1691,7 +1721,7 @@ def test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it(
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"split-{runner}", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, f"split-{runner}", runner)
     args = _runner_args(runner, test_dir)
     off, off_report = _gdmutant(project, "split.gd", args, tmp_path / f"{runner}-off.json")
     assert off.returncode == 0, off.stdout + off.stderr
@@ -1721,7 +1751,7 @@ def _split_per_file(runner: str, tmp_path: Path) -> tuple[MutationRun, list[str]
     def make() -> tuple[MutationRun, list[str]]:
         tests = _split_tests(runner)
         test_dir = "res://" + next(iter(tests)).split("/")[0]
-        project = _coverage_project(tmp_path, f"share-{runner}", {"split.gd": _SPLIT, **tests})
+        project = _fixtures(tmp_path, f"share-{runner}", runner)
         messages: list[str] = []
         result = engine_run(
             str(project),
@@ -1853,7 +1883,7 @@ def test_deferred_code_that_crosses_test_files_runs_every_test_file(
     _skip_without(runner)
     tests = _crossing_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"cross-{runner}", {"crossing.gd": _CROSSING, **tests})
+    project = _fixtures(tmp_path, f"cross-{runner}", runner)
     result = _per_file_run(project, runner, test_dir, self_check=0, target="crossing.gd")
     by_line: dict[int, set[int | None]] = {}
     verdicts: dict[int, set[Verdict]] = {}
@@ -1950,8 +1980,7 @@ def test_a_kill_is_not_believed_when_its_test_files_fail_unmutated(
     decides instead."""
     _skip_without(runner)
     folder = "coupled_test" if runner == "gdunit4" else "coupled_gut"
-    tests = _coupled_tests(runner, folder)
-    project = _coverage_project(tmp_path, f"coupled-{runner}", {"shared.gd": _SHARED, **tests})
+    project = _fixtures(tmp_path, f"coupled-{runner}", runner)
     result = _per_file_run(project, runner, f"res://{folder}", self_check=0, target="shared.gd")
     doubled = [o for o in result.outcomes if o.mutant.span.line == _DOUBLED_LINE]
     assert doubled, "the fixture no longer has a line only the dependent file reaches"
@@ -1976,17 +2005,9 @@ def test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_cover
     what the run still reports."""
     _skip_without(runner)
     folder = "ordered_test" if runner == "gdunit4" else "ordered_gut"
-    seed_body, user_body = _shared_bodies(runner)
-    seeder = _suite(runner, "seeds", "\tShared.seed()\n" + seed_body)
-    project = _coverage_project(
-        tmp_path,
-        f"ordered-{runner}",
-        {
-            "shared.gd": _SHARED,
-            f"{folder}/test_a_one.gd": seeder,
-            f"{folder}/test_b_two.gd": seeder,
-        },
-    )
+    _, user_body = _shared_bodies(runner)
+    # Two seeding suites, `test_a_one` and `test_b_two`, are in the fixture project already.
+    project = _fixtures(tmp_path, f"ordered-{runner}", runner)
     last = _run_order(project, runner, f"res://{folder}")[-1]
     (project / folder / f"{last}.gd").write_text(
         _suite(runner, "uses", user_body), encoding="utf-8", newline="\n"
@@ -2056,7 +2077,7 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
-    project = _coverage_project(tmp_path, f"blind-{runner}", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, f"blind-{runner}", runner)
     with pytest.raises(CoverageSelfCheckFailed) as caught:
         engine_run(
             str(project),
@@ -2090,7 +2111,7 @@ def _split_baseline(runner: str, tmp_path: Path) -> tuple[SuiteResult, dict[str,
     def make() -> tuple[SuiteResult, dict[str, str]]:
         tests = _split_tests(runner)
         test_dir = "res://" + next(iter(tests)).split("/")[0]
-        project = _coverage_project(tmp_path, f"budget-{runner}", {"split.gd": _SPLIT, **tests})
+        project = _fixtures(tmp_path, f"budget-{runner}", runner)
         live = _live_runner(runner, test_dir, imported=False)
         live.prepare(str(project))
         return live.run(str(project)), tests
@@ -2162,9 +2183,7 @@ def test_a_real_per_file_run_budgets_each_mutant_for_its_own_files(
 def test_an_excluded_suite_never_runs_in_the_whole_suite(tmp_path: Path, entry: str) -> None:
     """GdUnit4's ``-i`` takes a bare suite name or a ``res://`` path, and both leave it out."""
     _skip_without("gdunit4")
-    project = _coverage_project(
-        tmp_path, "exclude", {"split.gd": _SPLIT, **_split_tests("gdunit4")}
-    )
+    project = _fixtures(tmp_path, "exclude", "gdunit4")
     # The same suite with nothing left out is the split fixture's shared whole-suite run.
     whole, _ = _split_baseline("gdunit4", tmp_path)
     assert whole.tests == 3
@@ -2181,9 +2200,7 @@ def test_a_mutant_only_an_excluded_suite_reaches_has_no_coverage(tmp_path: Path)
     """Per-file coverage never runs an excluded suite, so a line only it reaches is no coverage,
     and every other mutant still runs only the one file that reaches it."""
     _skip_without("gdunit4")
-    project = _coverage_project(
-        tmp_path, "excl-cov", {"split.gd": _SPLIT, **_split_tests("gdunit4")}
-    )
+    project = _fixtures(tmp_path, "excl-cov", "gdunit4")
     source = (project / "split.gd").read_text(encoding="utf-8")
     result = engine_run(
         str(project),
@@ -2214,10 +2231,10 @@ def test_an_excluded_single_test_never_runs_in_a_per_file_run(tmp_path: Path) ->
     selected run must carry the exclusion too. The excluded test fails, so running it anywhere
     shows up as a refused marker run or a killed mutant that should have survived."""
     _skip_without("gdunit4")
-    tests = _split_tests("gdunit4")
     slow = "\n\nfunc test_slow() -> void:\n\tassert_bool(false).is_true()\n"
-    tests["split_test/test_tripled.gd"] += slow
-    project = _coverage_project(tmp_path, "excl-one", {"split.gd": _SPLIT, **tests})
+    project = _fixtures(tmp_path, "excl-one", "gdunit4")
+    tripled = project / "split_test" / "test_tripled.gd"
+    tripled.write_text(tripled.read_text(encoding="utf-8") + slow, encoding="utf-8", newline="\n")
     source = (project / "split.gd").read_text(encoding="utf-8")
     result = engine_run(
         str(project),
