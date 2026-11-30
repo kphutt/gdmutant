@@ -90,15 +90,29 @@ SWEEP_SENTENCES = {
         rf"minutes \({_N} and {_N}\)"
     ),
     "sharded finished": (
-        rf"Five sharded runs finished: {_N}, {_N}, {_N}, {_N} and {_N} minutes, from the first "
-        r"job starting to the last job ending"
+        rf"seven sharded runs finished on its branch: {_N}, {_N}, {_N}, {_N}, {_N}, {_N} and {_N} "
+        r"minutes, from the first job starting to the last job ending"
     ),
     "sharded finished median": r"to the last job ending \(median " + _N + r"\)",
-    "sharded current design": rf"The last three, {_N}, {_N} and {_N} minutes \(median",
-    "sharded current design median": rf"The last three, [^()]* minutes \(median {_N}\)",
+    "sharded current design": rf"The last five, {_N}, {_N}, {_N}, {_N} and {_N} minutes \(median",
+    "sharded current design median": rf"The last five, [^()]* minutes \(median {_N}\)",
     "sharded failed": rf"Three other runs failed, at {_N}, {_N} and {_N} minutes",
     "sharded waits over 5 min": (
         rf"it was over 5 minutes for three runs: {_N}, {_N} and {_N} minutes"
+    ),
+    "main sharded finished": (
+        rf"its five finished runs took {_N}, {_N}, {_N}, {_N} and {_N} minutes as three changes"
+    ),
+    "main sharded failed": rf"Two failed, at {_N} and {_N} minutes \(runs",
+    "main sharded failed ids": rf"Two failed, at [^(]*\(runs {_N} and {_N}\)",
+    "main sharded waits over 5 min": rf"Two `main` runs waited {_N} and {_N} minutes \(runs",
+    "main sharded wait ids": rf"Two `main` runs waited [^(]*\(runs {_N} and {_N}\)",
+    "main sharded other finished ids": (
+        rf"minutes \(run {_N}, after #427\) and [\d.]+ minutes \(run {_N}, a scheduled run\)"
+    ),
+    "main change table": (
+        rf"pull/423\) \| {_N} \| {_N} min \|.*?pull/427\) \| {_N} \| {_N} min \|"
+        rf".*?pull/432\) \| {_N} \| {_N} min \|"
     ),
     "main time limit hits": (
         rf"show how far they got: ({_N} of {_N}), ({_N} of {_N}), and ({_N} of {_N}) mutants"
@@ -124,7 +138,7 @@ def test_the_report_quotes_the_sweep_figures_the_data_gives(plot: ModuleType) ->
         assert _quoted(sentence, text) == facts[name], f"the report's {name} figures are stale"
     cell = _row("sweep")[3]
     assert re.fullmatch(
-        rf"{_N} min, median of the 5 finished sharded runs; {_N} min, median of the 3 runs of "
+        rf"{_N} min, median of the 7 finished sharded runs; {_N} min, median of the 5 runs of "
         r"the current design",
         cell,
     ), cell

@@ -2,7 +2,7 @@
 
 Each chart shows one CI leg's time against the date, its budget as a dashed line, and the pull
 requests that changed it as labelled vertical lines. The left panel is the whole window. The right
-panel zooms in on 29 Nov 16:00 to 30 Nov 06:00 UTC, the 14 hours in which most of the fixes landed.
+panel zooms in on 29 Nov 16:00 to 30 Nov 13:00 UTC, the 21 hours in which most of the fixes landed.
 
 The SVG is written by hand, with no plotting library, so the output depends only on the CSVs and
 this file. `tests/test_plot_speed_history.py` redraws every chart and compares it with the
@@ -48,12 +48,12 @@ WIDTH, HEIGHT = 820, 390
 TOP, BOTTOM = 104, 304
 LEFT_X = (64, 478)
 RIGHT_X = (522, 800)
-WINDOW = (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 11, 30, 12, tzinfo=UTC))
+WINDOW = (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 11, 30, 13, tzinfo=UTC))
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 # The sharded runs from this one on keep the known timeouts in shards of their own: the design the
 # pull request now proposes. Earlier runs tried other designs.
 CURRENT_SHARD_DESIGN = "2026-11-30T03:18:00Z"
-ZOOM = (datetime(2026, 11, 29, 16, tzinfo=UTC), datetime(2026, 11, 30, 6, tzinfo=UTC))
+ZOOM = (datetime(2026, 11, 29, 16, tzinfo=UTC), datetime(2026, 11, 30, 13, tzinfo=UTC))
 
 
 @dataclass(frozen=True)
@@ -152,10 +152,11 @@ def _style(row: dict[str, str], chart: Chart) -> tuple[str, str]:
     """(series, shape) for one run. Shape is "full", "hollow" or "cross"."""
     if chart.name != "sweep":
         return "main", "full" if row["run_conclusion"] == "success" else "hollow"
-    series = "main" if row["source"] == "main" else "branch"
-    if series == "branch":
-        # A sharded run's merge job checks that every mutant got exactly one verdict, and a
-        # one-runner sweep fails its job when it does not reach N/N, so a success is whole.
+    series = "main" if row["source"].startswith("main") else "branch"
+    if row["source"] != "main":
+        # A sharded run (on main or a branch): its merge job checks that every mutant got exactly
+        # one verdict, and a one-runner sweep fails its job when it does not reach N/N, so a
+        # success is whole.
         return series, "full" if row["run_conclusion"] == "success" else "hollow"
     if not row["mutants_tested"]:
         return series, "cross"
@@ -245,7 +246,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
     )
     out.append(
         f'<text x="{RIGHT_X[0]}" y="{BOTTOM + 36}" font-size="11" fill="{MUTED}">'
-        "Right: 29 Nov 16:00 to 30 Nov 06:00 (shaded at left)</text>"
+        "Right: 29 Nov 16:00 to 30 Nov 13:00 (shaded at left)</text>"
     )
     # Y grid and labels, shared by both panels.
     tick = 0.0
@@ -442,6 +443,8 @@ def sweep_facts() -> dict[str, list[str]]:
     done = [r for r in sharded if r["run_conclusion"] == "success"]
     current = [r for r in done if r["date_utc"] >= CURRENT_SHARD_DESIGN]
     stopped = [r for r in rows if r["source"] == "main" and r["timed_out"] == "yes"]
+    on_main = [r for r in rows if r["source"] == "main-sharded"]
+    main_done = [r for r in on_main if r["run_conclusion"] == "success"]
     return {
         "one-runner finished": [
             _minutes(r["seconds"]) for r in one if r["run_conclusion"] == "success"
@@ -460,6 +463,25 @@ def sweep_facts() -> dict[str, list[str]]:
         ],
         "sharded waits over 5 min": [
             _minutes(r["wait_seconds"]) for r in sharded if float(r["wait_seconds"] or 0) > 300
+        ],
+        "main sharded finished": [_minutes(r["seconds"]) for r in main_done],
+        "main change table": [
+            text
+            for r in (main_done[0], main_done[1], main_done[-1])
+            for text in (r["run_id"], _minutes(r["seconds"]))
+        ],
+        "main sharded other finished ids": [r["run_id"] for r in main_done[2:-1]],
+        "main sharded failed ids": [
+            r["run_id"] for r in on_main if r["run_conclusion"] != "success"
+        ],
+        "main sharded waits over 5 min": [
+            _minutes(r["wait_seconds"]) for r in on_main if float(r["wait_seconds"] or 0) > 300
+        ],
+        "main sharded wait ids": [
+            r["run_id"] for r in on_main if float(r["wait_seconds"] or 0) > 300
+        ],
+        "main sharded failed": [
+            _minutes(r["seconds"]) for r in on_main if r["run_conclusion"] != "success"
         ],
         "main time limit hits": [
             f"{int(r['mutants_tested']):,} of {int(r['mutants_total']):,}"

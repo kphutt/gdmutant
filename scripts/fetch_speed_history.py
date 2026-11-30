@@ -13,14 +13,18 @@ What it collects, for the report's fixed window (`SINCE` to `UNTIL`, UTC):
   leg's step ran (it started and ended). `seconds` is that step's end minus its start.
 - The sweep on `main`: the same for the `Mutation` workflow's `Run mutmut (report mode)` step,
   plus the highest `tested/total` mutant count its job log shows, and whether GitHub stopped the
-  job at its time limit.
+  job at its time limit. From #423 on, a `main` run with a plan job is a sharded sweep instead: it
+  is timed from the first job's start to the last job's end, like the sharded branch runs, with
+  `source` `main-sharded`. A `main` run with no plan job goes the one-runner way and is recorded
+  if its step ran.
 - The sweep on two branches, from `workflow_dispatch` runs: `gm53-mutmut-cache` (one runner, the
   same step) and `gm53-shard` (several shards, timed from the first job's start to the last job's
   end; `wait_seconds` is the run's creation to its first job's start).
 
 Runs that were cancelled or failed are kept, with their conclusion, so nothing that started is
-dropped. A branch that has since been deleted still has its runs; a log GitHub no longer keeps
-(after 90 days) leaves the mutant columns empty.
+dropped, with one exception: a run whose plan job was skipped decided not to sweep, so it is not
+a sweep and is skipped. A branch that has since been deleted still has its
+runs; a log GitHub no longer keeps (after 90 days) leaves the mutant columns empty.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ REPO = Path(__file__).resolve().parent.parent
 DATA = REPO / "docs" / "data"
 API = "repos/kphutt/gdmutant"
 SINCE = "2026-10-01T00:00:00Z"
-UNTIL = "2026-11-30T06:00:00Z"
+UNTIL = "2026-11-30T13:00:00Z"
 
 #: leg -> (workflow name, job name, step name)
 MAIN_LEGS = {
@@ -53,6 +57,7 @@ MAIN_LEGS = {
 }
 SWEEP_JOB = "Mutation testing (mutmut)"  # job names start with this; the rest changed over time
 SWEEP_STEP = "Run mutmut (report mode)"
+PLAN_JOB = "Mutation sweep — plan the shards"  # present only in a sharded sweep
 ONE_RUNNER_BRANCH = "gm53-mutmut-cache"
 SHARDED_BRANCH = "gm53-shard"
 
@@ -166,13 +171,16 @@ def collect() -> dict[str, list[dict[str, Any]]]:
                 if seconds is not None:
                     tables[leg].append({**_base(run), "seconds": seconds})
             continue
-        sweep += _one_runner(run, run_jobs, "main")
+        if any(j["name"].startswith(PLAN_JOB) for j in run_jobs):
+            sweep += _sharded(run, run_jobs, "main-sharded")
+        else:
+            sweep += _one_runner(run, run_jobs, "main")
     for run in runs(branch=ONE_RUNNER_BRANCH, event="workflow_dispatch"):
         if run["name"] == "Mutation":
             sweep += _one_runner(run, jobs(run["id"]), "branch-one-runner")
     for run in runs(branch=SHARDED_BRANCH, event="workflow_dispatch"):
         if run["name"] == "Mutation":
-            sweep += _sharded(run, jobs(run["id"]))
+            sweep += _sharded(run, jobs(run["id"]), "branch-sharded")
     tables["sweep"] = sorted(sweep, key=lambda r: r["date_utc"])
     return tables
 
@@ -194,19 +202,25 @@ def _one_runner(run: dict[str, Any], run_jobs: list[dict[str, Any]], source: str
     return [row]
 
 
-def _sharded(run: dict[str, Any], run_jobs: list[dict[str, Any]]) -> list[dict]:
+def _sharded(run: dict[str, Any], run_jobs: list[dict[str, Any]], source: str) -> list[dict]:
     started = [j["started_at"] for j in run_jobs if j.get("started_at")]
     ended = [j["completed_at"] for j in run_jobs if j.get("completed_at")]
     if not started or not ended:
         return []
     first, last = min(started, key=_when), max(ended, key=_when)
     shards = [j for j in run_jobs if re.search(r"\bshard \d+", j["name"])]
+    # A skipped plan job means the run decided not to sweep, whatever its conclusion (the decide
+    # job runs the suite instead, and that suite can fail). A plan job that ran and failed is kept,
+    # like every other failed run.
+    plan = next((j for j in run_jobs if j["name"].startswith(PLAN_JOB)), None)
+    if plan is not None and plan.get("conclusion") == "skipped":
+        return []
     return [
         {
             **_base(run),
             "seconds": _secs(first, last),
             "timed_out": "no",
-            "source": "branch-sharded",
+            "source": source,
             "wait_seconds": _secs(run["created_at"], first),
             "shards": len(shards),
         }
