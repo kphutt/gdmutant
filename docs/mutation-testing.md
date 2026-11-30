@@ -58,7 +58,10 @@ and why the job deliberately has no job-level `continue-on-error`. Each shard al
 survivor count stays flat for 640 or more mutants in a row, but a shard of about 1,100 mutants can
 barely produce a stretch that long, so that check is only a backstop. The per-shard guard is the
 merge job's drift re-test: every mutant that survived the last sweep and does not survive this one
-is tested again in a fresh process (`scripts/mutmut_shards.py drift`). One the sweep called
+is tested again in a fresh process (`scripts/mutmut_shards.py drift`). A sweep whose restored
+costs match no survivor in an unchanged function (every entry stale, none survived, or every one
+deferred to a later stage) compares nothing and only warns, since a red sweep would save no costs
+and the next one could never compare again. One the sweep called
 killed that survives there fails the job. One it called a timeout, suspicious or a crash that
 survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
 score; confirming timeouts is GM-51's job. A kill that only happens under a shard's load and not
