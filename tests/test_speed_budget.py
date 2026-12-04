@@ -705,11 +705,11 @@ _WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|Gut
 
 
 def _measured_sources(tests: Path) -> list[Path]:
-    """Every file under `tests` whose code the suite's ratchet-counted run executes: each test
-    file, and each module beside them that a test file or `conftest.py` imports, `conftest.py`
-    itself included. Its autouse fixtures run in every test, so a wait there is fixed work as much
-    as one written in a test (the pool's 10 s bound lives there). The env-gated suites are left
-    out, as the ratchet leaves them out."""
+    """Every `.py` file under `tests` except the env-gated suites: each test file and each module
+    beside them, `conftest.py` included. Its autouse fixtures run in every test, so a wait there is
+    fixed work as much as one written in a test (the pool's 10 s bound lives there). A helper is
+    read whether or not a counted test imports it, so one that only an env-gated suite uses is
+    counted too."""
     return [path for path in sorted(tests.glob("*.py")) if path.name not in ENV_GATED]
 
 
