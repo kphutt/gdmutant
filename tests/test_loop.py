@@ -3365,7 +3365,8 @@ def test_ctrl_c_under_jobs_stops_the_running_commands_before_the_copies_go(
     @dataclass
     class InterruptedMidRun:
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
-            if isinstance(threading.current_thread(), CtrlCWhileWaiting):  # a worker
+            # a pool thread; only workers call run
+            if isinstance(threading.current_thread(), CtrlCWhileWaiting):
                 with lock:
                     copies.append(Path(project_dir))
                 running.wait(30)
