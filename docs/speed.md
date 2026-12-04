@@ -449,8 +449,8 @@ stopped at its time limit when GitHub's own note on the job says it exceeded the
 before the first pull request that fixed the leg ([#410](https://github.com/kphutt/gdmutant/pull/410)
 for the suite, [#422](https://github.com/kphutt/gdmutant/pull/422) for the self-tests). "Now" is the
 median of the passing runs after the last fixing pull request merged, up to 5
-([#420](https://github.com/kphutt/gdmutant/pull/420) for the suite). The sweep has no such window,
-because no full sweep finished on `main` in the days before the work. Its figures are the finished
+([#420](https://github.com/kphutt/gdmutant/pull/420) for the suite, [#452](https://github.com/kphutt/gdmutant/pull/452) for the sweep). The sweep has no "before" window,
+because no full sweep finished on `main` in the days before the work. Its other figures are the finished
 runs on the two branches, and the finished sharded runs on `main` since #423. `uv run python scripts/plot_speed_history.py --summary` prints every
 figure above from the CSVs, except the sweep's now figure, which is read from the Actions runs, and
 `tests/test_plot_speed_history.py` checks that this page quotes them, again except that figure.
