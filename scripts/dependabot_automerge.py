@@ -19,7 +19,8 @@ and the next run looks again.
 - An automated review covers the current head: a review by `REVIEW_LOGIN` whose `commit_id` is
   the head SHA, whose body carries the "Automated review" banner, exactly one `Head <sha>` line
   that is a prefix of the same SHA, exactly one score (`N/5`, which must be 5/5) and at least one
-  `P1 n, P2 n, P3 n` line, every one of them all zero, and no P1, P2 or P3 tag anywhere else in
+  `P1 n, P2 n, P3 n` line, every one of them all zero, exactly one `Security pass verdict: clean`
+  line (any other verdict, or none, refuses), and no P1, P2 or P3 tag anywhere else in
   the body (any case, even inside other text). So a clean review that names a tag in prose
   ("no P1 or P2") waits for a person; on the 88 real 5/5 reviews on #340 to #453, 42 of the 56
   clean ones pass and all 32 others refuse. Every such review on the head has to pass, not just
@@ -97,6 +98,10 @@ _COUNTS = re.compile(
 #: or after it ("P10", "2P3") stops it being a tag. Once the strict all-zero counts lines are
 #: cut out of a review, any tag left over refuses it.
 _TAG = re.compile(r"(?<![0-9])P[123](?![0-9])", re.IGNORECASE)
+#: The security-pass line every full review carries. Only `clean` passes; any other verdict, a
+#: second verdict line, or no line at all refuses.
+SECURITY_VERDICT = "clean"
+_SECURITY_LINE = re.compile(r"^Security pass verdict:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -290,6 +295,11 @@ def _score_reason(body: str) -> str | None:
     for p1, p2, p3 in counts:
         if p1 or p2 or p3:
             return f"lists findings (P1 {p1}, P2 {p2}, P3 {p3})"
+    verdicts = _SECURITY_LINE.findall(body)
+    if len(verdicts) != 1:
+        return f"has {len(verdicts)} 'Security pass verdict' lines, not exactly 1"
+    if verdicts[0] != SECURITY_VERDICT:
+        return f"has security pass verdict {verdicts[0]!r}, not {SECURITY_VERDICT!r}"
     return _tag_reason(body)
 
 

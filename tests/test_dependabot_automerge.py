@@ -44,6 +44,7 @@ REVIEW_BODY = (
     "Round 1 of 6: P1 0, P2 0, P3 0\n"
     "Self-check: suspected 0, proved 0, killed 0, demoted 0.\n"
     "Round: 1/6\n"
+    "Security pass verdict: clean\n"
 )
 
 PYPI = {"registry": "https://pypi.org/simple"}
@@ -478,6 +479,29 @@ def test_the_full_head_sha_in_the_body_counts() -> None:
 def test_a_review_without_exactly_one_clean_5_of_5_refuses(body: str, words: str) -> None:
     verdict, reason = _decide(_review(_snap(), body=body))
     assert verdict == am.REFUSE and words in reason
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        (REVIEW_BODY.replace("Security pass verdict: clean\n", ""), "0 'Security pass verdict'"),
+        (REVIEW_BODY.replace("verdict: clean", "verdict: findings"), "'findings'"),
+        (REVIEW_BODY.replace("verdict: clean", "verdict: clean-ish"), "'clean-ish'"),
+        (REVIEW_BODY.replace("Security pass verdict: clean", "Security: clean"), "0 'Security"),
+        (REVIEW_BODY.replace("verdict: clean", "verdict: Clean"), "'Clean'"),
+        (REVIEW_BODY.replace("Security pass", "security pass"), "0 'Security pass verdict'"),
+        (REVIEW_BODY.replace("Security pass", "- Security pass"), "0 'Security pass verdict'"),
+        (REVIEW_BODY + "Security pass verdict: findings\n", "2 'Security pass verdict'"),
+    ],
+)
+def test_a_review_without_exactly_one_clean_security_verdict_refuses(body: str, words: str) -> None:
+    verdict, reason = _decide(_review(_snap(), body=body))
+    assert verdict == am.REFUSE and words in reason
+
+
+def test_a_clean_security_verdict_with_trailing_space_merges() -> None:
+    body = REVIEW_BODY.replace("verdict: clean\n", "verdict: clean  \n")
+    assert _decide(_review(_snap(), body=body)) == (am.MERGE, "")
 
 
 def _without_counts(body: str) -> str:
