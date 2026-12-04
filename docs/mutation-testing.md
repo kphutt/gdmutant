@@ -53,7 +53,9 @@ CI runs mutmut in report mode as a non-blocking job (not a required status check
 surfaces the score on the run summary and never fails the build over survivors or a low score. But
 a *baseline* failure (the suite not running cleanly unmutated, so mutmut evaluates zero mutants)
 is a different thing entirely: that's a real defect, not an advisory signal, so it fails the job (and
-the run) for real. See `.github/workflows/mutation.yml`'s header comment for why that split exists
+the run) for real. A sweep where more mutants timed out than the cap in `TIMEOUTS_LOG`
+(`scripts/check_mutmut_stats.py`) fails the merge job too: that is the sweep's speed guard, not a
+judgment of the score. See `.github/workflows/mutation.yml`'s header comment for why that split exists
 and why the job deliberately has no job-level `continue-on-error`. Each shard also fails when its
 survivor count stays flat for 640 or more mutants in a row, but a shard of about 1,100 mutants can
 barely produce a stretch that long, so that check is only a backstop. The per-shard guard is the
@@ -101,7 +103,9 @@ no number from such a sweep goes into the notes, the README or a badge. It count
 `.meta` files beside the stats file, and fails with no score when they hold a different number of
 mutants than the stats file counts. With nothing pending, which is every sweep today, that is
 killed / (killed + survived), printed as before
-([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A pull request never gets a
+([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). It also fails the sweep
+when more mutants timed out than the cap in its `TIMEOUTS_LOG` (3 today), naming each one
+([speed.md](speed.md#the-guards-that-keep-it-fast)). A pull request never gets a
 sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
 review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
 Only a push to `main` (a change that already landed) can trigger the full sweep, and even then only

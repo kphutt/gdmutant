@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib.util
 import os
 import re
 import subprocess
@@ -834,14 +835,20 @@ def _logs() -> dict[str, tuple[Path, tuple[Any, ...]]]:
     import test_selftest_live as live
 
     here = Path(__file__)
+    stats_script = REPO / "scripts" / "check_mutmut_stats.py"
+    spec = importlib.util.spec_from_file_location("check_mutmut_stats", stats_script)
+    assert spec and spec.loader
+    stats_check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stats_check)
     return {
         "RATCHET_LOG": (here, RATCHET_LOG),
         "WORK_LOG": (here, WORK_LOG),
         "RUNS_LOG": (Path(live.__file__), live.RUNS_LOG),
+        "TIMEOUTS_LOG": (stats_script, stats_check.TIMEOUTS_LOG),
     }
 
 
-@pytest.mark.parametrize("name", ["RATCHET_LOG", "WORK_LOG", "RUNS_LOG"])
+@pytest.mark.parametrize("name", ["RATCHET_LOG", "WORK_LOG", "RUNS_LOG", "TIMEOUTS_LOG"])
 def test_every_change_to_a_work_count_says_why(name: str) -> None:
     _, log = _logs()[name]
     latest = (datetime.now(UTC) + timedelta(hours=14)).date()  # the latest date anywhere now
@@ -920,12 +927,13 @@ MOVED_LOGS: dict[tuple[str, str], tuple[str, str]] = {}
 _LOG_NAME = re.compile(r"^([A-Z][A-Z0-9_]*_LOG)\s*[:=]", re.MULTILINE)
 
 
-def _read_base(base: str) -> dict[str, str] | None:
-    """Every test file at `base`, by path, or None when git has no `base`.
+def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
+    """Every test file at `base`, and each file `extra` names that the base has, by path, or None
+    when git has no `base`.
 
     One ``git cat-file --batch`` process, asked one object at a time, so the suite's launch count
     is the same whatever the checkout holds: the base itself, then its ``tests`` tree, then each
-    Python file that tree lists."""
+    Python file that tree lists, then each of `extra`."""
     proc = subprocess.Popen(
         ["git", "cat-file", "--batch"],
         cwd=REPO,
@@ -959,6 +967,10 @@ def _read_base(base: str) -> dict[str, str] | None:
                 source = ask(f"{base}:{path}")
                 if source is not None:
                     files[path] = source.decode("utf-8", errors="replace")
+        for path in extra:
+            source = ask(f"{base}:{path}")
+            if source is not None:
+                files[path] = source.decode("utf-8", errors="replace")
         return files
     finally:
         proc.stdin.close()
@@ -1006,13 +1018,16 @@ def test_no_work_count_log_line_on_main_is_rewritten() -> None:
     if launch_budget.mutation_copy(REPO):
         pytest.skip("a mutation tool's copy of the tree has no history to compare with")
     base = log_base()
-    base_files = _read_base(base)
+    logs = {name: (path.relative_to(REPO).as_posix(), log) for name, (path, log) in _logs().items()}
+    # A log kept outside tests/ (the sweep's, in its script) is read at the base by its own path.
+    outside = tuple(sorted({path for path, _ in logs.values() if not path.startswith("tests/")}))
+    base_files = _read_base(base, outside)
     if base_files is None:
         outcome, why = missing_base(base, bool(os.environ.get("GDMUTANT_LOG_BASE", "").strip("0 ")))
         if outcome == "fail":
             pytest.fail(why)
         pytest.skip(why)
-    logs = {name: (path.relative_to(REPO).as_posix(), log) for name, (path, log) in _logs().items()}
+    assert outside == ("scripts/check_mutmut_stats.py",)
     assert history_problems(base_files, logs) == [], f"against {base}"
 
 
@@ -1033,6 +1048,19 @@ def test_a_log_moved_to_another_file_cannot_rewrite_its_history() -> None:
         "RUNS_LOG rewrites a line that tests/test_selftest_live.py has at the base; add a new "
         "line instead"
     ]
+
+
+def test_the_sweeps_timeout_log_in_its_script_cannot_rewrite_its_history() -> None:
+    """The log outside tests/: read at the base by its own path, it only grows there too."""
+    script = "scripts/check_mutmut_stats.py"
+    first = ("2026-12-04", 3, "First cap here.")
+    at_base = {script: f"TIMEOUTS_LOG: tuple = ({first!r},)\n"}
+    raised = ((first[0], 5, "Rewritten in place."),)
+    assert history_problems(at_base, {"TIMEOUTS_LOG": (script, raised)}, moved={}) == [
+        f"TIMEOUTS_LOG rewrites a line that {script} has at the base; add a new line instead"
+    ]
+    grown = (first, ("2026-12-05", 5, "Two more accepted."))
+    assert history_problems(at_base, {"TIMEOUTS_LOG": (script, grown)}, moved={}) == []
 
 
 def test_a_renamed_log_is_caught_and_a_new_one_passes() -> None:

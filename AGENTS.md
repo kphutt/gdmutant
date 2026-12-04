@@ -58,8 +58,9 @@ A whole `uv run pytest` ends with a ratchet on the number of processes the suite
 the live self-test ends each session by checking its gdmutant runs against a committed number
 (`RUNS_LOG` in `tests/test_selftest_live.py`). Both fail when the count goes up. On CI they also
 fail when it goes down, and name the lower number to commit. `WORK_LOG` pins the flood sizes,
-sleeps and timeouts the suite's tests use. Change any of these numbers only by adding a log line
-that says why. `ci.yml`'s Verify runs the suite with `--numprocesses=auto` (pytest-xdist), and the
+sleeps and timeouts the suite's tests use. The full mutation sweep fails when more mutants timed
+out than the cap in `TIMEOUTS_LOG` (`scripts/check_mutmut_stats.py`). Change any of these numbers
+only by adding a log line that says why. `ci.yml`'s Verify runs the suite with `--numprocesses=auto` (pytest-xdist), and the
 ratchet adds up what each worker counted, so a launch that happens once per process and is then
 reused (a template, a cached answer) has to be booked as such (`COUNTER.once_per_process` in
 `tests/launch_budget.py`), or the count would depend on which worker ran which test.

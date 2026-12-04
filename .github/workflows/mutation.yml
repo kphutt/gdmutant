@@ -38,6 +38,8 @@ name: Mutation
 #     neutralized inline (`|| true`) before the checks run.
 #   - The baseline itself fails (the suite doesn't run cleanly unmutated): mutmut evaluates ZERO
 #     mutants. That's a real defect, and every shard checks for it explicitly.
+# A third outcome fails too: more mutants timed out than the cap in TIMEOUTS_LOG
+# (scripts/check_mutmut_stats.py). That is the sweep's speed guard, and it fails the merge job.
 # No job has `continue-on-error: true`: it would turn every step failure, the loud baseline checks
 # included, into a green run (a real baseline failure once went unnoticed on `main` for hours that
 # way).
@@ -484,9 +486,13 @@ jobs:
         run: |
           uv run mutmut export-cicd-stats || true
           # check_mutmut_stats.py explains why `total == 0` is the wrong test (it counts every
-          # generated mutant) and fails when no mutant got an outcome.
-          uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY"
+          # generated mutant) and fails when no mutant got an outcome. It is also the sweep's speed
+          # guard: it fails when more mutants timed out than its TIMEOUTS_LOG allows. The shard
+          # summary is written either way, and the step then fails with the check's status.
+          status=0
+          uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY" || status=$?
           uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       # Each mutant's measured cost, for the next plan. Not on a pull request (which never sweeps),
       # and only after a merge that passed every check. Each save gets its own key.
