@@ -32,7 +32,8 @@ code, the one safe rule we tried re-tested 98% of the mutants on a typical **pus
 
 Each **leg** is one timed part of CI. "Before" and "now" are **medians** of runs on `main`, computed
 from the committed data by one rule for every leg (see
-[How the numbers were measured](#how-the-numbers-were-measured)). The now figures rest on five
+[How the numbers were measured](#how-the-numbers-were-measured)), except the sweep's now figure (see
+[Open problems](#open-problems)). The now figures rest on five
 runs each, all from one day, 2026-11-30, except the sweep's, which rest on runs up to 2026-12-04. The pull-request column is the median the fixing pull request measured on its
 own branch before it merged: different runs, in a different window.
 
@@ -42,7 +43,7 @@ own branch before it merged: different runs, in a different window.
 | Test suite, Windows CI <!-- suite-windows --> | 349 s | 76 s (n=5) | 70 s, median of 5 (59 to 77 s) | 100 s | 5 to 12 s | [#410](https://github.com/kphutt/gdmutant/pull/410), [#420](https://github.com/kphutt/gdmutant/pull/420) |
 | Live self-test, GdUnit4 <!-- selftest-gdunit4 --> | 543 s | 113 s (n=5) | 112 s, median of 5 (111 to 149 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
 | Live self-test, GUT <!-- selftest-gut --> | 417 s | 98 s (n=5) | 82 s, median of 5 (71 to 83 s) | 120 s | about 20 s | [#422](https://github.com/kphutt/gdmutant/pull/422) |
-| Full mutation sweep <!-- sweep --> | 58.4 and 84.0 min, the 2 of 5 one-runner sweeps on a branch that finished | 12.5 min, median of the 5 sharded runs on `main` since #452 (12.5, 12.8, 11.9, 12.6, 12.4) | 25.7 min, median of the 7 finished sharded runs; 24.9 min, median of the 5 runs of the current design | 20 min, at most 3 timeouts | about 13 min | [#423](https://github.com/kphutt/gdmutant/pull/423), [#427](https://github.com/kphutt/gdmutant/pull/427), [#432](https://github.com/kphutt/gdmutant/pull/432) |
+| Full mutation sweep <!-- sweep --> | 58.4 and 84.0 min, the 2 of 5 one-runner sweeps on a branch that finished | 12.5 min, median of the 5 sharded runs on `main` since #452 (12.5, 12.8, 11.9, 12.6, 12.4) | 25.7 min, median of the 7 finished sharded runs; 24.9 min, median of the 5 runs of the current design | 20 min, at most 3 timeouts | about 13 min | [#423](https://github.com/kphutt/gdmutant/pull/423), [#427](https://github.com/kphutt/gdmutant/pull/427), [#432](https://github.com/kphutt/gdmutant/pull/432), [#452](https://github.com/kphutt/gdmutant/pull/452) |
 
 Each **budget** is at most ten times the upper end of the leg's **floor**, the fastest that leg could
 run under any design. Both were recorded on 2026-11-29 in the decisions section of
@@ -427,7 +428,7 @@ One mutation sweep, and what happens on the next push:
 ## How the numbers were measured
 
 **Source.** Every time comes from GitHub Actions: the start and end of one named step in one job,
-read from the Actions API. The data covers 2026-10-01 to 2026-11-30 13:00, and holds every completed
+read from the Actions API. The data covers 2026-10-01 to 2026-11-30 13:00 (the sweep's now figure, from later runs, is not in it), and holds every completed
 run in which the step ran, on `main` from push and schedule events, including failed and cancelled
 runs. Each row names its run, so it can be checked on that run's page.
 `scripts/fetch_speed_history.py` re-collects every CSV with read-only `gh api` calls; run it, then
@@ -451,8 +452,8 @@ median of the passing runs after the last fixing pull request merged, up to 5
 ([#420](https://github.com/kphutt/gdmutant/pull/420) for the suite). The sweep has no such window,
 because no full sweep finished on `main` in the days before the work. Its figures are the finished
 runs on the two branches, and the finished sharded runs on `main` since #423. `uv run python scripts/plot_speed_history.py --summary` prints every
-figure above from the CSVs, and `tests/test_plot_speed_history.py` checks that this page quotes
-them.
+figure above from the CSVs, except the sweep's now figure, which is read from the Actions runs, and
+`tests/test_plot_speed_history.py` checks that this page quotes them, again except that figure.
 
 **Pull-request figures** are each pull request's own measurements on its branch, as its description
 reports them. [#420](https://github.com/kphutt/gdmutant/pull/420) measured 5 runs at commit dfa4be9
