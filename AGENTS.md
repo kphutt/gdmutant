@@ -175,7 +175,8 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
 - **Recurring bug four: a check that reads untrusted text by matching known spellings.** Each round
   finds another variant (markup, invisible or combining characters, entities, look-alike letters).
   Accept one exact form and refuse the rest, or read a machine-readable field. The backlog step's
-  match of `Closes: GM-NN` lines in PR bodies is this shape: accept only that form or `none`.
+  match of `Closes:` lines in PR bodies is this shape: accept only the grammar under "PR format"
+  below (IDs, comma-separated, or `none`) and refuse the rest.
 - **Recurring bug five: the doc form of bug two.** A figure or claim stated in a summary, a table
   cell and a note goes stale in the twin a fix missed. Grep the doc and the docs linking to it for
   the figure, run ID or claim before editing, and update every hit.
