@@ -52,6 +52,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,10 +108,24 @@ _TAG = re.compile(r"(?<![0-9])P[123](?![0-9])", re.IGNORECASE)
 #: second verdict line, or no line at all refuses.
 SECURITY_VERDICT = "clean"
 _SECURITY_LINE = re.compile(r"^Security pass verdict:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
-#: The phrase in any case, with any run of non-word characters or underscores between the words:
-#: spaces, hyphens, markup (`**`, `*`, `_`) and invisible characters such as a zero-width space.
-#: The one strict verdict line holds it once; any further mention anywhere refuses.
-_SECURITY_PHRASE = re.compile(r"security[\W_]+pass[\W_]+verdict", re.IGNORECASE)
+#: The phrase in any case, matched on `_plain(body)`, with any run (zero or more) of non-word
+#: characters or underscores between the words: spaces, hyphens, markup (`**`, `*`, `_`). Zero is
+#: allowed because `_plain` drops an invisible character and leaves no separator behind. The one
+#: strict verdict line holds the phrase once; any further mention anywhere refuses.
+#: Out of scope: look-alike letters from other scripts (a Cyrillic S, say). NFKC folds full-width
+#: forms but not those, and a confusables table is not worth building for a review the project's
+#: own routine posts in a fixed format.
+_SECURITY_PHRASE = re.compile(r"security[\W_]*pass[\W_]*verdict", re.IGNORECASE)
+_MARKUP = re.compile(r"<[^<>]*>|&#?\w+;")
+
+
+def _plain(body: str) -> str:
+    """`body` as a reader sees it: Unicode format characters dropped, NFKC-folded, and HTML tags and
+    entities replaced by a space."""
+    text = "".join(c for c in body if unicodedata.category(c) != "Cf")
+    return _MARKUP.sub(" ", unicodedata.normalize("NFKC", text))
+
+
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -309,7 +324,7 @@ def _score_reason(body: str) -> str | None:
         return f"has {len(verdicts)} 'Security pass verdict' lines, not exactly 1"
     if verdicts[0] != SECURITY_VERDICT:
         return f"has security pass verdict {verdicts[0]!r}, not {SECURITY_VERDICT!r}"
-    if len(_SECURITY_PHRASE.findall(body)) != 1:
+    if len(_SECURITY_PHRASE.findall(_plain(body))) != 1:
         return "mentions 'Security pass verdict' outside its one verdict line"
     return _tag_reason(body)
 
