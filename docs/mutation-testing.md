@@ -68,7 +68,7 @@ or the first after the costs cache is lost, warns that it has no drift guard at 
 only warns, never fails: a shard can hold no survivor for a real reason. One the sweep called
 killed that survives there fails the job. One it called a timeout, suspicious or a crash that
 survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
-score; confirming timeouts is GM-51's job. A kill that only happens under a shard's load and not
+score; the `_run_pool` mutants that still time out are recorded under GM-38. A kill that only happens under a shard's load and not
 alone fails every sweep until its test is made deterministic: that failure names the mutant, and
 `mutmut run <name>` locally reproduces the survive. A flat stretch or a failed re-test usually means mutmut counted
 surviving mutants as killed and the score is wrong. The other cause is a jump in the suite's kill
