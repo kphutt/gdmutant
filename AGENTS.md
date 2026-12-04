@@ -172,20 +172,17 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   mutation baseline instead of skipping it). A test that reads the repository through git or a
   path has to expect that copy, and treat an empty answer there as the copy talking, not a bug to
   chase.
-- **Recurring bug four: a check that reads untrusted text by matching known spellings.** A check
-  over a review body or a comment that lists accepted spellings or separators gets beaten by the
-  next variant each round: markup, invisible or combining characters, entities, look-alike letters.
-  Accept one exact, strict form and refuse everything else (fail closed), or read a
-  machine-readable field instead of free prose.
-- **Recurring bug five: one claim stated in several places, and a fix that updates one.** A doc
-  that gives the same figure or claim in its summary, a table cell, a method note and an Open
-  problems entry goes stale in whichever twin the fix missed. Before editing, grep the whole doc,
-  and the docs that link to it, for the figure, the run ID or the claim, and update every hit.
-- **Recurring bug six: a backlog row whose Next step, followed literally, never reaches its Done
-  when.** A script with a fixed window, a function that skips the case, or a hand-written list of
-  places to edit that misses one. Walk each step against the code before writing the row, and name
-  a search rather than a list. If a design choice is still open, the row is a Needs definition
-  decision row, not Ready to build.
+- **Recurring bug four: a check that reads untrusted text by matching known spellings.** Each round
+  finds another variant (markup, invisible or combining characters, entities, look-alike letters).
+  Accept one exact form and refuse the rest, or read a machine-readable field. The backlog step's
+  match of `Closes: GM-NN` lines in PR bodies is this shape: accept only that form or `none`.
+- **Recurring bug five: the doc form of bug two.** A figure or claim stated in a summary, a table
+  cell and a note goes stale in the twin a fix missed. Grep the doc and the docs linking to it for
+  the figure, run ID or claim before editing, and update every hit.
+- **Recurring bug six: a backlog row whose Next step, followed literally, misses its Done when.**
+  Examples: a script with a fixed window, or a hand-written list of places to edit that misses one.
+  Walk each step against the code, and name a search, not a list. A row with an open design choice
+  is Needs definition, not Ready to build.
 - mutmut runs several pytest sessions in one process; any test cache that outlives a session
   (`functools.cache`, `lru_cache`, module globals) must reset per session, or later sessions test
   stale results. Key it on `template_cache.session_root()`, which is new for every session. Only a
