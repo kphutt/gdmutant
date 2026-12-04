@@ -117,8 +117,9 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   (workflow security). GitHub Actions are SHA-pinned (Dependabot bumps them).
 - Dependabot updates: a uv update that changes only `uv.lock`, in one commit, merges itself when
   every package the lockfile changes is one its commit names, at the named versions, and each is a
-  patch or minor bump. It also needs an automated review that names its exact head and scores it 5/5
-  with no findings and a `Security pass verdict: clean` line, every review thread resolved and every check passed.
+  patch or minor bump. It also needs a fresh automated review posted on its exact head (a review
+  edited in place to name a newer head does not count) that scores it 5/5 with no findings and a
+  `Security pass verdict: clean` line, every review thread resolved and every check passed.
   `.github/workflows/dependabot-automerge.yml` runs `scripts/dependabot_automerge.py` every 30
   minutes from `main`'s copy of both, so no pull request can change the code that holds the merge
   token. Every other update, GitHub Actions bumps included, waits for a person. The allowed bumps,

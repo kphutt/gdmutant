@@ -22,9 +22,10 @@ and the next run looks again.
   `P1 n, P2 n, P3 n` line, every one of them all zero, exactly one `Security pass verdict: clean`
   line (any other verdict, or none, refuses), and no P1, P2 or P3 tag anywhere else in
   the body (any case, even inside other text). So a clean review that names a tag in prose
-  ("no P1 or P2") waits for a person; on the 88 real 5/5 reviews on #340 to #453, 42 of the 56
-  clean ones pass and all 32 others refuse. Every such review on the head has to pass, not just
-  the newest. No review on the pull request may be requesting changes.
+  ("no P1 or P2") waits for a person. Of the 88 real 5/5 reviews on #340 to #453, the tag rule
+  alone passes 42 of the 56 clean ones and refuses all 32 others. None of the 88 has a security
+  pass line, so the full rule passes none of them. Every such review on the head has to pass,
+  not just the newest. No review on the pull request may be requesting changes.
 - Every review thread is resolved, read through GraphQL, which refuses past one page.
 - Every required check, derived from the workflow files by `scripts/harden_github.py` (the script
   that sets branch protection), has a successful newest run from the expected app on the head, and
