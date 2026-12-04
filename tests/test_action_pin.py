@@ -395,12 +395,12 @@ def _outcome_of_scanning() -> tuple[str, str]:
 def test_a_mutation_tools_copy_of_the_tree_still_skips_the_pin_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The exact shape Litmus caught: mutmut's `mutants/` copy has no `.git` of its own, so a `git
-    ls-files` run there walks up to the enclosing real checkout and succeeds -- but answers empty,
-    because nothing under a directory the real repo itself ignores is tracked. An unconditional
-    `assert files` read that as "found nothing useful" and aborted mutmut's baseline entirely
-    (deleting the dogfood score, not lowering it) on every run, since this scan never got the
-    chance to say why. This must skip, and name the reason, instead."""
+    """The exact shape the automated review caught: mutmut's `mutants/` copy has no `.git` of
+    its own, so a `git ls-files` run there walks up to the enclosing real checkout and succeeds
+    -- but answers empty, because nothing under a directory the real repo itself ignores is
+    tracked. An unconditional `assert files` read that as "found nothing useful" and aborted
+    mutmut's baseline entirely (deleting the dogfood score, not lowering it) on every run, since
+    this scan never got the chance to say why. This must skip, and name the reason, instead."""
     monkeypatch.setattr(_MODULE, "REPO", tmp_path / "mutants")
     monkeypatch.setattr(_MODULE, "_tracked_files", list)
     outcome, said = _outcome_of_scanning()
