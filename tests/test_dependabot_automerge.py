@@ -500,6 +500,11 @@ def test_a_review_without_exactly_one_clean_5_of_5_refuses(body: str, words: str
         (REVIEW_BODY + "security pass verdict: blocked\n", "outside its one verdict line"),
         (REVIEW_BODY + "> Security pass verdict: blocked\n", "outside its one verdict line"),
         (REVIEW_BODY + "Security-pass verdict: blocked\n", "outside its one verdict line"),
+        (REVIEW_BODY + "Security **pass** verdict: blocked\n", "outside its one verdict line"),
+        (REVIEW_BODY + "Security pass **verdict**: blocked\n", "outside its one verdict line"),
+        (REVIEW_BODY + "*Security* pass verdict: blocked\n", "outside its one verdict line"),
+        (REVIEW_BODY + "Security\u200bpass verdict: blocked\n", "outside its one verdict line"),
+        (REVIEW_BODY + "Security_pass_verdict: blocked\n", "outside its one verdict line"),
     ],
 )
 def test_a_review_without_exactly_one_clean_security_verdict_refuses(body: str, words: str) -> None:
