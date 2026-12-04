@@ -118,12 +118,21 @@ def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
     mutmut's `total` is the number of mutants in its `.meta` files, so a different count means the
     files are missing, from another tree or half written, and a pending count read from them could
     be too low. A score then could be too high, so none is printed, and the job fails."""
+    if "total" in stats:
+        found = (
+            f"mutmut's stats file counts **{stats['total']} mutants**, but the `.meta` files "
+            f"beside it hold **{counted}**"
+        )
+    else:
+        found = (
+            "mutmut's stats file has no `total`, so nothing says how many mutants the `.meta` "
+            f"files beside it should hold (they hold **{counted}**)"
+        )
     return (
         "## Mutation testing (mutmut) \N{EM DASH} SCORE UNVERIFIED\n\n"
-        f"mutmut's stats file counts **{stats.get('total', 0)} mutants**, but the `.meta` files "
-        f"beside it hold **{counted}**, so the number of pending mutants cannot be known and no "
-        "score is printed. This job fails: a score read from missing or mismatched results could "
-        "be higher than the truth.\n",
+        f"{found}, so the number of pending mutants cannot be known and no score is printed. This "
+        "job fails: a score read from missing or mismatched results could be higher than the "
+        "truth.\n",
         1,
     )
 
@@ -159,24 +168,23 @@ def summarize(
         )
     else:
         score_lines = f"- **Score:** {score}  ({killed} killed / {scored} killable)\n"
-    text = (
-        "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
-        + score_lines
-        + f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
+    body = score_lines + (
+        f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
         "`docs/mutation-testing.md`\n"
     )
-    if not timeouts:
-        return text, 0
     over = len(timeouts) > TIMEOUT_CAP
-    text += f"- **Timeouts:** {len(timeouts)}, and the cap is {TIMEOUT_CAP}"
-    if over:
-        text += (
-            ", so this job fails. Each one held its runner until a time limit stopped it. "
-            "Make these mutants fail fast, or accept more by adding a line to `TIMEOUTS_LOG` in "
-            "`scripts/check_mutmut_stats.py` that says why"
-        )
-    text += ":\n" + "".join(f"  - `{name}`\n" for name in timeouts)
-    return text, int(over)
+    if timeouts:
+        body += f"- **Timeouts:** {len(timeouts)}, and the cap is {TIMEOUT_CAP}"
+        if over:
+            body += (
+                ", so this job fails. Each one held its runner until a time limit stopped it. "
+                "Make these mutants fail fast, or accept more by adding a line to `TIMEOUTS_LOG` "
+                "in `scripts/check_mutmut_stats.py` that says why"
+            )
+        body += ":\n" + "".join(f"  - `{name}`\n" for name in timeouts)
+    # The score is advisory, but a sweep over the timeout cap fails, so its heading says that.
+    heading = "TIMEOUTS OVER THE CAP" if over else "advisory"
+    return f"## Mutation testing (mutmut) \N{EM DASH} {heading}\n\n" + body, int(over)
 
 
 def main(argv: list[str]) -> int:

@@ -295,6 +295,8 @@ def test_replaying_the_20_timeouts_before_452_fails_the_sweep_and_names_each(
     assert len(TIMEOUTS_46432870391) == 20
     assert stats_check.main([str(_timed_out_sweep(tmp_path, TIMEOUTS_46432870391))]) == 1
     out = capsys.readouterr().out
+    assert out.startswith("## Mutation testing (mutmut) \N{EM DASH} TIMEOUTS OVER THE CAP\n\n")
+    assert "advisory" not in out
     assert "**Score:**" in out
     assert "- **Timeouts:** 20, and the cap is 3, so this job fails." in out
     assert "adding a line to `TIMEOUTS_LOG`" in out
@@ -313,6 +315,7 @@ def test_one_timeout_over_the_cap_fails_and_the_cap_itself_passes(
     three = _timed_out_sweep(tmp_path / "three", dict.fromkeys(_POOL[:3], -24))
     assert stats_check.main([str(three)]) == 0
     out = capsys.readouterr().out
+    assert out.startswith("## Mutation testing (mutmut) \N{EM DASH} advisory\n\n")
     assert "- **Timeouts:** 3, and the cap is 3:\n" in out and "fails" not in out
     assert "".join(f"  - `{n}`\n" for n in sorted(_POOL[:3])) in out
 
@@ -386,4 +389,7 @@ def test_a_stats_file_with_no_total_is_unverified(
     stats = {k: v for k, v in FAILED_BASELINE.items() if k != "total"}
     path.write_text(json.dumps({**stats, "killed": 90, "survived": 10}), encoding="utf-8")
     assert stats_check.main([str(path)]) == 1
-    assert "SCORE UNVERIFIED" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SCORE UNVERIFIED" in out
+    assert "mutmut's stats file has no `total`" in out and "(they hold **0**)" in out
+    assert "counts **" not in out
