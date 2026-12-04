@@ -682,19 +682,44 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "tests' bounded call adds 10 s, and the Ctrl-C-while-starting test waits 10 s instead of "
         "30 s for the stop its worker stands in for.",
     ),
+    (
+        "2026-12-04",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 672.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.0,
+        },
+        "GM-38: the pool tests' 10 s bound moved from tests/test_loop.py to an autouse fixture in "
+        "tests/conftest.py, which bounds every pool a test starts, and the measure now reads "
+        "conftest.py and the other helper modules beside the tests, not only test_*.py files. "
+        "The new empty-queue test adds a 10 s wait, so wait bounds rise from 290 s to 300 s.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
 _WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|GutRunner)\(")
 
 
+def _measured_sources(tests: Path) -> list[Path]:
+    """Every `.py` file under `tests` except the env-gated suites: each test file and each module
+    beside them, `conftest.py` included. Its autouse fixtures run in every test, so a wait there is
+    fixed work as much as one written in a test (the pool's 10 s bound lives there). A helper is
+    read whether or not a counted test imports it, so one that only an env-gated suite uses is
+    counted too."""
+    return [path for path in sorted(tests.glob("*.py")) if path.name not in ENV_GATED]
+
+
 def _literal_waits(tests: Path) -> tuple[float, float]:
     """Seconds of literal ``sleep(...)`` calls, and of literal timeouts given to the runners, in
-    every test file under `tests` the suite's ratchet counts."""
+    every file under `tests` the suite's ratchet counts (`_measured_sources`)."""
     slept = timeouts = 0.0
-    for path in sorted(tests.glob("test_*.py")):
+    for path in _measured_sources(tests):
         source = path.read_text(encoding="utf-8")
-        if path.name in ENV_GATED or not _WAITS.search(source):
+        if not _WAITS.search(source):
             continue
         for node in ast.walk(ast.parse(source)):
             if not isinstance(node, ast.Call):
@@ -714,12 +739,13 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
 
 def _literal_wait_bounds(tests: Path) -> float:
     """Seconds of literal bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a
-    condition, a process) in every test file under `tests` the suite's ratchet counts: a wait that
-    ends only at its bound costs that long, so a bigger one is more fixed work."""
+    condition, a process) in every file under `tests` the suite's ratchet counts
+    (`_measured_sources`): a wait that ends only at its bound costs that long, so a bigger one is
+    more fixed work."""
     bounds = 0.0
-    for path in sorted(tests.glob("test_*.py")):
+    for path in _measured_sources(tests):
         source = path.read_text(encoding="utf-8")
-        if path.name in ENV_GATED or "wait" not in source:
+        if "wait" not in source:
             continue
         for node in ast.walk(ast.parse(source)):
             if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
