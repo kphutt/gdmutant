@@ -91,8 +91,12 @@ _SCORE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)/5\b")
 #: ("P1 0 / P2 0 / P3 1", "**P1** 0, **P2** 0, **P3** 1", "P1: 0; P2: 0; P3: 0", and the
 #: middle dot, U+00B7, as in "P1 0 U+00B7 P2 0 U+00B7 P3 1"), so a nonzero count written another
 #: way is still read as one rather than skipped.
+#: A count ends where no decimal follows, so "P3 0.5" and "P3 0,5" are not a zero count: they
+#: stay in the body, and the leftover tag refuses it. A bare "0." or "0," at a sentence end is
+#: still a plain zero.
+_COUNT = r"(\d+(?![.,]?\d))"
 _COUNTS = re.compile(
-    r"\bP1\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P2\b[\s*:]*(\d+)[\s*,/;|\u00b7]+P3\b[\s*:]*(\d+)"
+    rf"\bP1\b[\s*:]*{_COUNT}[\s*,/;|\u00b7]+P2\b[\s*:]*{_COUNT}[\s*,/;|\u00b7]+P3\b[\s*:]*{_COUNT}"
 )
 #: Any P1, P2 or P3 tag, any case, wherever it sits: inside markdown emphasis (`_P3_`,
 #: `__P2__`), glued to other text (`1xP3`) or in a plural ("P3s"). Only a digit right before
@@ -286,7 +290,7 @@ def _score_reason(body: str) -> str | None:
     scores = _SCORE.findall(body)
     if len(scores) != 1:
         return f"has {len(scores)} scores, not exactly 1"
-    if float(scores[0]) < REQUIRED_SCORE:
+    if float(scores[0]) != REQUIRED_SCORE:
         return f"scores {scores[0]}/5"
     # The reviewer writes its counts more than once (a "Counts:" line and a "Round N of M:" line).
     # At least one is required, and every one must say zero findings, so two that disagree refuse.

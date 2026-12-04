@@ -462,6 +462,9 @@ def test_the_full_head_sha_in_the_body_counts() -> None:
     [
         (REVIEW_BODY.replace("5/5", "4/5"), "scores 4/5"),
         (REVIEW_BODY.replace("5/5", "4.5/5"), "scores 4.5/5"),
+        (REVIEW_BODY.replace("5/5", "10/5"), "scores 10/5"),
+        (REVIEW_BODY.replace("5/5", "6/5"), "scores 6/5"),
+        (REVIEW_BODY.replace("5/5", "5.5/5"), "scores 5.5/5"),
         (REVIEW_BODY.replace("5/5", "five out of five"), "0 scores"),
         (REVIEW_BODY + "\nAn earlier round was 5/5.\n", "2 scores"),
         (REVIEW_BODY.replace("P3 0", "P3 1"), "lists findings"),
@@ -525,6 +528,9 @@ def test_the_current_summary_shape_with_two_zero_counts_lines_merges() -> None:
         ("Counts: P1 0 / P2 0 / P3 1", "lists findings (P1 0, P2 0, P3 1)"),
         ("Counts: **P1** 0, **P2** 0, **P3** 1", "lists findings (P1 0, P2 0, P3 1)"),
         ("Counts: P1: 0; P2: 2; P3: 0", "lists findings (P1 0, P2 2, P3 0)"),
+        ("Counts: P1 0, P2 0, P3 0.5", "has no finding counts line"),
+        ("Counts: P1 0, P2 0, P3 0,5", "has no finding counts line"),
+        ("Counts: P1 0.5, P2 0, P3 0", "has no finding counts line"),
     ],
 )
 def test_a_missing_or_nonzero_counts_line_in_any_spelling_refuses(counts: str, words: str) -> None:
@@ -896,3 +902,17 @@ def test_the_write_token_job_runs_no_action_and_no_pull_request_input() -> None:
     assert steps[-1]["env"] == {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
     assert steps[-1]["run"] == "python3 scripts/dependabot_automerge.py"
     assert "GH_TOKEN" not in steps[0].get("env", {})
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        "Counts: P1 0, P2 0, P3 0.",
+        "Counts: P1 0 / P2 0 / P3 0.",
+        f"Counts: P1 0 {DOT} P2 0 {DOT} P3 0.",
+        "Counts: P1 0, P2 0, P3 0, then prose.",
+    ],
+)
+def test_a_zero_count_ending_a_sentence_still_reads_as_zero(counts: str) -> None:
+    body = _without_counts(REVIEW_BODY) + "\n" + counts + "\n"
+    assert _decide(_review(_snap(), body=body)) == (am.MERGE, "")
