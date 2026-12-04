@@ -24,9 +24,15 @@ Those `.meta` files must hold exactly the mutants `total` counts (mutmut's `tota
 of mutants in them). When they are missing or hold a different number, the pending count cannot be
 trusted, so no score is printed and the script fails rather than show a score that may be too high.
 
+The sweep's speed guard (GM-47) is a count from the same `.meta` files: the mutants whose verdict is
+a timeout, by the plan's one table of exit codes (`mutmut_shards.class_of`). Each one held its
+runner until a time limit stopped it, so more of them means more work, and the sweep fails when
+there are more than the cap, the last line of `TIMEOUTS_LOG`. The summary names each one.
+
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
-Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, or
-the `.meta` files beside it hold a different number of mutants than it counts.
+Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, the
+`.meta` files beside it hold a different number of mutants than it counts, or more mutants timed
+out than `TIMEOUTS_LOG` allows.
 """
 
 from __future__ import annotations
@@ -51,6 +57,27 @@ OUTCOME_BUCKETS = (
 
 DEFAULT_STATS = Path("mutants/mutmut-cicd-stats.json")
 
+#: Every change to the sweep's timeout cap, oldest first: the date, the most timeouts a sweep may
+#: have and still pass, and why. The last line is the cap. Accepting more timeouts means adding a
+#: line here that says why, so the reason is recorded where the number lives.
+TIMEOUTS_LOG: tuple[tuple[str, int, str], ...] = (
+    (
+        "2026-12-04",
+        3,
+        "First cap, the sweep's budget of at most 3 timeouts. Sweeps before #452 had 20 (run "
+        "46432870391); after it they had 0 to 4, all _run_pool mutants, and the three sweeps "
+        "since #461 had 0 (runs 47418049697, 47423729511 and 47428907839).",
+    ),
+)
+
+
+def cap_of(log: tuple[tuple[str, int, str], ...]) -> int:
+    """The cap a timeout log sets: its last line's."""
+    return log[-1][1]
+
+
+TIMEOUT_CAP = cap_of(TIMEOUTS_LOG)
+
 
 def _shards() -> ModuleType:
     """`mutmut_shards.py` beside this script, which holds the one definition of pending."""
@@ -68,6 +95,17 @@ def read_codes(stats_path: Path) -> dict[str, int | None]:
     `mutants/` directory mutmut writes both into)."""
     codes: dict[str, int | None] = _shards().mutant_codes(stats_path.parent)
     return codes
+
+
+def timed_out(codes: dict[str, int | None]) -> list[str]:
+    """The mutants whose verdict is a timeout, by the plan's classes (`mutmut_shards.class_of`)."""
+    class_of = _shards().class_of
+    return sorted(n for n, c in codes.items() if class_of(c) == "timeout")
+
+
+def recorded(stats: dict[str, int]) -> int:
+    """How many mutants got an outcome, by the stats file's buckets."""
+    return sum(stats.get(bucket, 0) for bucket in OUTCOME_BUCKETS)
 
 
 def pending_count(stats_path: Path) -> int:
@@ -90,12 +128,15 @@ def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
     )
 
 
-def summarize(stats: dict[str, int] | None, pending: int = 0) -> tuple[str, int]:
+def summarize(
+    stats: dict[str, int] | None, pending: int = 0, timeouts: list[str] | None = None
+) -> tuple[str, int]:
     """The summary text and the exit code for one stats file's contents (None: no file), with
-    `pending` mutants that have no verdict (`pending_count`)."""
+    `pending` mutants that have no verdict (`pending_count`) and the mutants `timeouts` names
+    (`timed_out`)."""
     stats = stats or {}
-    recorded = sum(stats.get(bucket, 0) for bucket in OUTCOME_BUCKETS)
-    if recorded == 0:
+    timeouts = timeouts or []
+    if recorded(stats) == 0:
         generated = stats.get("total", 0)
         return (
             "## Mutation testing (mutmut) \N{EM DASH} BASELINE FAILED\n\n"
@@ -118,21 +159,33 @@ def summarize(stats: dict[str, int] | None, pending: int = 0) -> tuple[str, int]
         )
     else:
         score_lines = f"- **Score:** {score}  ({killed} killed / {scored} killable)\n"
-    return (
+    text = (
         "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
         + score_lines
         + f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
-        "`docs/mutation-testing.md`\n",
-        0,
+        "`docs/mutation-testing.md`\n"
     )
+    if not timeouts:
+        return text, 0
+    over = len(timeouts) > TIMEOUT_CAP
+    text += f"- **Timeouts:** {len(timeouts)}, and the cap is {TIMEOUT_CAP}"
+    if over:
+        text += (
+            ", so this job fails. Each one held its runner until a time limit stopped it. "
+            "Make these mutants fail fast, or accept more by adding a line to `TIMEOUTS_LOG` in "
+            "`scripts/check_mutmut_stats.py` that says why"
+        )
+    text += ":\n" + "".join(f"  - `{name}`\n" for name in timeouts)
+    return text, int(over)
 
 
 def main(argv: list[str]) -> int:
     path = Path(argv[0]) if argv else DEFAULT_STATS
     stats = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     codes = read_codes(path) if stats else {}
-    text, code = summarize(stats, len(_shards().pending_of(codes)))
-    if code == 0 and stats is not None and len(codes) != stats.get("total", 0):
+    text, code = summarize(stats, len(_shards().pending_of(codes)), timed_out(codes))
+    # A stats file with no `total` is unverified too: nothing says how many mutants to expect.
+    if stats is not None and recorded(stats) and len(codes) != stats.get("total"):
         text, code = unverified(stats, len(codes))
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     sys.stdout.write(text)

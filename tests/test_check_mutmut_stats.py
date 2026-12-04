@@ -248,3 +248,142 @@ def test_meta_files_are_read_from_the_stats_files_own_directory_whatever_its_nam
     assert stats_check.pending_count(path) == 1
     assert stats_check.main([str(path)]) == 0
     assert "**Score:** at least 89.1%" in capsys.readouterr().out
+
+
+# --- the sweep's timeout cap (GM-47) --------------------------------------------------------------
+
+#: The 20 mutants that timed out in run 46432870391, before #452 turned most hangs into fast kills,
+#: with the exit code each one's `.meta` file holds.
+TIMEOUTS_46432870391 = {
+    "gdmutant.engine.loop.x__join_workers__mutmut_4": 36,
+    **{f"gdmutant.engine.loop.x__run_pool__mutmut_{n}": 36 for n in (4, 46, 49, 52, 59)},
+    **{f"gdmutant.engine.loop.x__run_pool__mutmut_{n}": 36 for n in (124, 125, 149, 154)},
+    **{f"gdmutant.engine.loop.x__run_pool__mutmut_{n}": 36 for n in (157, 158)},
+    **{f"gdmutant.engine.loop.x__run_pool__mutmut_{n}": -24 for n in (156, 159, 162)},
+    "gdmutant.engine.loop.x__wait_for_load_capacity__mutmut_3": -24,
+    "gdmutant.engine.loop.x__wait_for_load_capacity__mutmut_4": -24,
+    "gdmutant.engine.runner.x__wait_bounded__mutmut_34": 36,
+    "gdmutant.engine.runner.x_run_bounded__mutmut_11": 36,
+    "gdmutant.engine.runner.x\N{LATIN LETTER LATERAL CLICK}_StreamTail"
+    "\N{LATIN LETTER LATERAL CLICK}_feed__mutmut_59": 36,
+}
+#: The `_run_pool` mutants that timed out in runs 46521594173 (the first three) and 46617833248
+#: (all four), two sweeps of the same commit, 176cbd4.
+_POOL = [f"gdmutant.engine.loop.x__run_pool__mutmut_{n}" for n in (149, 154, 49, 59)]
+
+
+def _timed_out_sweep(root: Path, timeouts: dict[str, int]) -> Path:
+    """A merged sweep of 8951 mutants, as run 46432870391 has them, but with `timeouts` as its
+    timed-out mutants and every other verdict a kill or a survivor."""
+    rest = 8951 - len(timeouts)
+    codes = {**_codes(rest - 1039, 1039), **timeouts}
+    stats = {
+        **FAILED_BASELINE,
+        "killed": rest - 1039,
+        "survived": 1039,
+        "timeout": len(timeouts),
+        "total": 8951,
+    }
+    return _sweep(root, codes, stats)
+
+
+def test_replaying_the_20_timeouts_before_452_fails_the_sweep_and_names_each(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sweep leg's regression, through the command mutation.yml runs: run 46432870391's 20
+    timeouts are over the cap, so the job fails, with the score still printed."""
+    assert len(TIMEOUTS_46432870391) == 20
+    assert stats_check.main([str(_timed_out_sweep(tmp_path, TIMEOUTS_46432870391))]) == 1
+    out = capsys.readouterr().out
+    assert "**Score:**" in out
+    assert "- **Timeouts:** 20, and the cap is 3, so this job fails." in out
+    assert "adding a line to `TIMEOUTS_LOG`" in out
+    for name in TIMEOUTS_46432870391:
+        assert f"  - `{name}`\n" in out
+
+
+def test_one_timeout_over_the_cap_fails_and_the_cap_itself_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Runs 46617833248 (4 timeouts) and 46521594173 (3), both at 176cbd4.
+    assert stats_check.TIMEOUT_CAP == 3
+    four = _timed_out_sweep(tmp_path / "four", dict.fromkeys(_POOL, -24))
+    assert stats_check.main([str(four)]) == 1
+    assert "**Timeouts:** 4, and the cap is 3, so this job fails" in capsys.readouterr().out
+    three = _timed_out_sweep(tmp_path / "three", dict.fromkeys(_POOL[:3], -24))
+    assert stats_check.main([str(three)]) == 0
+    out = capsys.readouterr().out
+    assert "- **Timeouts:** 3, and the cap is 3:\n" in out and "fails" not in out
+    assert "".join(f"  - `{n}`\n" for n in sorted(_POOL[:3])) in out
+
+
+def test_a_sweep_with_no_timeouts_prints_no_timeout_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert stats_check.main([str(_timed_out_sweep(tmp_path, {}))]) == 0
+    assert "Timeouts" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("code", [36, -24, 24, 152, 255])
+def test_every_exit_code_mutmut_calls_a_timeout_counts(code: int) -> None:
+    codes: dict[str, int | None] = {"a": code, "b": 1, "c": 0, "d": None, "e": 37, "f": 33}
+    assert stats_check.timed_out(codes) == ["a"]
+
+
+def test_the_cap_reads_the_exit_codes_not_the_stats_files_bucket() -> None:
+    """The stats bucket can say nothing (an old or changed mutmut file without it) while the
+    `.meta` files hold the timeouts; the count comes from the files, so it still fails."""
+    stats = {**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 104}
+    del stats["timeout"]
+    text, code = stats_check.summarize(stats, 0, ["a", "b", "c", "d"])
+    assert code == 1 and "**Timeouts:** 4" in text
+
+
+def test_meta_files_that_disagree_with_the_stats_fail_as_unverified_even_over_the_cap(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 4 timeouts and 100 other mutants in the `.meta` files, but the stats file counts 105.
+    codes = {**_codes(90, 10), **dict.fromkeys(_POOL, -24)}
+    path = _sweep(tmp_path, codes, {**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 105})
+    assert stats_check.main([str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "SCORE UNVERIFIED" in out and "Timeouts" not in out
+
+
+def test_the_summary_step_fails_with_the_checks_status_after_writing_both_summaries() -> None:
+    """The step keeps going after a failed check, to write the shard summary, so it must still
+    end with the check's status, or a sweep over the timeout cap would pass."""
+    import yaml
+
+    workflow = yaml.safe_load(
+        (REPO / ".github" / "workflows" / "mutation.yml").read_text(encoding="utf-8")
+    )
+    (step,) = [
+        s
+        for s in workflow["jobs"]["merge"]["steps"]
+        if s.get("name") == "Summarize the mutation score"
+    ]
+    lines = [line for line in step["run"].splitlines() if line and not line.startswith("#")]
+    assert lines[-4:] == [
+        "status=0",
+        'uv run python scripts/check_mutmut_stats.py >> "$GITHUB_STEP_SUMMARY" || status=$?',
+        'uv run python scripts/mutmut_shards.py summary plan/shards . >> "$GITHUB_STEP_SUMMARY"',
+        'exit "$status"',
+    ]
+
+
+def test_the_cap_is_the_last_line_of_its_log() -> None:
+    log = (("2026-12-04", 3, "First cap here."), ("2026-12-05", 5, "Accepted two more."))
+    assert stats_check.cap_of(log) == 5
+    assert stats_check.TIMEOUT_CAP == stats_check.cap_of(stats_check.TIMEOUTS_LOG) == 3
+
+
+def test_a_stats_file_with_no_total_is_unverified(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Outcomes, but no `total` and no `.meta` files: nothing was checked against anything.
+    path = tmp_path / "stats.json"
+    stats = {k: v for k, v in FAILED_BASELINE.items() if k != "total"}
+    path.write_text(json.dumps({**stats, "killed": 90, "survived": 10}), encoding="utf-8")
+    assert stats_check.main([str(path)]) == 1
+    assert "SCORE UNVERIFIED" in capsys.readouterr().out

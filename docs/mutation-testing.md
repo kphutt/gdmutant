@@ -101,7 +101,9 @@ no number from such a sweep goes into the notes, the README or a badge. It count
 `.meta` files beside the stats file, and fails with no score when they hold a different number of
 mutants than the stats file counts. With nothing pending, which is every sweep today, that is
 killed / (killed + survived), printed as before
-([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A pull request never gets a
+([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). It also fails the sweep
+when more mutants timed out than the cap in its `TIMEOUTS_LOG` (3 today), naming each one
+([speed.md](speed.md#the-guards-that-keep-it-fast)). A pull request never gets a
 sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
 review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
 Only a push to `main` (a change that already landed) can trigger the full sweep, and even then only

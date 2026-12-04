@@ -16,8 +16,8 @@ Terms in **bold** are in the [glossary](#glossary). All dates and times are UTC.
 In November, gdmutant's own checks got slow: two bug fixes added tests that took the Linux test
 suite from about 40 s to over 200 s, and the full **mutation sweep** of gdmutant's own code grew
 past what one machine could finish in its 90-minute limit. On 2026-11-29 and 2026-11-30, all five
-checks got about four to six times faster, and the first four each have a guard that fails when the
-work behind it grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s to
+checks got about four to six times faster, and each has a guard that fails when the work behind it
+grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s to
 76 s on Windows, and the two **live self-tests** went from 543 s to 113 s (GdUnit4) and from 417 s
 to 98 s (GUT). The full sweep took 58 and 84 minutes on one machine. Split across machines on
 `main`, its five finished runs took 26.2, 20.0, 18.8, 15.8 and 12.7 minutes as three changes
@@ -25,7 +25,7 @@ landed, and the latest is under the 20-minute budget. Five more on `main` since
 [#452](https://github.com/kphutt/gdmutant/pull/452) took 12.5 minutes at the median, the latest 12.4. Its other budget, at most 3 **timeouts**, is
 met too. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
 median of 12.95 min and 3, 3 and 0 timeouts, and five sweeps on `main` that used saved costs had a
-median of 12.5 min and 0 to 4 timeouts. The sweep has no guard yet. We also learned that reusing old mutation results safely is harder than it looks: on this
+median of 12.5 min and 0 to 4 timeouts. The sweep's guard fails a sweep with more than 3 timeouts. We also learned that reusing old mutation results safely is harder than it looks: on this
 code, the one safe rule we tried re-tested 98% of the mutants on a typical **push**.
 
 ## Where each leg stands
@@ -211,7 +211,8 @@ not built (GM-69): a witness run still pays the fork and pytest's start, so a re
 A CI step's time is noisy. The Windows suite took 51 s and then 80 s on two runs in a row on
 `main`, with no change to the tests between them. So each fixed leg also got a **work count**: a
 number that is the same on every run and goes up only when the work does.
-[#418](https://github.com/kphutt/gdmutant/pull/418) added three **guards** built on work counts.
+[#418](https://github.com/kphutt/gdmutant/pull/418) added three **guards** built on work counts,
+and a fourth for the sweep came later.
 
 - **The launch ratchet.** Every whole `uv run pytest` counts the processes the suite started and
   fails above the committed number. On CI it also fails below it and asks for the lower number,
@@ -221,6 +222,16 @@ number that is the same on every run and goes up only when the work does.
   timeout. `WORK_LOG` pins those sizes, read from the tests' source.
 - **Runs per live session.** Each live self-test session counts its gdmutant runs and checks the
   count against `RUNS_LOG` in `tests/test_selftest_live.py`.
+- **The sweep's timeout cap.** Each mutant that times out holds its runner until a time limit
+  stops it, so the sweep counts them. `scripts/check_mutmut_stats.py`, which `mutation.yml`'s
+  merge job runs after every sweep, fails when more than 3 mutants timed out and names each one.
+  The cap is the last line of `TIMEOUTS_LOG` in that script, and changing it needs a dated line
+  that says why. The count comes from each mutant's recorded exit code, so it is exact for a given
+  set of verdicts, but a mutant near a time limit can time out on one run and not the next: the
+  five cached sweeps after #452 had 0 to 4. The three sweeps since
+  [#461](https://github.com/kphutt/gdmutant/pull/461), two on `main` and one on
+  [#462](https://github.com/kphutt/gdmutant/pull/462)'s branch, had none (runs 47418049697,
+  47428907839 and 47423729511).
 
 Each guard was replayed against a slowdown this project really had, and each one tripped:
 
@@ -229,6 +240,7 @@ Each guard was replayed against a slowdown this project really had, and each one
 | Eight extra flood-test launches in a whole run | launch ratchet | 478 started, against 470 committed: fails |
 | [#410](https://github.com/kphutt/gdmutant/pull/410)'s flood sizes, sleeps and timeout put back | work log | all five changed pins fail |
 | One more corpus run per test framework, as an earlier change once added | runs per live session | 18 against 16 (GUT) and 29 against 27 (GdUnit4): fails |
+| The 20 timeouts of run 46432870391, before [#452](https://github.com/kphutt/gdmutant/pull/452) | sweep timeout cap | 20 against 3: fails, naming all 20 |
 
 Each replay is also kept as a test in the normal checks, so a change that stops a guard from
 tripping fails there too.
@@ -239,8 +251,8 @@ The fixes then moved the numbers down, and the guards stayed exact.
 [#422](https://github.com/kphutt/gdmutant/pull/422) took the live sessions from 16 to 14 runs
 (GUT) and from 27 to 24 (GdUnit4).
 
-The sweep has no work count yet. Its guard, failing a sweep with more than 3 timeouts, is planned
-(GM-47 part 2).
+The sweep's guard came later (GM-47 part 2), after #452 brought its timeouts from 20 to a few.
+It counts timeouts, not time, and fails a sweep with more than 3.
 
 ## What we learned about reusing mutation results
 
@@ -334,7 +346,6 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, five
   sweeps on `main` (median 12.5 min) and three on a branch with no saved costs (median 12.95 min)
   have finished, more than the 3 the budget needs (GM-46, GM-53).
-- **The sweep has no work-count guard yet** (GM-47 part 2).
 - **All the now figures except the sweep's come from one day,** 2026-11-30, from five runs each.
   The sweep's come from runs between 2026-11-30 and 2026-12-04.
 - **The local Windows suite has no current time.** [#410](https://github.com/kphutt/gdmutant/pull/410)
