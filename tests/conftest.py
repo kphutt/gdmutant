@@ -4,11 +4,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import tracemalloc
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import coverage
 import pytest
@@ -16,6 +17,7 @@ from hang_guard import GUARD, find_stats, stats_candidates
 from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
+import gdmutant.engine.loop as loop_mod
 from gdmutant.engine.runner import (
     CAPTURE_ENCODING,
     BoundedOutput,
@@ -201,6 +203,71 @@ def _idle_load_average(monkeypatch: pytest.MonkeyPatch) -> None:
     counted as detected (docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md)."""
     if hasattr(os, "getloadavg"):
         monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0))
+
+
+#: `threading.Thread` as the suite found it: a test may swap the pool's own for a fake.
+_REAL_THREAD = threading.Thread
+
+
+def _fail_beside_a_spinning_thread(message: str) -> NoReturn:
+    """Fail the test, quickly, while a thread it started spins with no end.
+
+    Some hung pools spin rather than wait: a join that catches its own error retries at once. A
+    spinning thread takes the interpreter lock back after every system call the test's thread
+    makes, for up to the switch interval (5 ms) each, so the many calls in formatting a traceback,
+    tearing down fixtures and ending the session took 15 s or more. A short interval and no
+    traceback keep the kill well inside the time this saves. The interval is left short: this
+    process has a thread that will never end, and the test has failed."""
+    sys.setswitchinterval(0.0001)
+    pytest.fail(message, pytrace=False)
+
+
+def returns_in_time[T](call: Callable[[], T]) -> T:
+    """`call()`, run on a thread of its own: its result, or what it raised, raised again here. It
+    fails if `call` has not returned in 10 s, which no pool test comes near.
+
+    A pool whose end-of-work markers are lost, or whose join retries for good, never returns. Run
+    on the test's own thread, that hang ran the test to the self sweep's hang guard and was
+    recorded as a timeout, 45 s each (GM-51). Bounded here, the same mutant fails as a kill in
+    10 s. The pool's threads are left running then, which is harmless: the test has already
+    failed, and mutmut ends the process without waiting for them. The thread is a daemon, so the
+    threads the call starts are daemons too."""
+    result: list[T] = []
+    raised: list[BaseException] = []
+    done = threading.Event()
+
+    def target() -> None:
+        try:
+            result.append(call())
+        except BaseException as exc:  # noqa: BLE001 — raised again on the test's own thread
+            raised.append(exc)
+        finally:
+            done.set()
+
+    _REAL_THREAD(target=target, daemon=True).start()
+    if not done.wait(10.0):
+        _fail_beside_a_spinning_thread("the call did not return in 10 s: the pool hangs")
+    if raised:
+        raise raised[0]
+    return result[0]
+
+
+@pytest.fixture(autouse=True)
+def _pool_returns_in_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: every `--jobs` pool a test starts is bounded by `returns_in_time`.
+
+    mutmut runs a mutant's tests fastest first and stops at the first failure, so the first pool
+    test in that order decides the verdict. Bounding only some of them left the verdict to which
+    one came first: a mutant that loses the pool's work, or makes its join retry for good, hung an
+    unbounded test until mutmut's own limit for `_run_pool`, about 44 s, and was recorded as a
+    timeout (GM-38). Bounding the pool itself covers every test that reaches it, in any order,
+    including new ones."""
+    pool = loop_mod._run_pool
+
+    def bounded(*args: Any, **kwargs: Any) -> Any:
+        return returns_in_time(lambda: pool(*args, **kwargs))
+
+    monkeypatch.setattr(loop_mod, "_run_pool", bounded)
 
 
 @pytest.fixture(autouse=True)
