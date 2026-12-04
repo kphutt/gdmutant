@@ -1,3 +1,6 @@
+# MEASUREMENT BRANCH (GM-51 uncached sweeps only, never to be merged): every costs cache key below
+# starts with run_id and run_attempt, so no run restores another run's saved costs, and none of them
+# can touch main's mutmut-costs-v2- entries.
 name: Mutation
 
 # Mutation testing (dogfood) — gdmutant's own suite, run against mutmut.
@@ -145,9 +148,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-costs
-          key: mutmut-costs-v2-${{ github.sha }}
+          key: mutmut-costs-measure-u1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           restore-keys: |
-            mutmut-costs-v2-
+            mutmut-costs-measure-u1-${{ github.run_id }}-${{ github.run_attempt }}-
 
       - name: Find the last swept commit
         id: lastswept
@@ -245,9 +248,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-costs
-          key: mutmut-costs-v2-${{ github.sha }}
+          key: mutmut-costs-measure-u1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           restore-keys: |
-            mutmut-costs-v2-
+            mutmut-costs-measure-u1-${{ github.run_id }}-${{ github.run_attempt }}-
 
       - name: Generate the mutants and collect stats
         env:
@@ -497,7 +500,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutmut-costs
-          key: mutmut-costs-v2-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: mutmut-costs-measure-u1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
 
       - name: Upload the merged results
         if: always()
