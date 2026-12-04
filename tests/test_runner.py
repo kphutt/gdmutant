@@ -153,9 +153,20 @@ def test_command_runner_satisfies_the_protocol() -> None:
 def test_command_runner_timeout_raises_suite_timeout(tmp_path: Path) -> None:
     # A command that outruns its budget raises SuiteTimeout (not a leaked TimeoutExpired), so the
     # engine can tally it as a Timeout detection rather than a generic error.
-    slow = [sys.executable, "-c", "import time; time.sleep(5)"]
+    #
+    # It must also be stopped AT the budget, not waited out. The command writes `finished` only if
+    # its sleep runs to the end, so that file tells the two apart with no clock in the test. Without
+    # it, a runner that ignores its timeout could still raise here: once the command ends, the
+    # deadline is long past and the bounded join gives the output readers no time, so the verdict
+    # rests on whether they finished draining before the check, which is down to the scheduler.
+    slow = [
+        sys.executable,
+        "-c",
+        "import pathlib, time; time.sleep(5); pathlib.Path('finished').touch()",
+    ]
     with pytest.raises(SuiteTimeout):
         CommandRunner(slow, timeout=0.2).run(str(tmp_path))
+    assert not (tmp_path / "finished").exists(), "the command ran out its sleep: never stopped"
 
 
 def test_command_runner_failure_captures_output_as_detail(tmp_path: Path) -> None:
