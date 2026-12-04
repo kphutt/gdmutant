@@ -699,6 +699,21 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "conftest.py and the other helper modules beside the tests, not only test_*.py files. "
         "The new empty-queue test adds a 10 s wait, so wait bounds rise from 290 s to 300 s.",
     ),
+    (
+        "2026-12-04",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 703.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.0,
+        },
+        "GM-64: a sleep or timeout that is not a literal now fails the pins instead of counting "
+        "as zero. The one such timeout, the parametrized process-tree test's (30 s and 1 s), is "
+        "now counted, so runner timeouts rise from 672.7 s to 703.7 s with no test changed.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
@@ -729,12 +744,12 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
             values = []
             if name == "sleep" and node.args:
-                slept += _number(node.args[0])
+                slept += _amount(node.args[0], path, node.lineno)
             if name in _RUNNERS:
                 values = [k.value for k in node.keywords if k.arg == "timeout"]
                 if name == "run_bounded" and len(node.args) >= 3:
                     values.append(node.args[2])
-            timeouts += sum(_number(value) for value in values)
+            timeouts += sum(_amount(value, path, node.lineno) for value in values)
     return round(slept, 6), round(timeouts, 6)
 
 
@@ -759,6 +774,29 @@ def _literal_wait_bounds(tests: Path) -> float:
                 values.append(node.args[place])
             bounds += sum(_number(value) for value in values)
     return round(bounds, 6)
+
+
+#: Sleep and timeout amounts a test passes as a name, not a literal, as ``(file, source text):
+#: seconds``: the most the call can wait, summed over every case the test runs it with.
+_COUNTED_NON_LITERALS: dict[tuple[str, str], float] = {
+    # Parametrized: a 30 s timeout on a command that ends at once, and a 1 s one on a 15 s sleep.
+    ("test_bounded_output.py", "timeout"): 31.0,
+}
+
+
+def _amount(node: ast.expr, path: Path, line: int) -> float:
+    """Seconds a sleep or timeout argument adds: its value when a literal number, else what
+    `_COUNTED_NON_LITERALS` says for it. Anything else fails: counting it as zero would let a
+    longer wait pass the pins unseen."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return float(node.value)
+    text = ast.unparse(node)
+    if (path.name, text) in _COUNTED_NON_LITERALS:
+        return _COUNTED_NON_LITERALS[path.name, text]
+    raise ValueError(
+        f"{path.name}:{line}: the sleep or timeout `{text}` is not a literal number, so the "
+        "WORK_LOG pins cannot count it; write the number, or give it in _COUNTED_NON_LITERALS"
+    )
 
 
 def _number(node: ast.expr) -> float:
@@ -923,8 +961,21 @@ def missing_base(base: str, named: bool) -> tuple[str, str]:
 #: base)``, so the history check compares each with where it was. Empty until one moves.
 MOVED_LOGS: dict[tuple[str, str], tuple[str, str]] = {}
 
-#: A top-level work-count log constant: a name ending ``_LOG`` assigned at the start of a line.
-_LOG_NAME = re.compile(r"^([A-Z][A-Z0-9_]*_LOG)\s*[:=]", re.MULTILINE)
+
+def _log_names(source: str) -> list[str]:
+    """The top-level work-count log constants in `source`: each name ending ``_LOG`` that a
+    statement at module level assigns, read from the syntax tree, so a line of a docstring or a
+    comment that looks like an assignment is not one."""
+    names = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.AnnAssign | ast.Assign):
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+            names += [
+                t.id
+                for t in targets
+                if isinstance(t, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]*_LOG", t.id)
+            ]
+    return names
 
 
 def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
@@ -944,8 +995,11 @@ def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
     assert proc.stdin is not None and proc.stdout is not None
 
     def ask(name: str) -> bytes | None:
-        proc.stdin.write(f"{name}\n".encode())
-        proc.stdin.flush()
+        try:
+            proc.stdin.write(f"{name}\n".encode())
+            proc.stdin.flush()
+        except BrokenPipeError:  # git stopped at once: outside a repository, it exits 128
+            return None
         header = proc.stdout.readline().split()
         if len(header) != 3:  # "<name> missing", or git stopped
             return None
@@ -973,7 +1027,8 @@ def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
                 files[path] = source.decode("utf-8", errors="replace")
         return files
     finally:
-        proc.stdin.close()
+        with contextlib.suppress(BrokenPipeError):  # closing flushes, and git may be gone
+            proc.stdin.close()
         proc.wait(timeout=60)
 
 
@@ -991,7 +1046,7 @@ def history_problems(
     at_base = {
         (name, path): _assigned(source, name)
         for path, source in base_files.items()
-        for name in _LOG_NAME.findall(source)
+        for name in _log_names(source)
     }
     continued = set()
     problems = []
@@ -1061,6 +1116,64 @@ def test_the_sweeps_timeout_log_in_its_script_cannot_rewrite_its_history() -> No
     ]
     grown = (first, ("2026-12-05", 5, "Two more accepted."))
     assert history_problems(at_base, {"TIMEOUTS_LOG": (script, grown)}, moved={}) == []
+
+
+def test_log_names_are_read_from_the_syntax_tree_not_the_text() -> None:
+    source = (
+        '"""Notes.\nDOC_LOG = 1\n"""\n'
+        "# COMMENT_LOG = 2\n"
+        "A_LOG: tuple = ()\n"
+        "B_LOG = C_LOG = ()\n"
+        "def f():\n    INNER_LOG = 3\n"
+        "X = (\n    1,\n)\nLOWER_log = 4\n"
+    )
+    assert _log_names(source) == ["A_LOG", "B_LOG", "C_LOG"]
+    at_base = {"tests/t.py": source}
+    assert history_problems(at_base, {}, moved={}) == [
+        f"the base has {name} in tests/t.py, and no log here continues it; if it moved or was "
+        "renamed, name its old place in MOVED_LOGS in tests/test_speed_budget.py"
+        for name in ("A_LOG", "B_LOG", "C_LOG")
+    ]
+
+
+@pytest.mark.parametrize("breaks", ["write", "flush"])
+def test_a_base_read_whose_pipe_breaks_is_none(
+    monkeypatch: pytest.MonkeyPatch, breaks: str
+) -> None:
+    """Git exits at once outside a repository, so the question meets a closed pipe: on the write,
+    or on the flush that sends it. Either way there is no base, not a crash."""
+    events: list[tuple[str, Any]] = []
+
+    class Pipe:
+        def write(self, data: bytes) -> int:
+            events.append(("write", data))
+            if breaks == "write":
+                raise BrokenPipeError
+            return len(data)
+
+        def flush(self) -> None:
+            events.append(("flush", None))
+            raise BrokenPipeError
+
+        def close(self) -> None:
+            events.append(("close", None))
+            raise BrokenPipeError  # closing flushes whatever is left
+
+    def never_read() -> bytes:
+        raise AssertionError("nothing is read from a pipe that broke")
+
+    class Git:
+        stdin = Pipe()
+        stdout = SimpleNamespace(readline=never_read)
+
+        def wait(self, timeout: int) -> int:
+            events.append(("wait", timeout))
+            return 128
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: Git())
+    assert _read_base("origin/main") is None
+    asked = [("write", b"origin/main\n")] + ([("flush", None)] if breaks == "flush" else [])
+    assert events == [*asked, ("close", None), ("wait", 60)]
 
 
 def test_a_renamed_log_is_caught_and_a_new_one_passes() -> None:
@@ -1201,6 +1314,28 @@ def test_wait_bounds_count_literal_wait_and_wait_for_timeouts(tmp_path: Path) ->
     )
     (tmp_path / "test_waits.py").write_text(source, encoding="utf-8")
     assert _literal_wait_bounds(tmp_path) == 86.5
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["time.sleep(delay)", "CommandRunner(x, timeout=limit)", "run_bounded(c, d, limit)"],
+)
+def test_a_sleep_or_timeout_that_is_not_a_literal_fails_the_work_pins(
+    tmp_path: Path, call: str
+) -> None:
+    (tmp_path / "test_waits.py").write_text(f"{call}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"test_waits\.py:1: .* is not a literal number"):
+        _literal_waits(tmp_path)
+    (tmp_path / "test_waits.py").write_text(call.replace("limit", "2").replace("delay", "2"))
+    assert sum(_literal_waits(tmp_path)) == 2.0
+
+
+def test_a_counted_non_literal_is_summed_where_it_is_named(tmp_path: Path) -> None:
+    (tmp_path / "test_bounded_output.py").write_text("run_bounded(c, d, timeout)\n")
+    assert _literal_waits(tmp_path) == (0.0, 31.0)
+    (tmp_path / "test_other.py").write_text("run_bounded(c, d, timeout)\n")
+    with pytest.raises(ValueError, match="test_other.py:1"):
+        _literal_waits(tmp_path)
 
 
 def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
