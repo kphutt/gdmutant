@@ -107,6 +107,9 @@ _TAG = re.compile(r"(?<![0-9])P[123](?![0-9])", re.IGNORECASE)
 #: second verdict line, or no line at all refuses.
 SECURITY_VERDICT = "clean"
 _SECURITY_LINE = re.compile(r"^Security pass verdict:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+#: The phrase in any case, any markup and with a space or hyphen between words. The one strict
+#: verdict line holds it once; any further mention anywhere refuses.
+_SECURITY_PHRASE = re.compile(r"security[\s-]+pass[\s-]+verdict", re.IGNORECASE)
 _UPDATES = re.compile(r"^Updates `([^`\s]+)` from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _BUMPS = re.compile(r"^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?$", re.MULTILINE)
 _METADATA = re.compile(
@@ -305,6 +308,8 @@ def _score_reason(body: str) -> str | None:
         return f"has {len(verdicts)} 'Security pass verdict' lines, not exactly 1"
     if verdicts[0] != SECURITY_VERDICT:
         return f"has security pass verdict {verdicts[0]!r}, not {SECURITY_VERDICT!r}"
+    if len(_SECURITY_PHRASE.findall(body)) != 1:
+        return "mentions 'Security pass verdict' outside its one verdict line"
     return _tag_reason(body)
 
 
