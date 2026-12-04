@@ -294,7 +294,7 @@ hits here.
 
 | Part | What it does | State |
 |---|---|---|
-| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.7 min |
+| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.4 min (run 47306832568) |
 | Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | measured and not built (GM-69): a repeat kill cost about 59% of a cold one; [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go) |
 | Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
@@ -324,10 +324,11 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   three uncached sweeps (runs 47387771863, 47390162195 and 47392432665) had a median of 12.95 min
   and 3, 3 and 0 timeouts, and five cached sweeps on `main` had a median of 12.5 min and 0 to 4. The
   timeouts that remain are `_run_pool` mutants in `gdmutant/engine/loop.py`.
-- **Only one sweep of the current design has finished on `main`.** No full sweep finished on
+- **The sweep's time budget now rests on 8 runs of the current design.** No full sweep finished on
   `main` between 2026-11-14 (run 43553107596, 69 minutes) and 2026-11-30, when a one-runner sweep
-  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. The sweep's time
-  budget needs a median of at least 3 runs of the current design (GM-46, GM-53).
+  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, five
+  sweeps on `main` (median 12.5 min) and three on a branch with no saved costs (median 12.95 min)
+  have finished, more than the 3 the budget needs (GM-46, GM-53).
 - **The sweep has no work-count guard yet** (GM-47 part 2).
 - **All the now figures come from one day,** 2026-11-30, from five runs each.
 - **The local Windows suite has no current time.** [#410](https://github.com/kphutt/gdmutant/pull/410)
