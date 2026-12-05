@@ -81,7 +81,7 @@ def test_adr_0017_the_test_files_run_are_exactly_the_files_each_mutant_selected(
     assert files_run == sum(selected) + confirmations == 8
     assert lab.selections.count(None) == 1  # the self-check's sample, the only whole-suite run
     # The whole suite is two files, so running it for each of the six mutants would be twelve.
-    assert len(lab.forward) * len(result.outcomes) == 12
+    assert files_run < len(lab.forward) * len(result.outcomes) == 12
 
 
 # --- ADR-0019: one Godot launch per mutant, and no more ---------------------------------------
