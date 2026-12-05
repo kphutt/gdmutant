@@ -251,10 +251,13 @@ def sweep_dead_user_dirs() -> None:
     except OSError:  # no such folder yet, or one we may not read
         return
     for lock in locks:
+        name = lock.name.removesuffix(_LOCK_SUFFIX)
+        if name in ("", ".", ".."):  # would name this folder or its parent: never a token's
+            continue
         fd = _try_hold(lock)
         if fd is None:  # a live run's, or not ours to judge
             continue
-        folder = root / lock.name.removesuffix(_LOCK_SUFFIX)
+        folder = root / name
         shutil.rmtree(folder, ignore_errors=True)
         _close(lock, fd, delete=not _still_there(folder))
 

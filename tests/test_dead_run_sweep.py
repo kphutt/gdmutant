@@ -113,6 +113,22 @@ def test_a_lock_file_whose_run_died_before_its_folder_existed_is_deleted() -> No
     assert list(root.iterdir()) == []
 
 
+@pytest.mark.parametrize("name", [".lock", "..lock", "...lock"])
+def test_a_lock_file_whose_name_points_at_the_folder_itself_or_above_is_ignored(
+    name: str,
+) -> None:
+    # Nothing gdmutant makes is named like this, but a suite can write beside its own user://.
+    # Taken at its word, ".lock" would name the whole gdmutant folder, live runs included, and
+    # "..lock" the folder itself too, and "...lock" the data folder above it.
+    root = worker_user_dirs_root()
+    live = root / "live-w0"
+    live.mkdir(parents=True)
+    (root / name).touch()
+    sweep_dead_user_dirs()
+    assert live.is_dir() and root.parent.is_dir()
+    assert (root / name).exists(), "a lock file this odd is left for a person to look at"
+
+
 def test_a_live_copy_in_this_same_process_is_spared(tmp_path: Path) -> None:
     # Two worker copies of one run: the second isolation sweeps, and must not take the first's
     # folder for a dead run's. Both lock calls conflict between two descriptors in one process.
