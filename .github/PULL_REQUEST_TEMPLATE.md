@@ -20,5 +20,7 @@
 - [ ] A design change is captured as an ADR in `docs/decisions/` (if applicable)
 - [ ] New pure logic got a local mutation-test pass, `uv run pre-commit run gdmutant-mutation --hook-stage manual` (if applicable)
 
-Closes: none
-<!-- Replace `none` with the backlog ID (`GM-12`) if you know it. The maintainer sets it at merge otherwise. -->
+<!-- Fill in `Release-note:` with a one-line note for users, or `none, <reason>` with your own reason. Replace `none, no backlog row` on the `Closes:` line with the backlog ID (`GM-12`) if you know it, or keep `none, <reason>` with your own reason. The maintainer sets `Closes:` at merge otherwise. -->
+
+Release-note:
+Closes: none, no backlog row
