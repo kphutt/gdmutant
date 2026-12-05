@@ -673,6 +673,7 @@ def test_main_hands_the_journal_and_every_verdict_changing_setting_to_the_run(
         "coverage-self-check",
         "exclude-tests",
         "since",
+        "shard",
     }
     assert "jobs" not in settings  # verdicts do not depend on it, so a resume may change it
     assert main(argv) == 0

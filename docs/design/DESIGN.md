@@ -144,6 +144,19 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
 - FG-6.2: It exits non-zero on operational failure (e.g. FG-3.3 abort), not on surviving mutants.
   Survivors are report output, not a pass/fail gate: mutation results are advisory (report-mode),
   complementary to coverage. A project decides what to do with them.
+- FG-6.3: `--shard k/n` runs the k-th of n slices of a run's mutants, so n machines can split one
+  run with nothing passed between them. Every mutant gets an id (its file relative to the project,
+  its span, its operator and what it changes), the ids are sorted, and the mutant in position i goes
+  to shard i mod n + 1. The slicing is the last filter: it sees what `--since`, the ignore pragmas
+  and the operator catalog left, so each mutant is in exactly one slice and slice sizes differ by at
+  most one. Nothing a machine decides (a coverage verdict, a time) is in the id, and files are named
+  relative to the project, which is what lets the machines agree. A source outside the project would
+  be named by its full path on one machine, so `--shard` refuses it, as `--jobs` above 1 does. A
+  slice is a run of its own: it runs its own baseline (and its own coverage analysis), exits as any
+  run does, and writes a report and a score that cover only its mutants, and the summary says so. A
+  `--resume` journal belongs to one slice. The slices' counts add up to the whole run's; their
+  scores do not average. Balancing slices by time waits on per-mutant times, and merging the slices'
+  reports into one waits on its own command.
 
 ---
 
@@ -228,7 +241,8 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   each of which turns a survivor into a mutant reported killed, and no reload available from GDScript
   resets any of them. That ADR also measures the prize, 1.4x to 1.9x on a real project, and records
   the three things that would reopen the question. The command runner cannot select, because an exit
-  code cannot say which tests ran. Two levers are still open. One is a kill that costs one
+  code cannot say which tests ran. Beyond one machine, `--shard k/n` (FG-6.3) gives each of n
+  machines its own slice of the mutants. Two levers are still open. One is a kill that costs one
   test file instead of the whole suite. The other is reusing results between runs, so a mutant whose
   code and tests have not changed is not run again (planned, not built).
 - NF-7: Safe source writes. Every write to a source file either lands whole or does not happen at
@@ -348,7 +362,8 @@ All five shipped.
 ### Tier B: designed for but not built in v0.1
 
 Since shipped: the HTML report (`--html`), the
-incremental/diff-scoped mode (`--since`), parallel evaluation (`--jobs`), and coverage-gated mutant
+incremental/diff-scoped mode (`--since`), parallel evaluation (`--jobs`), splitting a run across
+machines (`--shard`), and coverage-gated mutant
 selection (the NF-6 seam), built in the steps of
 [ADR-0017](../decisions/0017-markers-for-no-coverage-and-test-selection.md), of which step 1 (marker
 placement), step 2 (the marker run and the *no coverage* verdict) and step 3 (per-test-file

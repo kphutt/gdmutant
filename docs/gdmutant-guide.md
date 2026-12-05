@@ -72,6 +72,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
 | `--report step-summary` | off | Also write survivors to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
+| `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
 | `--exclude <glob>` | *(none)* | Skip matching files when expanding a directory (repeatable). |
 | `--exclude-tests <entry>` | *(none)* | Leave a test out of every run, as gdUnit4's `-i` takes it: a suite name, any part of a suite's `res://` path, or `suite:test` for one test (repeatable; `--runner gdunit4` only). |
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
@@ -112,6 +113,68 @@ exit-code fallback).
   `gdmutant example` (a separate subcommand that writes a small bundled demo file,
   `gdmutant-hello-world.gd`, to try things on without a project of your own) followed by
   `gdmutant run gdmutant-hello-world.gd --dry-run` shows the shape on that file.
+
+#### Splitting a run across machines
+
+`--jobs` scales to one machine's cores. To use several machines, give each one a slice:
+`--shard k/n` runs only the k-th of n slices of the mutants, and the machines pass nothing to each
+other. Start the same command on n machines with `--shard 1/n` to `--shard n/n`:
+
+```sh
+gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-1.json
+```
+
+- How the slices are cut. gdmutant lists every mutant the run would test, sorts them by file
+  (relative to `--project`), then position, then what the mutant changes, and deals them out like
+  cards: the first to shard 1, the second to shard 2, and so on around again. So each mutant is in
+  exactly one slice, and slices differ in size by at most one. The cut is made after `--since` and
+  every other filter, so the slices share out what those left. Nothing a machine decides goes into
+  the sort (a coverage verdict, a time), and files are named relative to `--project`, so the
+  machines agree without talking. Because `--project` decides those names, pass the same one on
+  every machine, in `--dry-run` too. A source that sits outside `--project` would be named by its
+  full path on one machine's disk, so `--shard` refuses it and exits `2`. The cut does not change
+  with `--jobs`, `--runner` or `--coverage-analysis`. A mutant that coverage analysis reports as
+  `no coverage`, and one a `# gdmutant: ignore` comment suppresses (listed as ignored), is dealt
+  like any other. Slices are by count, not by time, so one can run longer than another.
+- A slice is a run of its own. Each machine runs the unmutated baseline first (and, with coverage
+  analysis on, its own marker runs), exits as any run does (`0` when it completes, even with
+  survivors), and writes its own `--json` and `--html` reports, which list only its mutants. A
+  slice with no mutants, because `n` is more than the mutants there are, still completes: exit `0`,
+  score `n/a`.
+- A slice's score covers only its slice. The first line of its summary, and the top of its job
+  summary, says so:
+
+  ```text
+  Shard 1/3: 3 of 8 mutants. Its score covers only this shard.
+  ```
+
+  To combine slices by hand, add up each count over the slices and compute
+  detected / (detected + survived + no coverage) from the sums, where detected is killed plus
+  timeout. Do not average the slices' scores, since slices differ in how many scored mutants they
+  hold. Merging the slices' JSON reports into one is planned (GM-43).
+- `--dry-run` lists the slice's mutants, with the same closing line:
+
+  ```text
+  $ gdmutant run gdmutant-hello-world.gd --dry-run --shard 2/2
+  4 mutants for gdmutant-hello-world.gd:
+    gdmutant-hello-world.gd:2:13  numeric  0 -> -1
+    gdmutant-hello-world.gd:3:10  numeric  0 -> 1
+    gdmutant-hello-world.gd:3:3  statement-deletion  return 0 -> pass
+    gdmutant-hello-world.gd:5:3  statement-deletion  return max_value -> pass
+
+  Shard 2/2: 4 of 8 mutants. Its score covers only this shard.
+  ```
+
+- `--resume` journals belong to one slice: a journal written under `--shard 1/3` is refused by
+  `--shard 2/3`, by a different `n`, and by a run with no `--shard`, so give each slice its own
+  journal file. Within a slice, resuming works as it does for a whole run.
+- `--shard` takes exactly `k/n`: two whole numbers written with digits, with `1 <= k <= n`, such as
+  `2/4`. `0/4`, `5/4`, `1/0`, `-1/4`, `2`, `1/2/3` and ` 1/4` exit `2` before anything runs.
+- Every slice still runs the whole baseline, and with `--coverage-analysis per-file` its two marker
+  runs too, so splitting a run saves the mutants' time and not that fixed cost. Sharing one saved
+  baseline and coverage map between slices is not built yet.
+- A `--since` run with no changed lines runs no tests and writes the same empty report whatever the
+  slice, so there is nothing to split and no slice line is printed.
 
 #### Parallelism
 
@@ -191,7 +254,8 @@ report for the whole run.
     such as `.godot`, are not checked. Scenes, resources and `project.godot` are not checked
     either, since suites and Godot itself rewrite them, so start a new journal after you change
     one.
-  - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since` or `--exclude-tests`
+  - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--shard` or
+    `--exclude-tests`
   - the version of Godot `--godot` names, when gdmutant runs Godot itself
   - the coverage analysis settings, or the gdmutant version
 
@@ -311,6 +375,9 @@ change that cost. They are listed here once, with where each is explained.
   [why it is off by default](#why-coverage-analysis-is-off-unless-you-ask-for-it).
 - `--since <ref>` mutates only the lines changed since a git ref, so a pull request pays for its own
   diff and not the whole file. See [Scoping a run](#scoping-a-run).
+- `--shard k/n` gives each of n machines its own slice of the mutants, so one run finishes in the
+  time of its largest slice, plus a baseline each. See
+  [Splitting a run across machines](#splitting-a-run-across-machines).
 - `--resume <file>` keeps each verdict as it lands, so a run that stops part way restarts where it
   left off instead of from zero. It saves a restart, not a first run. See
   [Resuming a stopped run](#resuming-a-stopped-run).
@@ -467,6 +534,7 @@ leads anywhere else. `command` and `godot` always need it.
   - the test-runner executable was not found: `godot`, or the program named by `--command`
   - `--runner command` with no `--command`, or a `--command` string that cannot be split into words
   - `--since` names a ref git cannot diff against
+  - `--shard` is anything but `k/n` with `1 <= k <= n`, or a source sits outside `--project`
   - `--resume` names a file that cannot be opened, is not a gdmutant journal, or was
     written for different sources or settings
   - `--jobs` above 1, or `--coverage-analysis all`, with a source file that does not sit inside

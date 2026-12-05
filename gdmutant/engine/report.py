@@ -510,18 +510,20 @@ def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[s
     return out
 
 
-def job_summary_markdown(run: MutationRun) -> str:
+def job_summary_markdown(run: MutationRun, note: str | None = None) -> str:
     """Render `run` as GitHub-flavored Markdown for the Actions job summary
     (``$GITHUB_STEP_SUMMARY``): the score, the per-verdict tally, and — gdmutant's differentiator —
     each survivor's gap/risk/start *explanation*, not just its location. No established mutation
     tool surfaces the explanations in a GitHub view; this puts them right in the CI run, where
     reviewers look (the HTML artifact goes unclicked). Ends with a trailing newline so it appends
-    cleanly to the summary file."""
+    cleanly to the summary file. `note`, when given, is a line under the heading that qualifies
+    the result (a ``--shard`` run's score covers one slice of the mutants)."""
     score = run.mutation_score
     score_str = "n/a" if score is None else f"{score * 100:.1f}%"
     out = [
         "## gdmutant: mutation report",
         "",
+        *([note, ""] if note is not None else []),
         f"**Mutation score: {score_str}**",
         "",
         f"{run.killed} killed · {run.timeouts} timeout · **{run.survived} survived** · "
