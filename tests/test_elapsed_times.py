@@ -134,6 +134,45 @@ def test_progress_clock_reads_the_same_elapsed_time_as_the_outcomes(
     assert f"{len(hung)} timed out ({_format_duration(total)} of that)." in lines[-1]
 
 
+class _TickingTime(_LoopTime):
+    """Every clock reading costs a second, so two readings around a mutant differ from the one
+    the outcome carries."""
+
+    @staticmethod
+    def monotonic() -> float:
+        _clock.now = _now() + 1.0
+        return _clock.now
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_clock_gets_exactly_elapsed_secs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
+) -> None:
+    monkeypatch.setattr(loop_mod, "time", _TickingTime())
+    seen: list[float] = []
+    record = loop_mod._Progress.record
+
+    def spy(self: loop_mod._Progress, verdict: Verdict, elapsed: float) -> None:
+        seen.append(elapsed)
+        record(self, verdict, elapsed)
+
+    monkeypatch.setattr(loop_mod._Progress, "record", spy)
+    path = tmp_path / "f.gd"
+    path.write_text(_SRC, encoding="utf-8")
+    result = _run(
+        str(tmp_path),
+        str(path),
+        _SRC,
+        HangingRunner(),
+        adapter=ADAPTER,
+        jobs=jobs,
+        progress=lambda _: None,
+    )
+    timed = [o.elapsed_secs for o in result.outcomes if o.elapsed_secs is not None]
+    assert len(timed) >= 2
+    assert sorted(seen) == sorted(timed)
+
+
 def test_a_mutant_that_ran_without_an_elapsed_time_is_an_error() -> None:
     with pytest.raises(ValueError, match="ran but has no elapsed time"):
         _ran_secs(_outcome(Verdict.KILLED, None))
