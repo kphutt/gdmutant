@@ -153,7 +153,9 @@ A verdict is stored with these five parts. A mutant's key matches only when all 
    header. `--since` is left out, because it only picks which mutants a run has, and parts 1 and 2
    already pin each mutant and its file's source. The Godot version is read whenever `--reuse` is
    given, under the same runner and coverage condition `--resume` uses (`cli.py`, lines 2329 to
-   2333), and is never recorded as `not used` for a run that runs Godot.
+   2333), so it is recorded whenever gdmutant runs Godot itself. Under `--runner command` with
+   coverage analysis off it stays `not used`, and the command's Godot is unseen (see
+   [What goes unseen](#what-goes-unseen)).
 
 Part 4 starts from the covering test files as well as from the mutated file. A test can kill a
 mutant through a helper script that only tests load. If that helper changes, the mutant's result
