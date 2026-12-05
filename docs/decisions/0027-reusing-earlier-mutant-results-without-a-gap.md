@@ -137,10 +137,10 @@ A verdict is stored with these five parts. A mutant's key matches only when all 
 2. **Its file's source.** A hash of the whole mutated file. Any edit to a file runs all its
    mutants' survivors again. A finer unit, such as the function, needs to know which functions of
    the file call each other, and is left to a later decision.
-3. **The covering test files.** Which files, and a hash of each. With coverage analysis off, that is
-   every test file the run's settings select. With `per-file`, it is the mutant's plan from this
-   run's marker runs, compared the way a resume compares it (`_resumed`, `loop.py`, lines 1694 to
-   1700). A new test file that reaches the mutant changes the set, so the mutant runs.
+3. **The covering test files.** Which files, and a hash of each. With coverage analysis `off` or
+   `all`, that is every test file the run's settings select. With `per-file`, it is the mutant's
+   plan from this run's marker runs, compared the way a resume compares it (`_resumed`, `loop.py`,
+   lines 1694 to 1700). A new test file that reaches the mutant changes the set, so the mutant runs.
 4. **The scripts the file depends on.** A hash of each script reached from the mutated file **and
    from each covering test file**: through `preload` and `load` with a literal path, an `extends`
    path, any identifier that names a project `class_name`, and every autoload in `project.godot`.
@@ -240,8 +240,8 @@ These can change a verdict, and the key does not see them:
 - **Flaky tests.** A flaky test can fake a kill or a survival, in a fresh run as in a kept one.
 - **A test file that hides a mutant from a later one**, for a kill re-proved by its witness. The
   witness runs alone, without the files that ran before it in a normal run: the earlier files of
-  the whole suite with coverage analysis off, and the earlier files of the mutant's selected set
-  otherwise. So a kill that an earlier file would have masked is kept.
+  the whole suite under coverage analysis `off` or `all`, and the earlier files of the mutant's
+  selected set under `per-file`. So a kill that an earlier file would have masked is kept.
 
 ## Alternatives considered
 
