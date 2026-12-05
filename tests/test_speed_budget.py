@@ -816,6 +816,33 @@ def _parametrized(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> li
     return []
 
 
+def _rebound(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    """Whether `name` is bound again inside `func`, so that at a call in `func` it may not hold the
+    value its parametrize cases give: an assignment (plain, augmented, annotated, ``for``,
+    ``with ... as``, walrus, a comprehension target), an ``except ... as`` name, an import, a
+    ``match`` capture, a nested ``def`` or ``class`` of that name, or a parameter of a function or
+    lambda inside it. `func`'s own parameters do not count."""
+    own = {id(arg) for arg in ast.walk(func.args) if isinstance(arg, ast.arg)}
+    for node in ast.walk(func):
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store):
+            return True
+        if isinstance(node, ast.arg) and node.arg == name and id(node) not in own:
+            return True
+        if isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name == name:
+            return True
+        if isinstance(node, ast.MatchMapping) and node.rest == name:
+            return True
+        if isinstance(node, ast.alias) and (node.asname or node.name.split(".")[0]) == name:
+            return True
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            and node is not func
+            and node.name == name
+        ):
+            return True
+    return False
+
+
 def _amount(
     node: ast.expr,
     path: Path,
@@ -825,10 +852,11 @@ def _amount(
     """Seconds a sleep or timeout argument adds: its value when a literal number. When it is a
     parameter of the test around it, the sum of the literals that test's own
     ``@pytest.mark.parametrize`` gives it (every case runs). Anything else fails: counting it as
-    zero would let a longer wait pass the pins unseen."""
+    zero would let a longer wait pass the pins unseen, and so would trusting a parameter the test
+    has rebound (`_rebound`)."""
     if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
         return float(node.value)
-    if isinstance(node, ast.Name) and owner is not None:
+    if isinstance(node, ast.Name) and owner is not None and not _rebound(owner, node.id):
         cases = _parametrized(owner, node.id)
         if cases and all(
             isinstance(c, ast.Constant) and isinstance(c.value, int | float) for c in cases
@@ -1468,6 +1496,68 @@ def test_a_timeout_no_parametrize_resolves_fails_with_file_and_line(
     (tmp_path / "test_p.py").write_text(source)
     with pytest.raises(ValueError, match=r"test_p\.py:\d: .*not a literal number"):
         _literal_waits(tmp_path)
+
+
+_HEAD = "@pytest.mark.parametrize('timeout', [1])\ndef test_a(timeout):\n"
+_CALL = "    run_bounded(c, d, timeout)\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    timeout = 999\n" + _CALL,
+        "    timeout += 999\n" + _CALL,
+        "    timeout: float = 999\n" + _CALL,
+        "    for timeout in (999,):\n        pass\n" + _CALL,
+        "    with open('f') as timeout:\n        pass\n" + _CALL,
+        "    (timeout := 999)\n" + _CALL,
+        "    try:\n        pass\n    except OSError as timeout:\n        pass\n" + _CALL,
+        "    [0 for timeout in (999,)]\n" + _CALL,
+        "    import time as timeout\n" + _CALL,
+        "    import timeout\n" + _CALL,
+        "    import timeout.sub\n" + _CALL,
+        "    match {}:\n        case {**timeout}:\n            pass\n" + _CALL,
+        "    match 1:\n        case int() as timeout:\n            pass\n" + _CALL,
+        "    def timeout():\n        pass\n" + _CALL,
+        "    f = lambda timeout: run_bounded(c, d, timeout)\n    f(999)\n",
+        "    def inner(timeout):\n        pass\n" + _CALL,
+    ],
+    ids=[
+        "assign",
+        "augmented",
+        "annotated",
+        "for",
+        "with",
+        "walrus",
+        "except",
+        "comprehension",
+        "import",
+        "import-plain",
+        "import-dotted-first",
+        "match-mapping-rest",
+        "match",
+        "def",
+        "lambda",
+        "inner-def",
+    ],
+)
+def test_a_parameter_the_test_rebinds_is_not_counted_from_its_cases(
+    tmp_path: Path, body: str
+) -> None:
+    """The cases give the value the test starts with, not the one it passes on."""
+    (tmp_path / "test_p.py").write_text(_HEAD + body)
+    with pytest.raises(ValueError, match=r"test_p\.py:\d+: .*not a literal number"):
+        _literal_waits(tmp_path)
+
+
+def test_names_the_test_leaves_alone_do_not_hide_a_parameter(tmp_path: Path) -> None:
+    body = (
+        "    other = 5\n    f = lambda x: x\n    for i in (1,):\n        pass\n"
+        "    import pkg.timeout\n    import os.path as timeouts\n"
+        "    match 1:\n        case [*rest]:\n            pass\n" + _CALL
+    )
+    (tmp_path / "test_p.py").write_text(_HEAD + body)
+    assert _literal_waits(tmp_path) == (0.0, 1.0)
 
 
 def test_raising_a_parametrized_timeout_changes_the_work_pins(tmp_path: Path) -> None:
