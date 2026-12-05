@@ -36,7 +36,7 @@ from gdmutant.engine.spans import Span
 _HEADER = "Slowest test files (baseline time x mutants that ran the file, an estimate):"
 _UNAVAILABLE = (
     "Slowest test files: unavailable, the baseline's report gave no per-file test times "
-    "(the command runner reports none)."
+    "(the command runner never reports any)."
 )
 
 
@@ -239,28 +239,59 @@ def test_a_long_list_stops_at_five_and_counts_the_rest() -> None:
     assert len(exact) == 1 + 5 and not exact[-1].startswith("  and")
 
 
+_PARTIAL = "Slowest test files (baseline time x mutants that ran the file, a partial estimate):"
+
+
 def test_a_selected_file_the_report_does_not_name_is_counted_not_ranked() -> None:
     run_ = MutationRun(
         (_outcome(Verdict.KILLED, (A, "res://other.gd")),),
         file_times={A: 2.0},
     )
     assert run_.untimed_files == 1
-    assert _tail(run_)[-1] == (
-        "  1 test file selection chose have no time in the baseline's report, which names them "
-        "differently, so they are not ranked."
-    )
+    # Singular subject, singular verb. Some cost is unranked, so the header says "partial" and
+    # no share is printed that would add up to a whole nobody measured.
+    assert _tail(run_) == [
+        _PARTIAL,
+        f"  1. {A}: 2.00s x 1 mutant = 2s",
+        "  1 test file selection chose has no time in the baseline's report, which names them "
+        "differently, so they are not ranked.",
+    ]
     two = MutationRun(
         (_outcome(Verdict.KILLED, (A, "x.gd", "y.gd")),),
         file_times={A: 2.0},
     )
     assert two.untimed_files == 2
-    assert "  2 test files selection chose" in _tail(two)[-1]
+    assert "  2 test files selection chose have no time" in _tail(two)[-1]
     # A file that no mutant that ran chose is not counted: an ignored mutant never ran.
     ignored_only = MutationRun(
         (_outcome(Verdict.KILLED, (A,)), _outcome(Verdict.IGNORED, ("x.gd",))),
         file_times={A: 2.0},
     )
     assert ignored_only.untimed_files == 0
+
+
+def test_when_no_chosen_file_has_a_time_there_is_no_list() -> None:
+    # The report has times, but under other names than the ones selection chose.
+    run_ = MutationRun((_outcome(Verdict.KILLED, (A,)),), file_times={"res://x.gd": 2.0})
+    assert run_.file_costs_available is True
+    assert run_.file_costs == ()
+    assert _tail(run_) == [
+        "Slowest test files: unavailable, the baseline's report names the test files "
+        "differently from selection, so none could be timed."
+    ]
+
+
+def test_a_few_fallback_mutants_do_not_make_a_partial_list_read_as_complete() -> None:
+    # One mutant fell back to the whole suite and ranks a.gd; a hundred more ran files the report
+    # names differently, so most of the cost is unranked.
+    outcomes = (
+        _outcome(Verdict.KILLED),
+        *(_outcome(Verdict.KILLED, ("zz.gd",)) for _ in range(100)),
+    )
+    lines = _tail(MutationRun(outcomes, file_times={A: 2.0}))
+    assert lines[0] == _PARTIAL
+    assert "%" not in "".join(lines)
+    assert lines[-1].startswith("  1 test file selection chose has no time")
 
 
 def test_files_that_cost_nothing_share_a_zero_estimate_without_dividing_by_it() -> None:

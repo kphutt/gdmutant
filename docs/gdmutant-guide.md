@@ -339,10 +339,12 @@ if it had run. What it shows depends on the settings:
   the whole suite because its files did not pass alone counts for every file.
 - **`--runner command`**: the command reports no per-file times, so the list is replaced by one
   line, `Slowest test files: unavailable, the baseline's report gave no per-file test times (the
-  command runner reports none).` GUT and GdUnit4 print the same line when their report carries no
+  command runner never reports any).` GUT and GdUnit4 print the same line when their report carries no
   durations.
-- If a file that selection chose is named differently in the report, it has no time to rank. The
-  list then ends with a line counting those files.
+- If some files that selection chose are named differently in the report, they have no time to
+  rank. The list is then headed "a partial estimate", shows no shares (they would add up to a whole
+  the run never measured), and ends with a line counting those files. If none of the chosen files
+  has a time, the list is replaced by one line saying the names differ.
 
 With more than five files, the list ends with a line counting the rest. A run that tested no
 mutant prints nothing. `--timeout` does not change the list. The job summary
