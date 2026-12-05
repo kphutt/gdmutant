@@ -8,6 +8,8 @@ No test here touches the network or runs `gh`: every GitHub answer is a fixture 
 from __future__ import annotations
 
 import importlib.util
+import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -58,6 +60,7 @@ Some text | with a pipe that is not a table row.
 | Leg | Now | Budget | Guarded by |
 |---|---|---|---|
 | Sweep, one runner | 12 min | at most 20 min and at most 3 timeouts | a cap |
+| Cost per run | 2 s | measurement only | none |
 | Suite, Linux CI | 39 s | at most 60 s | the ratchet |
 | Suite, local | not recorded | at most 100 s, the same as Windows CI | the ratchet |
 | Cost per mutant | 1.35 s | measurement only, not a budgeted leg | none |
@@ -81,6 +84,7 @@ def _legs(speed: ModuleType) -> tuple[Any, ...]:
 def test_parse_reads_each_row_in_seconds_and_no_budget_as_none(speed: ModuleType) -> None:
     assert speed.parse_budgets(TABLE) == [
         ("Sweep, one runner", 1200.0),
+        ("Cost per run", None),
         ("Suite, Linux CI", 60.0),
         ("Suite, local", 100.0),
         ("Cost per mutant", None),
@@ -97,8 +101,16 @@ def test_parse_reads_a_decimal_budget(speed: ModuleType) -> None:
     ["up to 60 s", "60 s", "at most sixty s", "at most 60 seconds", "about at most 60 s", ""],
 )
 def test_parse_refuses_a_budget_written_any_other_way(speed: ModuleType, cell: str) -> None:
-    with pytest.raises(speed.BudgetError, match="Suite, Linux CI"):
+    with pytest.raises(speed.BudgetError) as caught:
         speed.parse_budgets(TABLE.replace("at most 60 s", cell))
+    assert str(caught.value) == f"leg 'Suite, Linux CI': cannot read the budget {cell!r}"
+
+
+def test_a_refused_budget_is_quoted_to_60_characters(speed: ModuleType) -> None:
+    cell = "about " + "x" * 80
+    with pytest.raises(speed.BudgetError) as caught:
+        speed.parse_budgets(TABLE.replace("at most 60 s", cell))
+    assert str(caught.value) == f"leg 'Suite, Linux CI': cannot read the budget {cell[:60]!r}"
 
 
 def test_parse_needs_exactly_one_leg_table(speed: ModuleType) -> None:
@@ -109,19 +121,28 @@ def test_parse_needs_exactly_one_leg_table(speed: ModuleType) -> None:
 
 
 def test_parse_refuses_a_row_with_the_wrong_number_of_cells(speed: ModuleType) -> None:
-    with pytest.raises(speed.BudgetError, match="3 cells, not 4"):
-        speed.parse_budgets(TABLE.replace("| 39 s | at most 60 s |", "| at most 60 s |"))
+    short = "| Suite, Linux CI | at most 60 s | the ratchet, and a long reason " + "y" * 60 + " |"
+    text = TABLE.replace("| Suite, Linux CI | 39 s | at most 60 s | the ratchet |", short)
+    with pytest.raises(speed.BudgetError) as caught:
+        speed.parse_budgets(text)
+    assert str(caught.value) == f"a leg row has 3 cells, not 4: {short[:80]}"
 
 
 def test_parse_refuses_an_empty_table(speed: ModuleType) -> None:
     text = "| Leg | Now | Budget |\n|---|---|---|\n\nafter\n"
-    with pytest.raises(speed.BudgetError, match="no rows"):
+    with pytest.raises(speed.BudgetError) as caught:
         speed.parse_budgets(text)
+    assert str(caught.value) == "the leg table has no rows"
 
 
 def test_parse_finds_the_columns_by_name_not_position(speed: ModuleType) -> None:
     text = "| Budget | Leg |\n|---|---|\n| at most 5 s | Quick |\n"
     assert speed.parse_budgets(text) == [("Quick", 5.0)]
+
+
+def test_parse_reads_a_row_with_no_closing_pipe(speed: ModuleType) -> None:
+    text = "| Budget | Leg\n|---|---\n| at most 5 s | Quick X\n"
+    assert speed.parse_budgets(text) == [("Quick X", 5.0)]
 
 
 def test_parse_stops_at_the_end_of_the_table(speed: ModuleType) -> None:
@@ -140,8 +161,9 @@ def test_budgets_for_maps_each_leg_to_its_one_row(speed: ModuleType) -> None:
 
 def test_budgets_for_refuses_a_leg_with_no_row_or_two(speed: ModuleType) -> None:
     rows = speed.parse_budgets(TABLE)
-    with pytest.raises(speed.BudgetError, match="matches 0 rows"):
+    with pytest.raises(speed.BudgetError) as caught:
         speed.budgets_for(rows, (*_legs(speed), speed.Leg("gone", "Gone", "ci")))
+    assert str(caught.value) == "leg 'Gone' matches 0 rows of the table, not 1"
     with pytest.raises(speed.BudgetError, match="matches 2 rows"):
         speed.budgets_for(rows, (speed.Leg("both", "Suite", "ci"),))
 
@@ -149,14 +171,16 @@ def test_budgets_for_refuses_a_leg_with_no_row_or_two(speed: ModuleType) -> None
 def test_budgets_for_refuses_a_leg_whose_row_has_no_budget(speed: ModuleType) -> None:
     rows = speed.parse_budgets(TABLE)
     legs = (*_legs(speed), speed.Leg("cost", "Cost per mutant", "ci"))
-    with pytest.raises(speed.BudgetError, match="no budget"):
+    with pytest.raises(speed.BudgetError) as caught:
         speed.budgets_for(rows, legs)
+    assert str(caught.value) == "leg 'Cost per mutant' has no budget in the table"
 
 
 def test_budgets_for_refuses_a_budgeted_row_no_leg_reads(speed: ModuleType) -> None:
     rows = speed.parse_budgets(TABLE)
-    with pytest.raises(speed.BudgetError, match="Suite, local"):
+    with pytest.raises(speed.BudgetError) as caught:
         speed.budgets_for(rows, _legs(speed)[:2])
+    assert str(caught.value) == "budgeted rows this report has no source for: ['Suite, local']"
 
 
 def test_every_budget_in_the_real_notes_has_a_leg(speed: ModuleType) -> None:
@@ -167,6 +191,24 @@ def test_every_budget_in_the_real_notes_has_a_leg(speed: ModuleType) -> None:
     found = speed.budgets_for(speed.parse_budgets(notes.read_text(encoding="utf-8")))
     assert set(found) == {leg.key for leg in speed.LEGS}
     assert all(budget > 0 for _, budget in found.values())
+
+
+def test_the_ci_legs_are_the_ones_the_timings_are_read_for(speed: ModuleType) -> None:
+    ci = {leg.key for leg in speed.LEGS if leg.source == "ci"}
+    assert ci == {*speed.MAIN_LEGS, "sweep"}
+    local = {(leg.key, leg.platform) for leg in speed.LEGS if leg.source == "local"}
+    assert local == {("local-linux", "linux"), ("local-windows", "win32")}
+
+
+def test_a_leg_cannot_be_changed_after_it_is_made(speed: ModuleType) -> None:
+    import dataclasses
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        speed.LEGS[0].row = "x"
+
+
+def test_the_exit_codes_are_the_documented_ones(speed: ModuleType) -> None:
+    assert (speed.EXIT_OK, speed.EXIT_RUN_FAILED, speed.EXIT_BAD_TABLE) == (0, 1, 2)
 
 
 # --- Judging and ordering ------------------------------------------------------------------------
@@ -223,6 +265,20 @@ def test_render_prints_each_leg_slowest_first_and_names_the_slow_ones(speed: Mod
     assert body[3].endswith("unavailable: gh is not installed")
     assert body[4].endswith("only 1 run(s) found (44 s), need 3")
     assert lines[-1] == "WARN: 2 leg(s) over budget, slowest first: sweep, small"
+    assert lines[0] == "leg       budget  median of 3  status"
+    assert body[0] == "sweep   20.0 min     25.0 min  WARN  (25.0 min, 25.0 min, 25.0 min)"
+    assert body[2] == "fine        60 s          6 s  ok  (5 s, 6 s, 7 s)"
+    assert body[3] == "ci leg      60 s            -  -  unavailable: gh is not installed"
+
+
+def test_render_lists_every_sample_of_a_leg_with_too_few(speed: ModuleType) -> None:
+    lines = speed.render([speed.LegTime("thin", 60.0, [44.0, 45.0])])
+    assert lines[1] == "thin      60 s            -  -  only 2 run(s) found (44 s, 45 s), need 3"
+
+
+def test_minutes_only_for_a_budget_over_ten_minutes(speed: ModuleType) -> None:
+    assert speed._fmt(600.0, 600.0) == "600 s"
+    assert speed._fmt(660.0, 601.0) == "11.0 min"
 
 
 def test_render_says_so_when_nothing_is_over(speed: ModuleType) -> None:
@@ -234,7 +290,15 @@ def test_render_says_so_when_nothing_is_over(speed: ModuleType) -> None:
 
 
 def _fake_run(**result: Any) -> Any:
-    def run(*_args: Any, **_kwargs: Any) -> Any:
+    def run(command: list[str], **kwargs: Any) -> Any:
+        assert command == ["gh", "api", "x"]
+        assert kwargs == {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": 60,
+        }
         if "raises" in result:
             raise result["raises"]
         return SimpleNamespace(**({"returncode": 0, "stdout": "", "stderr": ""} | result))
@@ -250,19 +314,21 @@ def test_gh_get_reads_the_json(speed: ModuleType) -> None:
     ("result", "reason"),
     [
         ({"raises": FileNotFoundError()}, "gh is not installed"),
-        ({"raises": subprocess.TimeoutExpired("gh", 60)}, "took over 60 s"),
-        ({"returncode": 4, "stderr": "To get started, run: gh auth login\nmore"}, "gh auth login"),
-        ({"returncode": 1, "stderr": "error connecting to api.github.com"}, "error connecting"),
-        ({"returncode": 7}, "exit 7"),
-        ({"stdout": "<html>"}, "not JSON"),
+        ({"raises": subprocess.TimeoutExpired("gh", 60)}, "gh api took over 60 s"),
+        (
+            {"returncode": 4, "stderr": "To get started, run: gh auth login\nmore"},
+            "gh api failed: To get started, run: gh auth login",
+        ),
+        ({"returncode": 7}, "gh api failed: exit 7"),
+        ({"stdout": "<html>"}, "gh api returned something that is not JSON"),
     ],
 )
 def test_gh_get_says_why_it_could_not_read(
     speed: ModuleType, result: dict[str, Any], reason: str
 ) -> None:
-    with pytest.raises(speed.Unavailable, match=reason) as caught:
+    with pytest.raises(speed.Unavailable) as caught:
         speed.gh_get("x", _fake_run(**result))
-    assert "more" not in str(caught.value)
+    assert str(caught.value) == reason
 
 
 # --- CI timings ----------------------------------------------------------------------------------
@@ -338,7 +404,7 @@ def _github(runs: dict[str, list[dict[str, Any]]], jobs: dict[int, list[dict[str
         asked.append(path)
         if "/actions/workflows/" in path:
             workflow = path.split("/actions/workflows/")[1].split("/")[0]
-            assert "branch=main" in path and "status=success" in path
+            assert "branch=main&status=success&per_page=30" in path
             return {"workflow_runs": runs[workflow]}
         run_id = int(path.split("/actions/runs/")[1].split("/")[0])
         return {"jobs": jobs[run_id]}
@@ -415,6 +481,10 @@ def test_sweep_seconds_is_first_start_to_last_end(speed: ModuleType) -> None:
 def test_sweep_seconds_needs_a_start_and_an_end(speed: ModuleType) -> None:
     jobs = [{"name": "Mutation sweep — plan the shards", "conclusion": "success"}]
     assert speed.sweep_seconds(jobs) is None
+    started_only = [{**jobs[0], "started_at": "2026-12-01T10:00:00Z"}]
+    assert speed.sweep_seconds(started_only) is None
+    ended_only = [{**jobs[0], "completed_at": "2026-12-01T10:00:00Z"}]
+    assert speed.sweep_seconds(ended_only) is None
 
 
 def test_ci_times_says_why_when_github_cannot_be_read(speed: ModuleType) -> None:
@@ -432,7 +502,9 @@ def test_ci_times_says_why_when_github_cannot_be_read(speed: ModuleType) -> None
 def test_ci_times_says_why_when_github_answers_something_else(speed: ModuleType) -> None:
     budgets = {leg.key: (leg.row, 60.0) for leg in speed.LEGS}
     times = speed.ci_times(speed.LEGS, budgets, lambda path: {"message": "Not Found"})
-    assert all("unexpected answer" in t.note for t in times)
+    assert {t.note for t in times} == {
+        "unavailable: an unexpected answer from GitHub (KeyError('workflow_runs'))"
+    }
 
 
 def test_ci_times_carries_each_legs_samples(speed: ModuleType) -> None:
@@ -465,11 +537,12 @@ def test_local_times_times_only_this_platforms_leg_and_only_when_asked(speed: Mo
         ("Linux one", []),
         ("Windows one", [1.0, 2.0, 3.0]),
     ]
-    assert "it is a linux leg" in asked[0].note
+    assert asked[0].note == "not measured here: it is a linux leg"
     assert asked[1].note == "" and asked[1].median == 2.0
     assert calls == [1]
     unasked = speed.local_times(legs, budgets, suite=False, platform="linux", timer=timer)
-    assert "pass --suite" in unasked[0].note and "it is a win32 leg" in unasked[1].note
+    assert unasked[0].note == "not measured: pass --suite (3 serial runs)"
+    assert unasked[1].note == "not measured here: it is a win32 leg"
     assert calls == [1]
 
 
@@ -483,13 +556,13 @@ def test_time_suite_times_each_run_serially(speed: ModuleType) -> None:
 
     assert speed.time_suite(run, lambda: next(ticks)) == [10.0, 15.0, 20.0]
     assert len(commands) == 3
-    assert commands[0][1:3] == ["-m", "pytest"]
-    assert not any("numprocesses" in word or word == "-n" for word in commands[0])
+    assert commands[0] == [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 
 def test_time_suite_refuses_the_time_of_a_failed_run(speed: ModuleType) -> None:
-    with pytest.raises(RuntimeError, match="exit 1"):
+    with pytest.raises(RuntimeError) as caught:
         speed.time_suite(lambda *a, **k: SimpleNamespace(returncode=1), lambda: 0.0)
+    assert str(caught.value) == "the suite failed (exit 1), so its time means nothing"
 
 
 # --- The whole report ----------------------------------------------------------------------------
@@ -498,7 +571,7 @@ def test_time_suite_refuses_the_time_of_a_failed_run(speed: ModuleType) -> None:
 def test_main_with_no_network_prints_every_leg_and_exits_0(
     speed: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(speed, "local_sample", lambda: ["sample line"])
+    monkeypatch.setattr(speed, "local_sample", lambda: ["sample a", "sample b"])
 
     def offline(path: str) -> Any:
         raise speed.Unavailable("gh api failed: no network")
@@ -508,7 +581,9 @@ def test_main_with_no_network_prints_every_leg_and_exits_0(
     for leg in speed.LEGS:
         assert leg.row in out
     assert out.count("unavailable: gh api failed: no network") == 5
-    assert "sample line" in out
+    assert out.endswith("over its budget.\n\nsample a\nsample b\n")
+    assert out.splitlines()[0].startswith("leg ")
+    assert out.splitlines()[1].startswith("Full mutation sweep")
 
 
 def test_main_exits_0_with_a_leg_over_budget(
@@ -530,7 +605,10 @@ def test_main_exits_2_when_the_budget_table_is_unreadable(
     notes.write_text(TABLE.replace("at most 60 s", "sixty seconds"), encoding="utf-8")
     monkeypatch.setattr(speed, "NOTES", notes)
     assert speed.main([], get=lambda path: None) == speed.EXIT_BAD_TABLE
-    assert "cannot read the budget" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "speed: cannot read the budgets in notes.md: "
+        "leg 'Suite, Linux CI': cannot read the budget 'sixty seconds'\n"
+    )
     monkeypatch.setattr(speed, "NOTES", tmp_path / "missing.md")
     assert speed.main([], get=lambda path: None) == speed.EXIT_BAD_TABLE
 
@@ -545,7 +623,7 @@ def test_main_exits_1_when_a_local_run_fails(
     monkeypatch.setattr(speed, "ci_samples", lambda get: {})
     assert speed.main([], get=lambda path: None) == speed.EXIT_RUN_FAILED
     captured = capsys.readouterr()
-    assert "the sample crashed" in captured.err
+    assert captured.err == "speed: a local timing run failed: the sample crashed\n"
     assert "median of 3" not in captured.out
 
 
@@ -564,6 +642,46 @@ def test_main_times_the_suite_only_with_the_flag(
     speed.main([], get=lambda path: None)
     speed.main(["--suite"], get=lambda path: None)
     assert calls == [False, True]
+
+
+def test_main_reads_the_command_line_when_given_no_arguments(
+    speed: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(speed, "local_sample", lambda: [])
+    monkeypatch.setattr(speed, "ci_samples", lambda get: {})
+    monkeypatch.setattr(sys, "argv", ["speed.py"])
+    assert speed.main(get=lambda path: None) == speed.EXIT_OK
+
+
+def test_help_names_the_report_and_the_flag(
+    speed: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        speed.main(["--help"], get=lambda path: None)
+    out = " ".join(capsys.readouterr().out.split())
+    assert speed.__doc__.splitlines()[0] in out
+    assert re.search(r"--suite\s+time this platform's local suite leg, 3 serial runs\s", out + " ")
+
+
+def test_local_sample_prints_each_scenario_in_one_line(
+    speed: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corpus = SimpleNamespace(name="corpus")
+    calls: list[tuple[str, int]] = []
+
+    def measure(scenario: str, workload: Any, repeat: int) -> Any:
+        assert workload is corpus
+        calls.append((scenario, repeat))
+        return SimpleNamespace(times=[0.1, 0.25, 0.2], median=0.2)
+
+    fake = SimpleNamespace(workloads=lambda sizes: [corpus] if sizes == () else [], measure=measure)
+    monkeypatch.setitem(sys.modules, "benchmark", fake)
+    assert speed.local_sample() == [
+        "Local timed sample (scripts/benchmark.py, corpus, repeat 3; no budget):",
+        "  run        median 0.200 s  (0.100 s, 0.250 s, 0.200 s)",
+        "  run-jobs4  median 0.200 s  (0.100 s, 0.250 s, 0.200 s)",
+    ]
+    assert calls == [("run", 3), ("run-jobs4", 3)]
 
 
 def test_local_sample_times_two_scenarios_three_times(speed: ModuleType) -> None:
@@ -591,3 +709,17 @@ def test_local_times_uses_the_suite_timer_by_default(speed: ModuleType) -> None:
     legs = (speed.Leg("a", "Windows one", "local", "win32"),)
     with pytest.raises(AssertionError, match="real suite timer"):
         speed.local_times(legs, {"a": ("Windows one", 100.0)}, suite=True, platform="win32")
+
+
+def test_the_script_runs_main_and_exits_with_its_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run as a script, it calls `main` and exits with its code. `gh` is faked as missing, so no
+    process starts and no network is touched."""
+
+    def no_gh(*_args: Any, **_kwargs: Any) -> Any:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, "run", no_gh)
+    monkeypatch.setattr(sys, "argv", ["speed.py"])
+    with pytest.raises(SystemExit) as caught:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert caught.value.code == 0

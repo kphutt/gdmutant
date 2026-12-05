@@ -196,9 +196,9 @@ class LegTime:
 
 def order(times: list[LegTime]) -> list[LegTime]:
     """Judged legs slowest first, then the legs with no median, in table order."""
-    judged = [t for t in times if t.median is not None]
+    judged = [(median, t) for t in times if (median := t.median) is not None]
     rest = [t for t in times if t.median is None]
-    return sorted(judged, key=lambda t: -(t.median or 0.0)) + rest
+    return [t for _, t in sorted(judged, key=lambda pair: -pair[0])] + rest
 
 
 def _fmt(seconds: float, budget: float) -> str:
@@ -378,7 +378,7 @@ def local_sample() -> list[str]:
     """The benchmark's engine loop on the corpus file, serial and with 4 jobs, repeat 3."""
     import benchmark
 
-    corpus = benchmark.workloads(())[0]
+    (corpus,) = benchmark.workloads(())
     lines = [f"Local timed sample (scripts/benchmark.py, {corpus.name}, repeat {RUNS}; no budget):"]
     for scenario in SAMPLE_SCENARIOS:
         result = benchmark.measure(scenario, corpus, RUNS)
