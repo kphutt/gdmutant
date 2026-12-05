@@ -156,7 +156,7 @@ CI measures the same thing on every push to `main` that touches `gdmutant/`, `te
 change away rather than a hand-updated line in this doc.
 
 Survivors are not triaged as a full set. Working through them and deciding which are real gaps and
-which are equivalents is outstanding work. The 18 below are the ones already confirmed equivalent:
+which are equivalents is outstanding work. The 23 below are the ones already confirmed equivalent:
 changes that cannot alter observable behavior, so no test *can* catch them (the well-known
 [equivalent mutant problem](https://en.wikipedia.org/wiki/Mutation_testing#Equivalent_mutants)).
 That finding holds regardless of what the current total is, because each was verified against the
@@ -207,13 +207,15 @@ This is the gap [`docs/decisions/0013`](decisions/0013-windows-local-mutation-te
 for a second, local tool to cover. Both that record and `0008` reached the right conclusion from a
 wrong explanation, and both now carry a correction saying so.
 
-### The 18 known equivalent mutants
+### The 23 known equivalent mutants
 
 | # | Mutation | Where | Why no black-box test can catch it |
 |---|---|---|---|
-| 11 | `encoding="utf-8"` → `None` / omitted / `"UTF-8"` | `engine/loop.py` `_run_one` (writing + restoring the mutated file), `cli.py` `_load_gdscript` (reading source), `run_mutation` (writing the JSON report) | `"UTF-8"` is a codec *alias* of `"utf-8"` (byte-identical). `None` / omitted falls back to the platform default text encoding, which on a UTF-8 locale (the CI runner and every environment gdmutant is used in) is itself UTF-8. Same bytes either way. The explicit `encoding="utf-8"` is still correct: it *guarantees* the equivalence across platforms instead of relying on the ambient locale. |
+| 13 | `encoding="utf-8"` → `None` / omitted / `"UTF-8"` | `engine/loop.py` `_run_one` (writing + restoring the mutated file), `cli.py` `_load_gdscript` (reading source), `run_mutation` (writing the JSON report); `"UTF-8"` only in `adapters/gdscript/project_settings.py` `_write_isolation` (reading and writing `project.godot`), where `None` and omitted are killed by a test that simulates a non-UTF-8 default | `"UTF-8"` is a codec *alias* of `"utf-8"` (byte-identical). `None` / omitted falls back to the platform default text encoding, which on a UTF-8 locale (the CI runner and every environment gdmutant is used in) is itself UTF-8. Same bytes either way. The explicit `encoding="utf-8"` is still correct: it *guarantees* the equivalence across platforms instead of relying on the ambient locale. |
 | 3 | `gather_metadata=True` → `False` / omitted | `adapters/gdscript/_parse` | `gather_metadata` attaches source spans to *Tree nodes*. The token line/column positions the adapter reads are set by lark's lexer regardless of the flag (verified directly). Toggling it changes no value the adapter uses. |
 | 3 | defensive `assert` `and` → `or` | `adapters/gdscript/_span_of`: `assert line and col and end_line and end_col` | A type-narrowing guard for the `Optional[int]` token positions. lark always populates them (each `>= 1`, i.e. truthy), so every `and`/`or` re-association of always-truthy operands evaluates identically: the guard never trips, and no test can observe a difference. |
+| 2 | `split("=", 1)` → `split("=")` / `split("=", 2)` | `adapters/gdscript/project_settings.py` `with_setting` | Only element `[0]` of the split is used, and a split limit never changes the text before the first `=`. Asserted in `test_the_premises_behind_the_recorded_equivalent_mutants_hold`. |
+| 1 | default `""` → `"XXXX"` | `adapters/gdscript/project_settings.py` `godot_data_path` (`XDG_DATA_HOME` fallback) | The value is used only if it starts with `/`, and neither `""` nor `"XXXX"` does, so both fall through to the same default path. Asserted in the same test. |
 | 1 | `"git"` → `"GIT"` | `cli._git_backup` (shells out to `git status --porcelain`) | *Environment*-equivalent, not universal. On a case-insensitive filesystem (the macOS default, where this dogfood runs) the OS resolves `GIT` to the same `git` binary, so no test can catch it. On case-sensitive Linux CI, `GIT` isn't found, the helper reports that git could not be run (`backed_up=None`) rather than that the file is dirty, and the dirty-tree test kills it. The other mutations of that argument list (`status`, `--porcelain`, and the `--` separator, the last pinned by a dash-prefixed-filename test) are all killed. |
 
 If any of these stops being equivalent (e.g. a future code path reads `Tree` node metadata, making
