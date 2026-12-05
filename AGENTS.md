@@ -177,7 +177,8 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   finds another variant (markup, invisible or combining characters, entities, look-alike letters).
   Accept one exact form and refuse the rest, or read a machine-readable field. The backlog step's
   match of `Closes:` lines in PR bodies is this shape: accept only the grammar under "PR format"
-  below (IDs, comma-separated, or `none`) and refuse the rest.
+  below (IDs, comma-separated, or `none, <reason>` on the same line) and refuse the rest, a bare
+  `none` included.
 - **Recurring bug five: the doc form of bug two.** A figure or claim stated in a summary, a table
   cell and a note goes stale in the twin a fix missed. Grep the doc and the docs linking to it for
   the figure, run ID or claim before editing, and update every hit.
@@ -246,15 +247,19 @@ sync and rule changes), so a feature PR (a contributor's included) never edits t
 and the pre-push hooks.
 
 **PR format.** The PR body becomes the squash commit body. It ends with trailer lines, and `Closes:`
-comes last of them, after `Release-note: none` when the PR uses that opt-out (see "Release notes"):
+comes last of them, after the `Release-note:` line (see "Release notes"):
 
 ```text
-Release-note: none
+Release-note: none, test-only change to a helper
 Closes: GM-12
 Closes #377
 ```
 
-- `Closes: GM-12` (with a colon) names backlog items, comma-separated, or `none`.
+- `Release-note:` is a one-line, user-facing capture of the change, or `none, <reason>` when users
+  will notice nothing. The reason is required and sits on the same line. A bare `none` is no
+  longer valid.
+- `Closes: GM-12` (with a colon) names backlog items, comma-separated, or `none, <reason>` on the
+  same line when the PR finishes no row. A bare `none` is no longer valid.
 - `Closes #NNN` (no colon) is GitHub's own keyword for closing an issue, on its own line.
 - A hand-written squash message keeps these lines, so merge with `gh merge-safe <pr> --squash --body …`
   and copy them over.
@@ -289,8 +294,9 @@ Closes #377
 7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan on the
    three files. Run the checker locally a second time with the maintainer's private file, by
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
-8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none`
-   and `Closes: none`. Only one sync PR is open at a time.
+8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, <reason>`
+   and `Closes: none, <reason>` (for example `none, backlog status only` and `none, a sync with no
+   row of its own`). Only one sync PR is open at a time.
    A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
    lines, and `check_backlog.py` passing), not for wording or style.
 
@@ -329,3 +335,6 @@ says users will notice nothing has to give its reason.
 - opt-out-trailer: Release-note: none
 - upgrade-heading: Before you upgrade
 - date-staleness-days: 3
+
+The `opt-out-trailer` value is read as a prefix. A PR writes `Release-note: none, <reason>`, with
+the reason after the comma on the same line, so it starts with that value.
