@@ -705,3 +705,46 @@ def test_the_job_summary_note_sits_between_blank_lines() -> None:
 
     lines = job_summary_markdown(MutationRun(()), note="NOTE").splitlines()
     assert lines[:5] == ["## gdmutant: mutation report", "", "NOTE", "", "**Mutation score: n/a**"]
+
+
+# --- review: the project decides the slice -------------------------------------------------------
+
+
+def test_a_dry_run_under_shard_does_not_call_project_ignored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _project(tmp_path)
+    path = str(tmp_path / "f.gd")
+    assert main(["run", path, "--dry-run", "--project", str(tmp_path), "--shard", "1/2"]) == 0
+    assert "ignored" not in capsys.readouterr().err
+    assert main(["run", path, "--dry-run", "--project", str(tmp_path)]) == 0
+    assert "--project is ignored" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_source_outside_the_project_is_refused_under_shard(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    _project(tmp_path / "other")
+    outside = tmp_path / "other" / "f.gd"
+    rc = main(["run", str(outside), "--project", str(project), "--shard", "1/2", *extra])
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert err.count("error:") == 1
+    assert f"{outside.as_posix()} is not inside the project directory {project}" in err
+    assert "so --shard cannot name it the same way on every machine" in err
+    assert err.rstrip().endswith("or drop --shard.")
+
+
+def test_a_source_outside_the_project_still_runs_without_shard(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    _project(tmp_path / "other")
+    assert (
+        main(["run", str(tmp_path / "other" / "f.gd"), "--project", str(project), "--dry-run"]) == 0
+    )
+    assert capsys.readouterr().out.startswith("8 mutants for")

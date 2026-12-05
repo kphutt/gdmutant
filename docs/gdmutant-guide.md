@@ -129,8 +129,11 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
   cards: the first to shard 1, the second to shard 2, and so on around again. So each mutant is in
   exactly one slice, and slices differ in size by at most one. The cut is made after `--since` and
   every other filter, so the slices share out what those left. Nothing a machine decides goes into
-  the sort (a path on its disk, a coverage verdict, a time), so the machines agree without talking,
-  and the cut does not change with `--jobs`, `--runner` or `--coverage-analysis`. A mutant that
+  the sort (a coverage verdict, a time), and files are named relative to `--project`, so the
+  machines agree without talking. Because `--project` decides those names, pass the same one on
+  every machine, in `--dry-run` too. A source that sits outside `--project` would be named by its
+  full path on one machine's disk, so `--shard` refuses it and exits `2`. The cut does not change
+  with `--jobs`, `--runner` or `--coverage-analysis`. A mutant that
   coverage analysis reports as `no coverage`, and one a `# gdmutant: ignore` comment suppresses
   (listed as ignored), is dealt like any other. Slices are by count, not by
   time, so one can run longer than another.
@@ -532,7 +535,7 @@ leads anywhere else. `command` and `godot` always need it.
   - the test-runner executable was not found: `godot`, or the program named by `--command`
   - `--runner command` with no `--command`, or a `--command` string that cannot be split into words
   - `--since` names a ref git cannot diff against
-  - `--shard` is anything but `k/n` with `1 <= k <= n`
+  - `--shard` is anything but `k/n` with `1 <= k <= n`, or a source sits outside `--project`
   - `--resume` names a file that cannot be opened, is not a gdmutant journal, or was
     written for different sources or settings
   - `--jobs` above 1, or `--coverage-analysis all`, with a source file that does not sit inside

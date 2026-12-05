@@ -45,6 +45,7 @@ from gdmutant.engine.loop import (
     ProgressStyle,
     SourceOutsideProject,
     SourceWriteFailed,
+    _project_relative,
     run,
     run_paths,
 )
@@ -2233,6 +2234,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not files:
             print("error: no parseable .gd files in the given path(s)", file=sys.stderr)
             return 2
+        if shard is not None:
+            # A source outside the project is named by its full path on this machine, which can
+            # sort differently on another, so the slices could overlap or leave a mutant out.
+            # Refuse it, as `--jobs` above 1 does.
+            shard_project = args.project or _default_project_dir(args.source, files)
+            for shard_file in files:
+                try:
+                    _project_relative(
+                        shard_file,
+                        shard_project,
+                        why="--shard cannot name it the same way on every machine",
+                        fix="drop --shard",
+                    )
+                except SourceOutsideProject as error:
+                    print(f"error: {error}", file=sys.stderr)
+                    return 2
         # Diff-scoped mode: restrict mutation to lines changed since a base ref. A bad ref
         # is a setup error; no changed lines at all is a clean no-op (exit 0), not a failed run —
         # but a no-op that still reports, so a caller parsing stdout gets an answer rather than
@@ -2260,7 +2277,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             ignored = [
                 flag
                 for flag, value, default in (
-                    ("--project", args.project, None),
+                    # Under --shard the project decides how files are named, and so the slice.
+                    ("--project", args.project if shard is None else None, None),
                     # --runner has no `default=` (see the argparse definition above), so
                     # comparing against `None` here means: worth naming as ignored only when
                     # the caller actually set it to something (--dry-run never runs a test
