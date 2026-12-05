@@ -1605,6 +1605,47 @@ def test_a_serial_baseline_runs_where_a_serial_run_mutates(tmp_path: Path) -> No
     assert Verdict.SURVIVED in {v for *_, v in _outcome_key(result)}
 
 
+@dataclass
+class ReadsGit:
+    """A runner whose suite is green only where the project's own `.git` is, like a harness that
+    runs `git describe` or `test -d .git` under ``--runner command``."""
+
+    kill_marker: str
+    seen: list[str] = field(default_factory=list)
+    tests: int = 3
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        self.seen.append(project_dir)
+        if not (Path(project_dir) / ".git").is_dir():
+            return SuiteResult(tests=self.tests, failures=self.tests, errors=0)
+        content = (Path(project_dir) / "f.gd").read_text(encoding="utf-8")
+        return SuiteResult(tests=self.tests, failures=int(self.kill_marker in content), errors=0)
+
+
+def test_a_parallel_baseline_names_git_when_the_suite_reads_it(tmp_path: Path) -> None:
+    # Every copy leaves `.git` out, so a suite that reads it is green in the project directory and
+    # red in the baseline's copy. The message has to name `.git` as the cause, or it blames state
+    # outside the project that this suite never touches.
+    path = _write(tmp_path, "f.gd", _TWO_RUNNABLE)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+    serial = ReadsGit(kill_marker=">=")
+    adapter = replace(
+        ADAPTER, isolate_copy=lambda copy_dir, token: None, release_copy=lambda t: None
+    )
+    result = _run(str(tmp_path), path, _TWO_RUNNABLE, serial, adapter=adapter, jobs=1)
+    assert serial.seen[0] == str(tmp_path), f"a serial baseline left the project: {serial.seen}"
+    assert Verdict.SURVIVED in {v for *_, v in _outcome_key(result)}
+    parallel = ReadsGit(kill_marker=">=")
+    with pytest.raises(BaselineFailed) as excinfo:
+        _run(str(tmp_path), path, _TWO_RUNNABLE, parallel, adapter=adapter, jobs=2)
+    message = str(excinfo.value)
+    assert "reads .git, or something out there" in message, f"the message omits .git: {message}"
+    assert "without any .git folder" in message, f"the message omits the copy rule: {message}"
+    assert "--jobs 1" in message, f"the message omits the way out: {message}"
+    assert len(parallel.seen) == 1 and parallel.seen[0] != str(tmp_path), parallel.seen
+
+
 def test_a_parallel_baseline_refuses_a_suite_that_reads_state_no_test_creates(
     tmp_path: Path,
 ) -> None:

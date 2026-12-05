@@ -12,7 +12,7 @@ before a worker runs anything in it, and the unmutated baseline runs in an isola
 
 ## Context
 
-`--jobs N` evaluates N mutants at once by giving each worker its own copy of the whole project and
+`--jobs N` evaluates N mutants at once by giving each worker its own copy of the whole project (except every `.git`) and
 mutating the file inside that copy. [The design](../design/DESIGN.md) said of that path only that
 "workers can never collide on one file and the real source is never written to on that path". That
 sentence is true, and its subject is files inside the project directory. A test run is not only

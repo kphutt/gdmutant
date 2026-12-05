@@ -121,10 +121,13 @@ restriction on an explicit `N`: every file to mutate must sit inside `--project`
 
 The baseline run, the one that checks your suite passes before any mutant runs, happens in a
 copy of the project too, the same kind of copy each worker gets. A copy holds everything inside
-your project folder and none of the state a run keeps outside it. For Godot that state is
+your project folder except every `.git` (folder or file, at any depth), and none of the state a
+run keeps outside it. For Godot that state is
 `user://`, the folder Godot keeps a game's saved data in. So a suite that passes only because
 some file already sits in your real `user://`, and that no test creates, now stops the run with a
-message that names the isolated copy. Before, it passed the baseline and then failed in every
+message that names the isolated copy. A suite that reads git, such as a `--runner command`
+harness that runs `git describe` or `test -d .git`, fails the same way, because the copy has no
+`.git`; the message names it, and `--jobs 1` is the way out. Before, it passed the baseline and then failed in every
 worker, which counts as a kill, so the run reported a better score than a serial run would. To
 fix it, make the suite create what it reads, or pass `--jobs 1`, which runs the baseline and
 every mutant in your own project folder. The baseline copy is made and removed before the
@@ -489,7 +492,7 @@ What gdmutant does to the file you point it at depends on `--jobs`.
 With `--jobs 1`, the default, gdmutant mutates the source file in place and writes the original back
 in a `finally`, after every mutant and on a normal exit or Ctrl-C.
 
-With `--jobs` above 1, each worker copies the whole project and mutates the file inside its own
+With `--jobs` above 1, each worker copies the whole project except every `.git` and mutates the file inside its own
 copy. The file you point at is never written at all, so nothing in your working tree can change and
 `--require-clean` guards against a risk this mode does not carry.
 

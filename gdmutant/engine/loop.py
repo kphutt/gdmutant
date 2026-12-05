@@ -864,9 +864,10 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
     return jobs > 1 and not (jobs_auto and not _source_is_inside_project(path, project_dir))
 
 
-#: Appended to every `BaselineFailed` raised from a baseline that ran in an isolated copy. The
-#: isolation is the only thing that can make this baseline red where the project's own directory is
-#: green, so the message has to name it: without this, the user sees a suite that passes everywhere
+#: Appended to every `BaselineFailed` raised from a baseline that ran in an isolated copy. Two
+#: things make this baseline red where the project's own directory is green, and the message has
+#: to name both: the copy leaves out every `.git` (`_COPY_IGNORE`), and it carries none of the state
+#: the run keeps outside the project. Without this, the user sees a suite that passes everywhere
 #: they try it and a tool that refuses to run, with nothing linking the two.
 #:
 #: One note for all three failures rather than a tailored sentence each, which is why it is phrased
@@ -874,10 +875,10 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
 #: places for it to go stale.
 _ISOLATED_BASELINE_NOTE = (
     " The baseline ran in an isolated copy of the project, which is what every --jobs worker gets: "
-    "the project directory copied, and none of the state the run keeps outside it. If this suite "
-    "is fine in the project's own directory, then it reads something out there that no test in the "
-    "run creates. Make the suite create what it reads, or pass --jobs 1, which runs the baseline "
-    "and every mutant in the project's own directory."
+    "the project directory copied without any .git folder, and none of the state the run keeps "
+    "outside it. If this suite is fine in the project's own directory, then it reads .git, or "
+    "something out there that no test in the run creates. Make the suite create what it reads, or "
+    "pass --jobs 1, which runs the baseline and every mutant in the project's own directory."
 )
 
 
