@@ -393,7 +393,7 @@ def _lock(fd: int) -> bool:
     except OSError as error:
         if error.errno in _BUSY:
             return False
-        raise _NoLocking(str(error)) from error
+        raise _NoLocking from error  # the cause carries the error itself
     return True
 
 

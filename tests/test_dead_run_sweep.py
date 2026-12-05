@@ -467,3 +467,18 @@ def test_a_filesystem_that_cannot_lock_is_told_apart_from_a_held_lock(
     with pytest.raises(project_settings._NoLocking):
         project_settings._lock(fd)
     os.close(fd)
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_letting_go_never_raises_when_the_file_or_the_descriptor_is_already_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    # Another run's sweep may have deleted the lock file already, and the descriptor may already be
+    # closed; `_close` runs during cleanup, where an error would end a finished run.
+    lock = tmp_path / "gone.lock"
+    fd = os.open(tmp_path / "data", os.O_RDWR | os.O_CREAT)
+    fake = _FAKES[platform](_Calls(lock))
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setitem(sys.modules, fake.__name__, fake)
+    project_settings._close(lock, fd, delete=True)  # no lock file to delete, on either order
+    project_settings._close(lock, fd, delete=False)  # a descriptor already closed
