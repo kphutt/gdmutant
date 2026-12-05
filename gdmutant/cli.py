@@ -49,7 +49,7 @@ from gdmutant.engine.loop import (
     run_paths,
 )
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.operators import Operator
+from gdmutant.engine.operators import CATALOG, Operator
 from gdmutant.engine.report import (
     all_survived_warning,
     console_summary,
@@ -65,6 +65,8 @@ from gdmutant.engine.runner import (
     Runner,
     RunWarning,
 )
+from gdmutant.engine.shard import USAGE as SHARD_USAGE
+from gdmutant.engine.shard import Shard, parse_shard, select
 
 #: Where the Godot editor's own binary lives inside the macOS app bundle — the path a macOS user
 #: needs, whichever flag they end up putting it in.
@@ -735,6 +737,50 @@ def _diff_scoped(base: Adapter, changed: dict[str, set[int]]) -> Adapter:
     return replace(base, generate_mutants=generate)
 
 
+@dataclass
+class _ShardCount:
+    """What a `--shard` run's adapter kept: `kept` of `total` mutants. Both stay 0 until the run
+    first asks for mutants."""
+
+    shard: Shard
+    kept: int = 0
+    total: int = 0
+
+    def note(self) -> str:
+        """The line that says a result covers one shard and not the run."""
+        return (
+            f"Shard {self.shard}: {self.kept} of {self.total} mutants. "
+            "Its score covers only this shard."
+        )
+
+
+def _shard_scoped(
+    base: Adapter, sources: Mapping[str, str], project_dir: str, shard: Shard
+) -> tuple[Adapter, _ShardCount]:
+    """Wrap `base` so it emits only `shard`'s mutants, and the `_ShardCount` it fills in.
+
+    The slices are taken over every file's mutants at once, after whatever `base` already filtered
+    (``--since``), so the first request for any file's mutants generates all of them. Application
+    is unchanged, and the files are named relative to `project_dir`, so machines that checked the
+    project out in different places still agree on the slices."""
+    count = _ShardCount(shard)
+    chosen: dict[str, list[Mutant]] = {}
+
+    def generate(path: str, source: str, catalog: tuple[Operator, ...]) -> list[Mutant]:
+        """`path`'s mutants that fall in the shard."""
+        if not chosen:
+            every = {
+                source_key(file, project_dir): base.generate_mutants(file, text, catalog)
+                for file, text in sources.items()
+            }
+            chosen.update(select(shard, every))
+            count.total = sum(len(found) for found in every.values())
+            count.kept = sum(len(found) for found in chosen.values())
+        return list(chosen[source_key(path, project_dir)])
+
+    return replace(base, generate_mutants=generate), count
+
+
 def _drop_unparseable(files: list[str]) -> tuple[list[str], list[str]]:
     """Partition `files` into (parseable, unparseable). A file that can't be read or that gdtoolkit
     can't parse — e.g. a grammar gap on real-world GDScript (a comment inside a line-continuation, a
@@ -981,10 +1027,13 @@ def _write_example(dest: str | None) -> int:
     return 0
 
 
-def list_mutants(source_path: str, only_lines: set[int] | None = None) -> int:
+def list_mutants(
+    source_path: str, only_lines: set[int] | None = None, adapter: Adapter | None = None
+) -> int:
     """Print every mutant gdmutant would generate for `source_path` **without running any tests** —
     a Godot-free way to see the tool work. With `only_lines` (diff-scoped) only mutants on
-    those lines are listed. Returns 0, or 2 if the source can't be read/parsed.
+    those lines are listed, and with `adapter` its mutants are listed instead of the plain
+    generator's (``--shard``). Returns 0, or 2 if the source can't be read/parsed.
 
     Both the header and every per-mutant location are displayed as POSIX paths (forward slashes),
     regardless of host OS: `m.path` comes from ``str(Path(source_path))``, the OS separator on
@@ -995,7 +1044,10 @@ def list_mutants(source_path: str, only_lines: set[int] | None = None) -> int:
     if source is None:
         return 2
     _warn_unknown_ignore_operators(source)
-    mutants = generate_mutants(str(Path(source_path)), source)
+    if adapter is None:
+        mutants = generate_mutants(str(Path(source_path)), source)
+    else:
+        mutants = adapter.generate_mutants(str(Path(source_path)), source, CATALOG)
     if only_lines is not None:
         mutants = [m for m in mutants if m.span.line in only_lines]
     print(f"{len(mutants)} mutants for {Path(source_path).as_posix()}:")
@@ -1105,12 +1157,14 @@ def run_mutation(
     godot_file_logging: bool = False,
     resume: str | None = None,
     resume_settings: Mapping[str, str] | None = None,
+    shard: Shard | None = None,
 ) -> int:
     """Mutate `source_path`, run via `runner`, print the summary, optionally write a report file.
 
     `coverage` and `marker` turn on coverage analysis (docs/decisions/0017): see `loop.run`.
     `resume` names the journal that records verdicts as they land and resumes an earlier run's,
-    which must have had the same source and `resume_settings`.
+    which must have had the same source and `resume_settings`. `shard` runs only that slice of the
+    mutants and says so in the summary (`engine.shard`).
 
     Returns 0 on a completed pass — **survivors are report output, not a failure** (FG-6.2) — 1 if
     the unmutated baseline suite fails, and 2 if the source can't be read, isn't valid GDScript, the
@@ -1140,6 +1194,9 @@ def run_mutation(
             return 2
     path = Path(source_path)
     adapter = _adapter(changed, godot_file_logging)
+    count = None
+    if shard is not None:
+        adapter, count = _shard_scoped(adapter, {str(path): source}, project_dir, shard)
     try:
         journal = _open_journal(resume, project_dir, {str(path): source}, resume_settings)
         try:
@@ -1170,6 +1227,9 @@ def run_mutation(
     # With --json - the report goes to stdout, so keep the human summary on stderr — an agent
     # capturing stdout then gets pure JSON.
     report_to_stdout = json_path == "-"
+    note = None if count is None else count.note()
+    if note is not None:
+        print(note, file=sys.stderr if report_to_stdout else sys.stdout)
     print(console_summary(result), file=sys.stderr if report_to_stdout else sys.stdout)
     # A run whose baseline passed yet every mutant survived is usually a test command that never
     # touches the mutated file, not a worthless suite — warn (stderr, score/exit code unchanged).
@@ -1178,7 +1238,7 @@ def run_mutation(
         print(warning, file=sys.stderr)
     _emit_runner_warning(runner)
     if step_summary:
-        _emit_step_summary(result)
+        _emit_step_summary(result, note)
     stryker = stryker_report(result, str(path), source, "gdscript")
     return _write_reports(stryker, json_path, html_path, project_dir)
 
@@ -1199,13 +1259,13 @@ def _emit_runner_warning(runner: Runner) -> None:
 _STEP_SUMMARY_ENV_VAR = "GITHUB_STEP_SUMMARY"
 
 
-def _emit_step_summary(run: MutationRun) -> None:
+def _emit_step_summary(run: MutationRun, note: str | None = None) -> None:
     """Emit the survivor explanations as Markdown for the ``--report step-summary`` reporter. The
     destination is the file named by ``$GITHUB_STEP_SUMMARY`` (appended, as GitHub Actions expects)
     when that env var is set — so the survivors land right in the CI run summary, where reviewers
     look — and stdout otherwise, so the reporter is useful locally too. Advisory output: a write
     failure warns but never changes the score or the exit code."""
-    markdown = job_summary_markdown(run)
+    markdown = job_summary_markdown(run, note=note)
     summary_path = os.environ.get(_STEP_SUMMARY_ENV_VAR)
     if not summary_path:
         print(markdown)
@@ -1378,12 +1438,14 @@ def run_mutation_paths(
     godot_file_logging: bool = False,
     resume: str | None = None,
     resume_settings: Mapping[str, str] | None = None,
+    shard: Shard | None = None,
 ) -> int:
     """Mutate several `.gd` files against one project in a single pass — the baseline runs **once**
     and the score is aggregated across every file, with one merged report. Same return
     codes as `run_mutation`. Every source is loaded/validated before anything runs (a bad file fails
     fast). With `jobs`, every file's mutants share one pool of workers, and `resume` journals the
-    run, as `run_mutation` describes."""
+    run, as `run_mutation` describes, and so does `shard`: the slices are taken over every file's
+    mutants together."""
     sources: dict[str, str] = {}
     for source_path in source_paths:
         source = _load_gdscript(source_path)
@@ -1402,6 +1464,9 @@ def run_mutation_paths(
             if require_clean:
                 return 2
     adapter = _adapter(changed, godot_file_logging)
+    count = None
+    if shard is not None:
+        adapter, count = _shard_scoped(adapter, sources, project_dir, shard)
     try:
         journal = _open_journal(resume, project_dir, sources, resume_settings)
         try:
@@ -1430,6 +1495,9 @@ def run_mutation_paths(
         return _report_baseline_failure(error, project_dir, runner)
     report_to_stdout = json_path == "-"
     out = sys.stderr if report_to_stdout else sys.stdout
+    note = None if count is None else count.note()
+    if note is not None:
+        print(note, file=out)
     print(f"\n{len(runs)} files:", file=out)
     for path, file_run in runs.items():
         score = file_run.mutation_score
@@ -1454,7 +1522,7 @@ def run_mutation_paths(
         print(warning, file=sys.stderr)
     _emit_runner_warning(runner)
     if step_summary:
-        _emit_step_summary(aggregate)
+        _emit_step_summary(aggregate, note)
     stryker = stryker_report_multi({p: (r, sources[p]) for p, r in runs.items()}, "gdscript")
     return _write_reports(stryker, json_path, html_path, project_dir)
 
@@ -1892,6 +1960,16 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "diff-scoped mode; a much faster, gate-able signal than a whole-file run",
     )
     run_parser.add_argument(
+        "--shard",
+        metavar="k/n",
+        help="run only the k-th of n slices of the mutants (1 <= k <= n, for example 2/4), so n "
+        "machines can split one run with nothing passed between them. Mutants are sorted and dealt "
+        "out round-robin, after --since and every other filter, so each one is in exactly one "
+        "slice, and slices differ in size by at most one. Each machine runs its own baseline "
+        "(and coverage analysis), writes its own report, and its score and counts cover only its "
+        "slice. A --resume journal belongs to one slice",
+    )
+    run_parser.add_argument(
         "--jobs",
         "-j",
         metavar="N",
@@ -2110,6 +2188,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.jobs is None:
             print("error: --jobs must be a positive integer or 'auto'", file=sys.stderr)
             return 2
+        shard: Shard | None = None
+        if args.shard is not None:
+            shard = parse_shard(args.shard)
+            if shard is None:
+                print(f"error: {SHARD_USAGE}", file=sys.stderr)
+                return 2
         # Excludes are additive: any .gdmutant.toml `exclude` list plus every --exclude on the CLI
         # (both narrow a directory target; neither can drop an explicitly named file).
         config_exclude = config.get("exclude")
@@ -2204,13 +2288,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{'is' if len(ignored) == 1 else 'are'} ignored",
                     file=sys.stderr,
                 )
+            dry_adapter: Adapter | None = None
+            dry_count: _ShardCount | None = None
+            if shard is not None:
+                dry_sources: dict[str, str] = {}
+                for gd_file in files:
+                    text = _load_gdscript(gd_file)
+                    if text is None:
+                        return 2
+                    dry_sources[str(Path(gd_file))] = text
+                dry_adapter, dry_count = _shard_scoped(
+                    _adapter(changed, False),
+                    dry_sources,
+                    args.project or _default_project_dir(args.source, files),
+                    shard,
+                )
             for index, gd_file in enumerate(files):
                 if index:
                     print()  # blank line between files
                 only = changed.get(str(Path(gd_file).resolve())) if changed is not None else None
-                rc = list_mutants(gd_file, only_lines=only)
+                rc = list_mutants(gd_file, only_lines=only, adapter=dry_adapter)
                 if rc != 0:
                     return rc
+            if dry_count is not None:
+                print()
+                print(dry_count.note())
             return 0
         try:
             self_check = _self_check_size(args.coverage_self_check)
@@ -2323,6 +2425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # every runner, so it takes the executable from --godot even under --runner command.
             "marker": GDScriptMarker(godot=args.godot),
             "resume": args.resume,
+            "shard": shard,
             # Whatever can change a verdict, so a journal is resumed only under the same.
             "resume_settings": {
                 "runner": args.runner,
@@ -2335,6 +2438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else "not used",
                 "command": args.test_command or "",
                 "timeout": str(args.timeout),
+                # One journal per slice: another slice's verdicts are not this run's mutants.
+                "shard": "none" if shard is None else str(shard),
                 "coverage-analysis": args.coverage_analysis,
                 "coverage-self-check": args.coverage_self_check,
                 "exclude-tests": json.dumps(exclude_tests),
