@@ -507,6 +507,27 @@ def test_ci_times_says_why_when_github_answers_something_else(speed: ModuleType)
     }
 
 
+def test_ci_times_says_unavailable_when_a_run_has_a_null_created_at(speed: ModuleType) -> None:
+    budgets = {leg.key: (leg.row, 60.0) for leg in speed.LEGS}
+    runs = {"workflow_runs": [{"id": 1, "event": "push", "created_at": None}]}
+    times = speed.ci_times(speed.LEGS, budgets, lambda path: runs)
+    assert times
+    assert all(t.note.startswith("unavailable") for t in times)
+
+
+def test_ci_times_says_unavailable_when_a_job_has_a_null_name(speed: ModuleType) -> None:
+    budgets = {leg.key: (leg.row, 60.0) for leg in speed.LEGS}
+
+    def get(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [_run(1, "2026-12-01T01:00:00Z")]}
+        return {"jobs": [{"name": None}]}
+
+    times = speed.ci_times(speed.LEGS, budgets, get)
+    assert times
+    assert all(t.note.startswith("unavailable") for t in times)
+
+
 def test_ci_times_carries_each_legs_samples(speed: ModuleType) -> None:
     budgets = {leg.key: (leg.row, 60.0) for leg in speed.LEGS}
     runs = {"ci.yml": [_run(i, f"2026-12-01T0{i}:00:00Z") for i in range(1, 4)], "mutation.yml": []}

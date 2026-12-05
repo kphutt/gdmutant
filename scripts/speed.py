@@ -365,7 +365,7 @@ def ci_times(
         note = ""
     except Unavailable as err:
         samples, note = {}, f"unavailable: {err}"
-    except (KeyError, TypeError, ValueError) as err:
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
         samples, note = {}, f"unavailable: an unexpected answer from GitHub ({err!r})"
     return [
         LegTime(*budgets[leg.key], samples.get(leg.key, []), note)
