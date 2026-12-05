@@ -336,5 +336,5 @@ says users will notice nothing has to give its reason.
 - upgrade-heading: Before you upgrade
 - date-staleness-days: 3
 
-The `opt-out-trailer` value is read as a prefix. A PR writes `Release-note: none, <reason>`, with
-the reason after the comma on the same line, so it starts with that value.
+The `opt-out-trailer` value is matched as text the PR contains. A PR writes `Release-note: none, <reason>`, with
+the reason after the comma on the same line, so it still contains that value.
