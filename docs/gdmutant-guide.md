@@ -133,10 +133,9 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
   machines agree without talking. Because `--project` decides those names, pass the same one on
   every machine, in `--dry-run` too. A source that sits outside `--project` would be named by its
   full path on one machine's disk, so `--shard` refuses it and exits `2`. The cut does not change
-  with `--jobs`, `--runner` or `--coverage-analysis`. A mutant that
-  coverage analysis reports as `no coverage`, and one a `# gdmutant: ignore` comment suppresses
-  (listed as ignored), is dealt like any other. Slices are by count, not by
-  time, so one can run longer than another.
+  with `--jobs`, `--runner` or `--coverage-analysis`. A mutant that coverage analysis reports as
+  `no coverage`, and one a `# gdmutant: ignore` comment suppresses (listed as ignored), is dealt
+  like any other. Slices are by count, not by time, so one can run longer than another.
 - A slice is a run of its own. Each machine runs the unmutated baseline first (and, with coverage
   analysis on, its own marker runs), exits as any run does (`0` when it completes, even with
   survivors), and writes its own `--json` and `--html` reports, which list only its mutants. A
