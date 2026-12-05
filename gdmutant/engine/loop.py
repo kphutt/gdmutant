@@ -280,6 +280,10 @@ class MutantOutcome:
     over_budget: bool = False
     error: str | None = None
     elapsed_secs: float | None = field(default=None, compare=False)
+    #: Which test files the mutant ran against, set together with `selected` (its count) and
+    #: ``None`` when it ran the whole suite. Kept for the slowest-files report, which has to say
+    #: which files a mutant paid for. Not compared, like `elapsed_secs`: `selected` already is.
+    files: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -301,6 +305,10 @@ class MutationRun:
     #: Every set of test files that did not pass on the unmutated project, so no kill from it was
     #: believed. Named in the summary, because the fix is to that suite, not to the mutated code.
     order_coupled_sets: tuple[tuple[str, ...], ...] = ()
+    #: How long each test file took in the baseline, from its report, keyed the way a selection
+    #: names a file. Empty when the baseline's report gave none, which is always so for the command
+    #: runner. The slowest-files report reads this and the outcomes' `files`.
+    file_times: Mapping[str, float] = field(default_factory=dict, compare=False)
 
     def _count(self, verdict: Verdict) -> int:
         return sum(1 for o in self.outcomes if o.verdict is verdict)
@@ -416,6 +424,49 @@ class MutationRun:
             return None
         files = [self.test_files if o.selected is None else o.selected for o in ran]
         return sum(files) / (len(ran) * self.test_files)
+
+    @property
+    def file_costs(self) -> tuple[tuple[str, float, int], ...]:
+        """Each timed test file's estimated cost to this run, costliest first.
+
+        A mutant's cost is the baseline time of the files it runs: the files it was sent to, or
+        the whole suite when it ran everything. A file's cost is its baseline time times the
+        number of mutants that ran it, so the estimate says where the run's minutes went, not how
+        slow a file is on its own. Each item is ``(file, baseline seconds, mutants)``, and the cost
+        is the product of the last two. Sorted by cost, with the name as the tie-break.
+
+        An estimate, not a measurement: it counts the mutants tested (`ran`, a resumed one too),
+        not the extra whole-suite re-runs the self-check and an order-coupled kill add. A file the
+        baseline's report gave no time is left out, and `untimed_files` counts them. Empty when no
+        file was timed, which `file_costs_available` tells apart from a run that tested nothing.
+        """
+        counts: dict[str, int] = dict.fromkeys(self.file_times, 0)
+        for outcome in self.ran:
+            if outcome.selected is None:
+                for name in counts:
+                    counts[name] += 1
+            else:
+                # `files` is set together with `selected`, so a selected mutant always names them.
+                for name in outcome.files or ():
+                    if name in counts:
+                        counts[name] += 1
+        rows = [(name, self.file_times[name], count) for name, count in counts.items() if count]
+        return tuple(sorted(rows, key=lambda r: (-r[1] * r[2], r[0])))
+
+    @property
+    def file_costs_available(self) -> bool:
+        """Whether the baseline gave any test file a time, so a cost can be worked out at all."""
+        return any(secs > 0.0 for secs in self.file_times.values())
+
+    @property
+    def untimed_files(self) -> int:
+        """How many test files selection sent mutants to that the baseline's report has no time
+        for, which are named differently there (`_budget_note` says the same of budgets). Their
+        cost is unknown, so they are left out of `file_costs` and counted here instead."""
+        named = {
+            name for outcome in self.ran if outcome.files is not None for name in outcome.files
+        }
+        return len(named - set(self.file_times))
 
     @property
     def survivors(self) -> tuple[Mutant, ...]:
@@ -1096,10 +1147,12 @@ def _baseline_budget(baseline: SuiteResult, wall: float, timeout: float | None) 
     report more test time than the run took (tests that overlap), and a negative fixed cost is not
     a thing. Both keep the arithmetic on numbers that mean something.
     """
-    if timeout is not None:
-        return TimeBudget(fixed=timeout)
     reported = baseline.reported_time
     net = min(reported, wall)
+    if timeout is not None:
+        # The user's number sets every budget, but the per-file times still describe the baseline
+        # and the slowest-files report reads them. `fixed` is checked before any of these.
+        return TimeBudget(fixed=timeout, per_file=baseline.file_times)
     return TimeBudget(
         net=net,
         overhead=max(0.0, wall - net),
@@ -1614,7 +1667,7 @@ def _mutate_file(
         )
     if not is_last_file:
         clock.beat(force=True)  # a non-last file ends on a line that shows it reached n/n
-    return _file_run(outcomes, coverage, trust, test_files, order_dependent)
+    return _file_run(outcomes, coverage, trust, test_files, order_dependent, budget.per_file)
 
 
 @dataclass(frozen=True)
@@ -1714,7 +1767,10 @@ def _resumed(journal: Journal, mutant: Mutant, plan: MutantPlan) -> MutantOutcom
         raise JournalRefused(f"{journal.path} has a verdict this version cannot read: {entry}")
     if verdict is Verdict.ERROR:  # the run failed, so there is no verdict to keep
         return None
-    return MutantOutcome(mutant, verdict, selected=selected, error=error, **flags)
+    # A selected mutant ran the files its plan names. An order-coupled one fell back to the whole
+    # suite, which the journal records as `selected` None whatever the plan said.
+    files = plan.files if selected is not None else None
+    return MutantOutcome(mutant, verdict, selected=selected, files=files, error=error, **flags)
 
 
 def _file_run(
@@ -1723,6 +1779,7 @@ def _file_run(
     trust: _Trust | None,
     test_files: int,
     order_dependent: int,
+    file_times: Mapping[str, float],
 ) -> MutationRun:
     """One file's `MutationRun` from its outcomes in generation order, after the self-check."""
     if coverage is not None:
@@ -1740,6 +1797,7 @@ def _file_run(
         test_files=test_files,
         order_dependent=order_dependent,
         order_coupled_sets=() if trust is None else trust.coupled,
+        file_times=file_times,
     )
 
 
@@ -1791,6 +1849,7 @@ def _mutate_pooled(
             trust,
             0 if plans is None else plans.test_files,
             0 if plans is None else plans.order_dependent,
+            budget.per_file,
         )
         for file, path in enumerate(sources)
     }
@@ -1989,6 +2048,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
         verdict,
         self_checked=plan.self_check and not plan.no_coverage,
         selected=None if files is None else len(files),
+        files=files,
         order_coupled=coupled,
         over_budget=over_budget,
         error=error,
