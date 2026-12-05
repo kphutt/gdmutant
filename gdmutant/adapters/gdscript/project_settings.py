@@ -16,6 +16,7 @@ rule).
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -67,6 +68,17 @@ _LOCK_RETRY_SECS = 0.01
 #: because the live self-test isolates copies from several threads at once.
 _HELD: dict[str, int] = {}
 _HELD_GUARD = threading.Lock()
+
+#: The errors a lock attempt gives when another descriptor holds the lock: ``EWOULDBLOCK`` (the
+#: same number as ``EAGAIN`` on Linux) from `fcntl.flock`, ``EACCES`` from `msvcrt.locking`. Any
+#: other error means this filesystem cannot lock at all, such as ``ENOLCK`` or ``EOPNOTSUPP`` on
+#: some network and FUSE mounts (`_NoLocking`).
+_BUSY = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES})
+
+
+class _NoLocking(Exception):
+    """The filesystem holding the lock files refuses to lock them at all, as opposed to a lock
+    another run holds. Not an `OSError`, so no handler meant for a busy or missing file eats it."""
 
 
 def with_setting(settings: str, section: str, key: str, value: str) -> str:
@@ -254,7 +266,10 @@ def sweep_dead_user_dirs() -> None:
         name = lock.name.removesuffix(_LOCK_SUFFIX)
         if name in ("", ".", ".."):  # would name this folder or its parent: never a token's
             continue
-        fd = _try_hold(lock)
+        try:
+            fd = _try_hold(lock)
+        except _NoLocking:  # no lock here can say whether its run is alive
+            return
         if fd is None:  # a live run's, or not ours to judge
             continue
         folder = root / name
@@ -267,17 +282,21 @@ def _lock_path(token: str) -> Path:
 
 
 def _hold(token: str) -> None:
-    """Take and keep the lock on `token`'s lock file, creating the file. Gives up quietly, leaving
-    the folder unlocked, when the file cannot be made or locked: the run is no worse off than one
-    from before these locks, and its own `release_user_dir` still deletes the folder."""
+    """Take and keep the lock on `token`'s lock file, creating the file.
+
+    Gives up quietly, leaving the folder unlocked, when the file cannot be made or locked: the run
+    is then no worse off than one from before these locks, and its own `release_user_dir` still
+    deletes the folder. Giving up deletes the lock file too, since nothing would ever delete an
+    unlocked one, and it happens at once on a filesystem that cannot lock at all (`_NoLocking`),
+    rather than after every retry. The token is this run's alone, so the file is this call's."""
     lock = _lock_path(token)
     for _ in range(_LOCK_TRIES):
         try:
             lock.parent.mkdir(parents=True, exist_ok=True)
             lock.touch()
-        except OSError:
-            return
-        fd = _try_hold(lock)
+            fd = _try_hold(lock)
+        except (OSError, _NoLocking):
+            break
         if fd is not None:
             with _HELD_GUARD:
                 _HELD[token] = fd
@@ -285,6 +304,8 @@ def _hold(token: str) -> None:
         # Another run's sweep holds it for a moment, having found no folder; it then deletes the
         # file, and the next try makes a fresh one.
         time.sleep(_LOCK_RETRY_SECS)
+    with suppress(OSError):
+        lock.unlink()
 
 
 def _let_go(token: str, delete: bool) -> None:
@@ -303,16 +324,22 @@ def _try_hold(lock: Path) -> int | None:
     file no other run can find. Comparing the open file with the one at the path catches that,
     and `_hold` tries again with a fresh file rather than guard its folder with a lock nobody can
     see.
+
+    Raises `_NoLocking`, having closed the file, when the filesystem cannot lock at all.
     """
     try:
         fd = os.open(lock, os.O_RDWR)
     except OSError:  # gone already, or not a file we may open
         return None
-    with suppress(OSError):  # deleted between the open and the stat
-        if _lock(fd):
-            opened, named = os.fstat(fd), os.stat(lock)
-            if (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino):
-                return fd
+    try:
+        with suppress(OSError):  # deleted between the open and the stat
+            if _lock(fd):
+                opened, named = os.fstat(fd), os.stat(lock)
+                if (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino):
+                    return fd
+    except _NoLocking:
+        os.close(fd)
+        raise
     os.close(fd)  # which also lets go of a lock taken above
     return None
 
@@ -347,7 +374,8 @@ def _still_there(folder: Path) -> bool:
 
 
 def _lock(fd: int) -> bool:
-    """Take the lock on the open file `fd` without waiting: True if this process now holds it.
+    """Take the lock on the open file `fd` without waiting: True if this process now holds it,
+    False if another descriptor does. Raises `_NoLocking` if the filesystem cannot lock at all.
 
     `fcntl.flock` on POSIX and `msvcrt.locking` on Windows. Both conflict between two descriptors
     even inside one process, which is what lets one run's sweep skip that same run's live folders,
@@ -362,8 +390,10 @@ def _lock(fd: int) -> bool:
             import fcntl
 
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return False
+    except OSError as error:
+        if error.errno in _BUSY:
+            return False
+        raise _NoLocking(str(error)) from error
     return True
 
 
@@ -385,8 +415,9 @@ def godot_data_path() -> Path:
     """Where Godot puts a project's ``user://`` directory on this machine.
 
     A second copy of a rule Godot owns (``OS::get_data_path``), which is worth saying out loud. It
-    is only ever used to *delete a directory this process asked Godot to create*, so the whole cost
-    of the two drifting apart is a leftover directory, never a wrong verdict and never a deletion
+    is used only to delete directories gdmutant asked Godot to create, this run's own or, through
+    `sweep_dead_user_dirs`, a dead run's beside a lock file it can take, so the whole cost of the
+    two drifting apart is a leftover directory, never a wrong verdict and never a deletion
     somewhere else. The live parallel gate checks the two still agree the only way that can be
     checked: it runs real Godot and then asserts the directory turned up here.
     """

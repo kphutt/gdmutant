@@ -10,6 +10,7 @@ directory at a folder of each test's own, for this process and the ones it start
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import sys
@@ -264,6 +265,46 @@ def test_a_lock_held_by_a_sweep_is_tried_again_and_then_given_up(
     isolate_user_dir(str(_project(tmp_path / "copy")), "run-w0")
     assert slept == [0.01] * 100
     assert project_settings._HELD == {}
+    assert not _lock("run-w0").exists(), "an unlocked lock file would never be deleted"
+
+
+def _no_locking(_fd: int) -> bool:
+    raise project_settings._NoLocking("Function not implemented")
+
+
+def test_a_filesystem_that_cannot_lock_gives_up_at_once_and_leaves_no_lock_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Such as ENOLCK or EOPNOTSUPP on some network and FUSE mounts. Retrying cannot help there,
+    # and a lock file nothing holds would never be deleted by anything.
+    slept: list[float] = []
+    tried: list[int] = []
+
+    def no_locking(fd: int) -> bool:
+        tried.append(fd)
+        return _no_locking(fd)
+
+    monkeypatch.setattr(project_settings, "_lock", no_locking)
+    monkeypatch.setattr(project_settings.time, "sleep", slept.append)
+    copy = _project(tmp_path / "copy")
+    isolate_user_dir(str(copy), "run-w0")
+    assert slept == [] and len(tried) == 1, "it tried again where no try can succeed"
+    assert project_settings._HELD == {}
+    assert "custom_user_dir_name" in (copy / "project.godot").read_text(encoding="utf-8")
+    release_user_dir("run-w0")
+    assert list(worker_user_dirs_root().iterdir()) == []
+
+
+def test_a_sweep_on_a_filesystem_that_cannot_lock_deletes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = worker_user_dirs_root()
+    for name in ("a-w0", "b-w0"):
+        (root / name).mkdir(parents=True)
+        (root / f"{name}.lock").touch()
+    monkeypatch.setattr(project_settings, "_lock", _no_locking)
+    sweep_dead_user_dirs()
+    assert sorted(p.name for p in root.iterdir()) == ["a-w0", "a-w0.lock", "b-w0", "b-w0.lock"]
 
 
 def test_a_lock_held_for_a_moment_is_taken_on_the_next_try(
@@ -326,14 +367,14 @@ def test_a_missing_lock_file_cannot_be_held(tmp_path: Path) -> None:
 
 
 class _Calls:
-    def __init__(self, lock: Path, fail: bool = False) -> None:
+    def __init__(self, lock: Path, fail: int | None = None) -> None:
         self.lock, self.fail, self.seen = lock, fail, []
 
     def record(self, *call: object) -> None:
         # Whether the lock file still existed is how the order of unlocking and deleting shows.
         self.seen.append((*call, self.lock.exists()))
-        if self.fail:
-            raise OSError("locked")
+        if self.fail is not None:
+            raise OSError(self.fail, os.strerror(self.fail))
 
 
 def _fake_fcntl(calls: _Calls) -> types.ModuleType:
@@ -394,15 +435,35 @@ def test_windows_locks_the_first_byte_and_deletes_the_file_after_letting_go(
     assert not lock.exists()
 
 
-@pytest.mark.parametrize(("platform", "fake"), [("linux", _fake_fcntl), ("win32", _fake_msvcrt)])
+_FAKES = {"linux": _fake_fcntl, "win32": _fake_msvcrt}
+
+
+@pytest.mark.parametrize(
+    ("platform", "busy"),
+    [("linux", errno.EAGAIN), ("linux", errno.EWOULDBLOCK), ("win32", errno.EACCES)],
+)
 def test_a_lock_someone_else_holds_is_refused_and_letting_go_never_raises(
-    opened: tuple[int, Path], monkeypatch: pytest.MonkeyPatch, platform: str, fake: object
+    opened: tuple[int, Path], monkeypatch: pytest.MonkeyPatch, platform: str, busy: int
 ) -> None:
     fd, lock = opened
-    calls = _Calls(lock, fail=True)
+    calls = _Calls(lock, fail=busy)
+    fake = _FAKES[platform](calls)
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setitem(sys.modules, fake.__name__.removeprefix("_fake_"), fake(calls))  # type: ignore[attr-defined, operator]
+    monkeypatch.setitem(sys.modules, fake.__name__, fake)
     assert project_settings._lock(fd) is False
     project_settings._close(lock, fd, delete=False)
     assert lock.exists(), "a file asked to be kept was deleted"
     assert len(calls.seen) == 2
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_a_filesystem_that_cannot_lock_is_told_apart_from_a_held_lock(
+    opened: tuple[int, Path], monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    fd, lock = opened
+    fake = _FAKES[platform](_Calls(lock, fail=errno.ENOLCK))
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setitem(sys.modules, fake.__name__, fake)
+    with pytest.raises(project_settings._NoLocking):
+        project_settings._lock(fd)
+    os.close(fd)
