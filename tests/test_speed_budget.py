@@ -795,6 +795,8 @@ def _module_numbers(tree: ast.Module) -> dict[str, float]:
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             bound[node.name] += 1
         elif isinstance(node, ast.alias):
+            if node.name == "*":  # a star import may bind any name
+                return {}
             bound[(node.asname or node.name).split(".")[0]] += 1
         elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name:
             bound[node.name] += 1
@@ -861,9 +863,11 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
         owners = _owners(tree)
         numbers = _module_numbers(tree)
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            if not isinstance(node, ast.Call):
                 continue
-            place = {"wait": 0, "wait_for": 1}.get(node.func.attr)
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            place = {"wait": 0, "wait_for": 1}.get(name)
             if place is None:
                 continue
             values = [k.value for k in node.keywords if k.arg == "timeout"]
@@ -1764,9 +1768,23 @@ def test_a_module_constant_is_counted_where_nothing_hides_it(tmp_path: Path) -> 
         "    done.wait(GRACE)\n",  # a starred match name
         "GRACE = compute()\ndef test_a():\n    done.wait(GRACE)\n",  # not a number
         "def test_a():\n    done.wait(GRACE)\n",  # not set at all
+        "GRACE = 0.2\nfrom helpers import *\ndef test_a():\n    done.wait(GRACE)\n",  # a star
     ],
 )
 def test_a_module_constant_that_may_not_hold_its_value_fails(tmp_path: Path, source: str) -> None:
+    (tmp_path / "test_waits.py").write_text(source)
+    with pytest.raises(ValueError, match=r"test_waits\.py:\d+: "):
+        _literal_wait_bounds(tmp_path)
+
+
+def test_a_bare_wait_for_call_counts_its_second_argument(tmp_path: Path) -> None:
+    source = "from asyncio import wait_for\nasync def test_a():\n    await wait_for(c(), 100)\n"
+    (tmp_path / "test_waits.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 100.0
+
+
+def test_a_bare_wait_call_whose_bound_is_a_keyword_fails_loudly(tmp_path: Path) -> None:
+    source = "from concurrent.futures import wait\ndef test_a():\n    wait(fs, timeout=100)\n"
     (tmp_path / "test_waits.py").write_text(source)
     with pytest.raises(ValueError, match=r"test_waits\.py:\d+: "):
         _literal_wait_bounds(tmp_path)
