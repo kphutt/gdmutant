@@ -1,5 +1,6 @@
 """Each mutant's own elapsed time is recorded, and the summary splits it by verdict."""
 
+import dataclasses
 import threading
 import time
 from dataclasses import dataclass
@@ -171,6 +172,22 @@ def test_clock_gets_exactly_elapsed_secs(
     timed = [o.elapsed_secs for o in result.outcomes if o.elapsed_secs is not None]
     assert len(timed) >= 2
     assert sorted(seen) == sorted(timed)
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_missing_elapsed_is_loud_on_both_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
+) -> None:
+    real = loop_mod._evaluate
+    monkeypatch.setattr(
+        loop_mod,
+        "_evaluate",
+        lambda *a, **k: dataclasses.replace(real(*a, **k), elapsed_secs=None),
+    )
+    path = tmp_path / "f.gd"
+    path.write_text(_SRC, encoding="utf-8")
+    with pytest.raises(ValueError, match="ran but has no elapsed time"):
+        _run(str(tmp_path), str(path), _SRC, CostedRunner(), adapter=ADAPTER, jobs=jobs)
 
 
 def test_a_mutant_that_ran_without_an_elapsed_time_is_an_error() -> None:

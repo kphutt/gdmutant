@@ -2480,6 +2480,7 @@ def _run_pool(
             try:
                 outcome = _evaluate(contexts[file], mutant, mutated, share.setup.plans(index))
                 recorder.hold(outcome, share.setup.plans(index))
+                ran = _ran_secs(outcome)
             except BaseException as exc:  # noqa: BLE001 — capture + re-raise in the main thread
                 with lock:
                     errors.append(exc)
@@ -2490,7 +2491,7 @@ def _run_pool(
                 # clock.record emits the rate-limited heartbeat itself; no per-mutant line here
                 # (see _run_mutants_serial's docstring). Inside the same lock so the counters and
                 # the last-beat marks are only ever touched by one worker at a time.
-                clock.record(outcome.verdict, _ran_secs(outcome))
+                clock.record(outcome.verdict, ran)
 
     load_threshold = float(jobs)
     with _scratch_dir("gdmutant-jobs-") as tmp:
