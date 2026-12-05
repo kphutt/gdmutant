@@ -793,7 +793,7 @@ def _parametrized(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> li
             and ast.unparse(decorator.func).endswith("parametrize")
             and len(decorator.args) >= 2
             and isinstance(decorator.args[1], ast.List | ast.Tuple)
-            and not any(k.arg == "indirect" for k in decorator.keywords)  # a fixture gets the cases
+            and not any(k.arg in ("indirect", None) for k in decorator.keywords)  # fixture, splat
         ):
             continue
         names, cases = decorator.args[0], decorator.args[1].elts
@@ -1493,6 +1493,11 @@ def test_a_parameter_timeout_is_summed_from_its_own_parametrize_cases(tmp_path: 
         "@pytest.mark.parametrize('timeout', [1], indirect=True)\n"
         "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
         "@pytest.mark.parametrize('timeout', [1], indirect=['timeout'])\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # a ** splat, which may carry indirect
+        "@pytest.mark.parametrize('timeout', [1], **{'indirect': True})\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        "@pytest.mark.parametrize('timeout', [1], **opts)\n"
         "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
         # cases given by keyword, which are not read
         "@pytest.mark.parametrize('timeout', argvalues=[1])\n"
