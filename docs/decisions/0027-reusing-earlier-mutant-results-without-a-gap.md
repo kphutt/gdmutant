@@ -186,7 +186,9 @@ Anything else is a miss, and the mutant runs normally. A miss costs time, never 
 fact the proof uses is observed in this run; the earlier run only chose which file to try. So a
 witness that still kills proves the kill, whatever else changed, under the same two assumptions a
 normal run makes: the test is not flaky, and it does not depend on a file that ran before it. Check
-2 is what catches the second.
+2 catches a witness that fails without the files before it. It cannot catch one that an earlier
+file would make pass, so with coverage analysis off a witness can keep a kill that a whole-suite
+run would score survived (see [What goes unseen](#what-goes-unseen)).
 
 A witness kill whose normal run would have hung on another file first reads killed rather than
 timeout. Both count as detected, and the engine already treats them as one answer (`_DETECTED`,
@@ -236,6 +238,9 @@ These can change a verdict, and the key does not see them:
 - **The Godot binary beyond its version string**, and for `--runner command`, whatever the command
   itself runs beyond its own text.
 - **Flaky tests.** A flaky test can fake a kill or a survival, in a fresh run as in a kept one.
+- **A test file that hides a mutant from a later one**, for a kill re-proved by its witness with
+  coverage analysis off. The witness runs without the files that ran before it in a whole-suite
+  run, so a kill that an earlier file would have masked is kept.
 
 ## Alternatives considered
 
