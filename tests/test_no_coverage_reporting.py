@@ -48,6 +48,12 @@ def _run(*, coverage: bool = True, checked: bool = True) -> MutationRun:
     )
 
 
+def _before_slowest(text: str) -> str:
+    """The summary without its closing slowest-files block, which these hand-built runs (no
+    baseline times) print as one `unavailable` line."""
+    return text.split(chr(10) * 2 + "Slowest test files")[0]
+
+
 def test_the_console_lists_no_coverage_mutants_under_their_own_label() -> None:
     text = console_summary(_run())
     assert "No coverage (1): no test reaches these lines, so start with a test that runs them." in (
@@ -57,7 +63,7 @@ def test_the_console_lists_no_coverage_mutants_under_their_own_label() -> None:
     assert "Survivors (1):" in text
     assert "Mutation score: 33.3%" in text
     assert "  no coverage: 1  (no test reaches it, scored as survived)" in text
-    assert text.endswith(
+    assert _before_slowest(text).endswith(
         "Coverage self-check: re-ran 1 of the 1 no-coverage mutants against the whole suite, and "
         "every one survived there, as the map said."
     )
@@ -68,7 +74,7 @@ def test_the_console_says_the_self_check_compared_nothing_when_nothing_was_uncov
     run = MutationRun((MutantOutcome(_KILLED, Verdict.KILLED),), coverage_analysis=True)
     text = console_summary(run)
     assert "  no coverage: 0  " in text
-    assert text.endswith(
+    assert _before_slowest(text).endswith(
         "Coverage self-check: compared 0 mutants, because nothing was decided from the "
         "coverage map."
     )

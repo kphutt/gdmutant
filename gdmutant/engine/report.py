@@ -31,7 +31,7 @@ from gdmutant.engine.explain import (
     survivor_report_fields,
 )
 from gdmutant.engine.htmlreport import change_note, render_html
-from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
+from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict, _format_duration
 from gdmutant.engine.mutants import Mutant
 
 #: How a context section is named in the Markdown job summary's "Explain …" link. An operator falls
@@ -245,6 +245,7 @@ def console_summary(run: MutationRun) -> str:
     if run.coverage_analysis:
         lines += _selection_lines(run)
         lines += _self_check_lines(run)
+    lines += _slowest_file_lines(run)
     return "\n".join(lines)
 
 
@@ -300,6 +301,70 @@ def _time_lines(run: MutationRun) -> list[str]:
                 f"  time per {verdict.value} mutant: median {statistics.median(secs):.2f}s, "
                 f"90th percentile {_percentile(secs, 0.9):.2f}s  ({len(secs)} timed)"
             )
+    return lines
+
+
+#: How many test files the slowest-files report names before it counts the rest. A handful is the
+#: list a reader can act on, and the long tail of cheap files is not.
+_SLOWEST_FILES_SHOWN = 5
+
+
+def _slowest_file_lines(run: MutationRun) -> list[str]:
+    """Which test files cost the run the most, so a reader knows which tests make it slow.
+
+    A mutant's cost is the baseline time of the files it ran, and a file's cost is that time times
+    the mutants that ran it (`MutationRun.file_costs`). With selection off every tested mutant runs
+    the whole suite, so this is each file's time times the run's mutant count and ranks the files
+    by their own time; under ``--coverage-analysis per-file`` it also follows which mutants each
+    file was chosen for. The block says it is an estimate, because it leaves out the whole-suite
+    re-runs the self-check and an order-coupled kill add.
+
+    Nothing is printed for a run that tested no mutant, since there is nothing to have cost
+    anything. A run that did test mutants but has no per-file times says so on one line rather than
+    printing nothing: the command runner never reports any, and a report that goes quiet there reads
+    like a run with no slow files. Console only, like the per-verdict time lines, since the job
+    summary carries no timings.
+    """
+    if not run.ran:
+        return []
+    if not run.file_costs_available:
+        return [
+            "",
+            "Slowest test files: unavailable, the baseline's report gave no per-file test times "
+            "(the command runner never reports any).",
+        ]
+    costs = run.file_costs
+    if not costs:
+        # The report has times, but none for a file any mutant ran: selection and the report
+        # spell the files differently, so there is nothing to rank.
+        return [
+            "",
+            "Slowest test files: unavailable, the baseline's report names the test files "
+            "differently from selection, so none could be timed.",
+        ]
+    total = sum(secs * count for _, secs, count in costs)
+    # When some chosen files have no time, the ranked files are only part of the cost, so the
+    # header says so and no share is printed: shares of a part would add up to 100% of a whole
+    # the run never measured.
+    partial = run.untimed_files > 0
+    kind = "a partial estimate" if partial else "an estimate"
+    lines = ["", f"Slowest test files (baseline time x mutants that ran the file, {kind}):"]
+    for rank, (name, secs, count) in enumerate(costs[:_SLOWEST_FILES_SHOWN], start=1):
+        share = secs * count / total if total else 0.0
+        unit = "mutant" if count == 1 else "mutants"
+        row = f"  {rank}. {name}: {secs:.2f}s x {count} {unit} = {_format_duration(secs * count)}"
+        lines.append(row if partial else f"{row}  ({share * 100:.1f}% of the estimate)")
+    rest = len(costs) - _SLOWEST_FILES_SHOWN
+    if rest > 0:
+        lines.append(f"  and {rest} more test file{'s' if rest > 1 else ''}")
+    if run.untimed_files:
+        one = run.untimed_files == 1
+        files = "test file" if one else "test files"
+        verb, them, they = ("has", "it", "it is") if one else ("have", "them", "they are")
+        lines.append(
+            f"  {run.untimed_files} {files} selection chose {verb} no time in the baseline's "
+            f"report, which names {them} differently, so {they} not ranked."
+        )
     return lines
 
 

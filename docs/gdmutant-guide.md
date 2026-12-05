@@ -315,6 +315,42 @@ change that cost. They are listed here once, with where each is explained.
   left off instead of from zero. It saves a restart, not a first run. See
   [Resuming a stopped run](#resuming-a-stopped-run).
 
+#### Which test files cost the most
+
+The end of a console run lists up to five test files that cost the run the most, so you know which
+tests to speed up first:
+
+```
+Slowest test files (baseline time x mutants that ran the file, an estimate):
+  1. res://tests/test_physics.gd: 4.00s x 120 mutants = 8m 0s  (62.1% of the estimate)
+  2. res://tests/test_inventory.gd: 1.50s x 120 mutants = 3m 0s  (23.3% of the estimate)
+  3. res://tests/test_save.gd: 0.94s x 120 mutants = 1m 53s  (14.6% of the estimate)
+```
+
+A file's cost is its time in the unmutated baseline run, taken from the test framework's report,
+times the number of mutants that ran it. It is an estimate: it leaves out the extra whole-suite
+runs the self-check and an order-coupled kill add, and a mutant resumed with `--resume` counts as
+if it had run. What it shows depends on the settings:
+
+- **`--coverage-analysis off` and `all`**: every mutant that ran used the whole suite, so each
+  file is counted once per mutant that ran. The list is then your files ranked by their own time.
+  Under `all`, a mutant on a line no test reaches never ran and is not counted.
+- **`--coverage-analysis per-file`**: each mutant counts only for the files that reach its line, so
+  a quick file that many mutants run can outrank a slow file that few do. A mutant re-run against
+  the whole suite because its files did not pass alone counts for every file.
+- **`--runner command`**: the command reports no per-file times, so the list is replaced by one
+  line, `Slowest test files: unavailable, the baseline's report gave no per-file test times (the
+  command runner never reports any).` GUT and GdUnit4 print the same line when their report carries no
+  durations.
+- If some files that selection chose are named differently in the report, they have no time to
+  rank. The list is then headed "a partial estimate", shows no shares (they would add up to a whole
+  the run never measured), and ends with a line counting those files. If none of the chosen files
+  has a time, the list is replaced by one line saying the names differ.
+
+With more than five files, the list ends with a line counting the rest. A run that tested no
+mutant prints nothing. `--timeout` does not change the list. The job summary
+and the HTML report do not carry it.
+
 #### Refusing a dirty tree
 
 `--require-clean` refuses to run unless git holds a copy of the source it could restore (exit 2 on
