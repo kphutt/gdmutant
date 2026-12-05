@@ -234,8 +234,26 @@ def _private_godot_data_dir(
     # macOS derives it from the home folder, which is not worth moving: this covers this process.
     monkeypatch.setattr(project_settings, "godot_data_path", lambda: data)
     yield
+    _let_go_of_every_lock()
+
+
+def _let_go_of_every_lock() -> None:
     for token in list(project_settings._HELD):
         project_settings._let_go(token, delete=True)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> None:
+    """Let go of a test's ``user://`` locks before mutmut files the code that ran under that test.
+
+    mutmut's stats run files the functions a test ran in its own ``pytest_runtest_teardown``, which
+    comes before fixtures are torn down. Left to `_private_godot_data_dir`'s teardown, the release
+    would be filed under the next test, so that test would look as if it reached the lock code and
+    a sweep would run it for every mutant there (GM-80). The fixture's own release then finds
+    nothing left to let go."""
+    module = getattr(item, "module", None)
+    if module is not None and module.__name__ not in _REAL_DATA_DIR_MODULES:
+        _let_go_of_every_lock()
 
 
 _DATA_DIRS = itertools.count()

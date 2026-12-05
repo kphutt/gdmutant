@@ -93,6 +93,14 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "by the next run starts two stand-in workers, kills one and keeps the other running, "
         "because only a real process that dies can show its lock being released.",
     ),
+    (
+        "2026-12-05",
+        {"posix": (276, 0, 41), "nt": (276, 0, 41)},
+        "GM-80: four fewer pythons by tests. The test that a config's exclude-tests list does not "
+        "block another runner now runs with an all-pass stand-in runner instead of a real "
+        "command, so it no longer reaches the command runner's process handling, which it does "
+        "not check.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
