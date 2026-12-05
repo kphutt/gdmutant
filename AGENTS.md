@@ -280,8 +280,9 @@ Closes #377
    the PR and credits the contributor by @handle.
 6. Turn accepted issues into rows. Each new row takes the `Next ID`, and the same commit raises it.
    Add each new row's ID to exactly one feature's Rows cell.
-   A row from an outside author's issue goes to the top of Ready to build. List the open issues by
-   authors who are not maintainers and move their rows to the top.
+   A row from an outside author's issue goes to the top of Ready to build, or to the top of Needs
+   definition when it has an open design choice. List the open issues whose author is not the
+   maintainer or a bot named in step 5, find each one's row by its `#NNN`, and move it to the top.
 7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan on the
    three files. Run the checker locally a second time with the maintainer's private file, by
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
