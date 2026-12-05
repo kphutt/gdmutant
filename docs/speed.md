@@ -378,7 +378,7 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   The stack-depth limit never got to run. With it on, the baseline run of the tests stops with
   `FileNotFoundError: '<string>'`: mutmut looks up the file of every caller on the stack, and a
   dataclass's generated `__init__` has no file (seen in `tests/test_journal.py`, where
-  `Mutant(...)` calls a mutated function from that generated `__init__`). It failed the same way
+  `Span(...)`'s generated `__init__` calls the mutated `Span.__post_init__`). It failed the same way
   in all 3 runs, so no time or score exists for it. Making it run would take a change to mutmut or
   to how the code builds its objects.
 
@@ -394,6 +394,10 @@ between sweeps and re-tested only what a change could reach. The decision to dro
     saving is tried, and the setting's score cost stays unmeasured. Revisit: when a mutmut
     release skips frames with no file, or the dataclasses that reach mutated code are written
     out by hand.
+  - 2026-12-04. Deferred: max_stack_depth's sweep time and score. Reopens: a mutmut release that
+    records trampoline hits from a dataclass's generated `__init__` (the `FileNotFoundError` on
+    '<string>' in `stats.py`), checked at each mutmut bump. Collect: the same three-run baseline
+    comparison as above.
 
 The GM numbers are rows in [`gdmutant-backlog.md`](../gdmutant-backlog.md).
 
