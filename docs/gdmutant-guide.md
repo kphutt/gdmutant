@@ -182,6 +182,17 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
 touched (see [How gdmutant writes to your files](#how-gdmutant-writes-to-your-files)). One
 restriction on an explicit `N`: every file to mutate must sit inside `--project`, or the run exits 2.
 
+The workers take mutants costliest first, so one slow mutant does not end the run running alone
+while the other workers sit idle. A mutant's cost is the baseline time of the test files it runs,
+the same estimate behind [Which test files cost the most](#which-test-files-cost-the-most). That
+only varies under `--coverage-analysis per-file`, where each mutant runs just the files that reach
+it. Under `off` and `all` every mutant runs the whole suite, so the order stays the order mutants
+were generated in. So it does under `--runner command`, which reports no per-file times, and for
+mutants that tie. Under `--resume`, a mutant the journal already holds is not run, and the rest
+keep this order. Under `--shard`, the order is within the slice that machine runs. Only the time
+each mutant starts moves. Verdicts, the score, the exit code and the order of the report are the
+same as with `--jobs 1`, which runs mutants one at a time in generation order.
+
 The baseline run, the one that checks your suite passes before any mutant runs, happens in a
 copy of the project too, the same kind of copy each worker gets. A copy holds everything inside
 your project folder except every `.git` (folder or file, at any depth), and none of the state a

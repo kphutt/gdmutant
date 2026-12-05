@@ -2294,6 +2294,42 @@ class _PoolFile:
 _POLL_SECS = 0.1
 
 
+def _estimated_cost(files: tuple[str, ...] | None, file_times: Mapping[str, float]) -> float:
+    """What a mutant is estimated to cost: the baseline seconds of the test files it runs, or of
+    the whole suite when `files` is ``None``. The same estimate `MutationRun.file_costs` adds up per
+    file. A file the baseline gave no time counts for nothing. `fsum`, so the same files in another
+    order are the same number and a tie stays a tie."""
+    names = file_times if files is None else files
+    return math.fsum(file_times.get(name, 0.0) for name in names)
+
+
+def _start_order(
+    files: Sequence[_PoolFile], file_times: Mapping[str, float]
+) -> list[tuple[int, int]]:
+    """The ``(file, index)`` of every mutant in `files`, in the order a `_run_pool` feeds them.
+
+    A mutant that needs no run (resumed, ignored, or decided by coverage analysis) comes first, in
+    generation order, so the progress total settles at once. The rest come costliest first
+    (`_estimated_cost`), so a slow mutant starts early and does not end the run running alone while
+    every other worker sits idle. Mutants of equal cost, which is every mutant when coverage
+    analysis is off or `all` (each runs the whole suite) or when `file_times` is empty (the command
+    runner reports none), keep generation order: file by file, then by index. That makes the order
+    a function of the run's inputs and never of timing. It moves only when each mutant starts: a
+    verdict, a count and the order of every report are keyed by ``(file, index)``, not by this."""
+    free: list[tuple[int, int]] = []
+    costed: list[tuple[float, int, int]] = []
+    for file, share in enumerate(files):
+        setup = share.setup
+        for index, mutant in enumerate(setup.mutants):
+            if index in setup.resumed or mutant.ignore_reason is not None or index in setup.skip:
+                free.append((file, index))
+            else:
+                cost = _estimated_cost(setup.plans(index).files, file_times)
+                costed.append((-cost, file, index))
+    costed.sort()
+    return free + [(file, index) for _, file, index in costed]
+
+
 def _run_pool(
     project_dir: str,
     runner: Runner,
@@ -2310,6 +2346,9 @@ def _run_pool(
     each mutant is identical to the serial path — only the wall-clock changes. Results are keyed
     by ``(file, index)``. A worker runs one mutant at a time and `_run_one` restores its file
     afterwards, so mutants of different files can share a worker's copy.
+
+    The feeder takes the mutants in `_start_order`: costliest first by the baseline's per-file
+    times, so a slow mutant starts early. Only when each one starts changes, never a verdict.
 
     A feeder thread applies each mutant (`_prepare`, the only caller of gdtoolkit here) into a
     small queue while the workers' copies are made, so memory holds a few mutated sources, not
@@ -2365,21 +2404,22 @@ def _run_pool(
     recorders: list[_Recorder] = []
 
     def produce(put: Callable[[tuple[int, int, Mutant, str]], bool]) -> None:
-        for file, share in enumerate(files):
-            for index, mutant in enumerate(share.setup.mutants):
-                if index in share.setup.resumed:
-                    with lock:
-                        outcomes[file, index] = share.setup.resumed[index]
-                    continue
-                outcome, mutated = _prepare(adapter, mutant, index, share.source, share.setup.skip)
-                if outcome is None:
-                    if not put((file, index, mutant, mutated)):
-                        return
-                    continue
+        for file, index in _start_order(files, budget.per_file):
+            share = files[file]
+            mutant = share.setup.mutants[index]
+            if index in share.setup.resumed:
                 with lock:
-                    outcomes[file, index] = outcome
-                    if outcome.verdict is Verdict.INVALID and index not in share.setup.skip:
-                        clock.drop()  # a skipped one was never in the total
+                    outcomes[file, index] = share.setup.resumed[index]
+                continue
+            outcome, mutated = _prepare(adapter, mutant, index, share.source, share.setup.skip)
+            if outcome is None:
+                if not put((file, index, mutant, mutated)):
+                    return
+                continue
+            with lock:
+                outcomes[file, index] = outcome
+                if outcome.verdict is Verdict.INVALID and index not in share.setup.skip:
+                    clock.drop()  # a skipped one was never in the total
 
     candidates = sum(share.setup.to_run for share in files)
     if not candidates:  # every mutant is ignored or uncovered: no Godot run needed
