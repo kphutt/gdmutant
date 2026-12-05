@@ -436,7 +436,9 @@ def test_the_many_file_aggregate_says_the_self_check_ran_even_with_nothing_uncov
         coverage=CoverageAnalysis.ALL,
         marker=lab,
     )
-    assert "Coverage self-check: compared 0 mutants" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "survived: 0" in out  # nothing for the explainer to render
+    assert "Coverage self-check: compared 0 mutants" in out
 
 
 def test_the_failure_class_is_what_the_cli_catches() -> None:
