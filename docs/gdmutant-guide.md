@@ -324,6 +324,7 @@ tests to speed up first:
 Slowest test files (baseline time x mutants that ran the file, an estimate):
   1. res://tests/test_physics.gd: 4.00s x 120 mutants = 8m 0s  (62.1% of the estimate)
   2. res://tests/test_inventory.gd: 1.50s x 120 mutants = 3m 0s  (23.3% of the estimate)
+  3. res://tests/test_save.gd: 0.94s x 120 mutants = 1m 53s  (14.6% of the estimate)
 ```
 
 A file's cost is its time in the unmutated baseline run, taken from the test framework's report,
