@@ -271,10 +271,9 @@ def _hold(token: str) -> None:
     the folder unlocked, when the file cannot be made or locked: the run is no worse off than one
     from before these locks, and its own `release_user_dir` still deletes the folder."""
     lock = _lock_path(token)
-    with suppress(OSError):
-        lock.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(_LOCK_TRIES):
         try:
+            lock.parent.mkdir(parents=True, exist_ok=True)
             lock.touch()
         except OSError:
             return
@@ -309,15 +308,12 @@ def _try_hold(lock: Path) -> int | None:
         fd = os.open(lock, os.O_RDWR)
     except OSError:  # gone already, or not a file we may open
         return None
-    try:
+    with suppress(OSError):  # deleted between the open and the stat
         if _lock(fd):
             opened, named = os.fstat(fd), os.stat(lock)
             if (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino):
                 return fd
-            _unlock(fd)
-    except OSError:  # deleted between the open and the stat
-        _unlock(fd)
-    os.close(fd)
+    os.close(fd)  # which also lets go of a lock taken above
     return None
 
 

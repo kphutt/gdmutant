@@ -124,9 +124,25 @@ def test_a_lock_file_whose_name_points_at_the_folder_itself_or_above_is_ignored(
     live = root / "live-w0"
     live.mkdir(parents=True)
     (root / name).touch()
+    (root / "z-dead-w0").mkdir()  # sorted after it, so the sweep must go on past it
+    (root / "z-dead-w0.lock").touch()
     sweep_dead_user_dirs()
     assert live.is_dir() and root.parent.is_dir()
     assert (root / name).exists(), "a lock file this odd is left for a person to look at"
+    assert not (root / "z-dead-w0").exists()
+
+
+def test_isolating_a_copy_sweeps_dead_runs_and_goes_on_past_a_live_one(tmp_path: Path) -> None:
+    # The sweep runs from `isolate_user_dir` itself, which is all a `--jobs` run calls. A live
+    # lock sorted before a dead one must not end the sweep early.
+    isolate_user_dir(str(_project(tmp_path / "a")), "a-live-w0")
+    root = worker_user_dirs_root()
+    (root / "a-live-w0").mkdir()
+    (root / "b-dead-w0").mkdir()
+    (root / "b-dead-w0.lock").touch()
+    isolate_user_dir(str(_project(tmp_path / "c")), "c-next-w0")
+    assert not (root / "b-dead-w0").exists() and not (root / "b-dead-w0.lock").exists()
+    assert (root / "a-live-w0").is_dir() and _lock("a-live-w0").is_file()
 
 
 def test_a_live_copy_in_this_same_process_is_spared(tmp_path: Path) -> None:
@@ -386,7 +402,7 @@ def test_a_lock_someone_else_holds_is_refused_and_letting_go_never_raises(
     calls = _Calls(lock, fail=True)
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setitem(sys.modules, fake.__name__.removeprefix("_fake_"), fake(calls))  # type: ignore[attr-defined, operator]
-    assert not project_settings._lock(fd)
+    assert project_settings._lock(fd) is False
     project_settings._close(lock, fd, delete=False)
     assert lock.exists(), "a file asked to be kept was deleted"
     assert len(calls.seen) == 2
