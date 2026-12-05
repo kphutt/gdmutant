@@ -242,15 +242,15 @@ def test_the_data_path_on_linux_without_xdg_data_home_is_local_share(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The usual case on a desktop: the variable is not set at all, which the empty value in the
-    # next test does not reach. (conftest.py sets it for every
-    # test, so this is the one place the unset case is reached.)
+    # next test does not reach. conftest.py sets it for every test, so this is the one place the
+    # unset case is reached.
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     assert godot_data_path() == tmp_path / ".local" / "share"
 
 
-@pytest.mark.parametrize("xdg", ["", "relative/share"], ids=["unset", "relative"])
+@pytest.mark.parametrize("xdg", ["", "relative/share"], ids=["empty", "relative"])
 def test_the_data_path_on_linux_ignores_an_xdg_data_home_godot_would_ignore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, xdg: str
 ) -> None:
