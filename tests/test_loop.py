@@ -1445,6 +1445,49 @@ def test_each_parallel_worker_copy_is_isolated_before_use_and_released_after(
     assert sorted(released) == sorted(tokens), f"isolated {tokens}, released {released}"
 
 
+def test_the_baseline_and_worker_copies_leave_git_behind_and_keep_the_rest(
+    tmp_path: Path,
+) -> None:
+    # `.git` can be the biggest thing in a real project and no test run reads it, so neither the
+    # baseline's copy nor a worker's carries it (the marker run's copy already did not:
+    # test_coverage.py::test_the_copy_leaves_git_behind). `.godot` is another dot-directory and a
+    # Godot suite needs it, so it must still be there, as must the project's ordinary files.
+    path = _write(tmp_path, "f.gd", _TWO_RUNNABLE)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+    (tmp_path / ".godot").mkdir()
+    (tmp_path / ".godot" / "cache").write_text("c", encoding="utf-8")
+    seen: list[tuple[str, bool, bool, bool]] = []
+
+    def isolate(copy_dir: str, token: str) -> None:
+        copy = Path(copy_dir)
+        seen.append(
+            (
+                token,
+                (copy / ".git").exists(),
+                (copy / ".godot" / "cache").is_file(),
+                (copy / "f.gd").is_file(),
+            )
+        )
+        (copy / "ISOLATED").write_text(token, encoding="utf-8")
+
+    adapter = replace(ADAPTER, isolate_copy=isolate, release_copy=lambda token: None)
+    _run(
+        str(tmp_path),
+        path,
+        _TWO_RUNNABLE,
+        RefusesAnUnisolatedCopy(str(tmp_path), kill_marker=">=", sentinel="ISOLATED"),
+        adapter=adapter,
+        jobs=2,
+    )
+    kinds = {"baseline" if token.endswith("-baseline") else "worker" for token, *_ in seen}
+    assert kinds == {"baseline", "worker"}, f"expected both copy kinds, got {seen}"
+    assert all(rest == [False, True, True] for _, *rest in seen), (
+        f"a copy held .git, or lost .godot or the project's files: {seen}"
+    )
+    assert (tmp_path / ".git" / "HEAD").is_file(), "the original project's .git was touched"
+
+
 def test_a_copy_that_cannot_be_made_waits_for_the_workers_already_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1560,6 +1603,47 @@ def test_a_serial_baseline_runs_where_a_serial_run_mutates(tmp_path: Path) -> No
     assert runner.seen[0] == str(project), f"the baseline did not run in the project: {runner.seen}"
     assert isolated == [] and released == [], f"a serial run isolates nothing: {isolated}"
     assert Verdict.SURVIVED in {v for *_, v in _outcome_key(result)}
+
+
+@dataclass
+class ReadsGit:
+    """A runner whose suite is green only where the project's own `.git` is, like a harness that
+    runs `git describe` or `test -d .git` under ``--runner command``."""
+
+    kill_marker: str
+    seen: list[str] = field(default_factory=list)
+    tests: int = 3
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        self.seen.append(project_dir)
+        if not (Path(project_dir) / ".git").is_dir():
+            return SuiteResult(tests=self.tests, failures=self.tests, errors=0)
+        content = (Path(project_dir) / "f.gd").read_text(encoding="utf-8")
+        return SuiteResult(tests=self.tests, failures=int(self.kill_marker in content), errors=0)
+
+
+def test_a_parallel_baseline_names_git_when_the_suite_reads_it(tmp_path: Path) -> None:
+    # Every copy leaves `.git` out, so a suite that reads it is green in the project directory and
+    # red in the baseline's copy. The message has to name `.git` as the cause, or it blames state
+    # outside the project that this suite never touches.
+    path = _write(tmp_path, "f.gd", _TWO_RUNNABLE)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+    serial = ReadsGit(kill_marker=">=")
+    adapter = replace(
+        ADAPTER, isolate_copy=lambda copy_dir, token: None, release_copy=lambda t: None
+    )
+    result = _run(str(tmp_path), path, _TWO_RUNNABLE, serial, adapter=adapter, jobs=1)
+    assert serial.seen[0] == str(tmp_path), f"a serial baseline left the project: {serial.seen}"
+    assert Verdict.SURVIVED in {v for *_, v in _outcome_key(result)}
+    parallel = ReadsGit(kill_marker=">=")
+    with pytest.raises(BaselineFailed) as excinfo:
+        _run(str(tmp_path), path, _TWO_RUNNABLE, parallel, adapter=adapter, jobs=2)
+    message = str(excinfo.value)
+    assert "reads .git, or something out there" in message, f"the message omits .git: {message}"
+    assert "without any .git (folder or file)" in message, f"no copy rule: {message}"
+    assert "--jobs 1" in message, f"the message omits the way out: {message}"
+    assert len(parallel.seen) == 1 and parallel.seen[0] != str(tmp_path), parallel.seen
 
 
 def test_a_parallel_baseline_refuses_a_suite_that_reads_state_no_test_creates(

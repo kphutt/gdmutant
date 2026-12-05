@@ -310,7 +310,7 @@ retries stops that second write, it raises and the mutant stays where it is. Thi
 warns when git holds no copy of a file it is about to mutate, and why `--require-clean` refuses to
 start without one. NF-7 governs what each individual write guarantees, and what it does not.
 
-Under `--jobs N` this changes. Each worker gets its own copy of the whole project and mutates the file
+Under `--jobs N` this changes. Each worker gets its own copy of the whole project, except every `.git`, and mutates the file
 inside that copy, so workers can never collide on one file and the real source is never written to on
 that path.
 

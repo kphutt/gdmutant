@@ -864,9 +864,10 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
     return jobs > 1 and not (jobs_auto and not _source_is_inside_project(path, project_dir))
 
 
-#: Appended to every `BaselineFailed` raised from a baseline that ran in an isolated copy. The
-#: isolation is the only thing that can make this baseline red where the project's own directory is
-#: green, so the message has to name it: without this, the user sees a suite that passes everywhere
+#: Appended to every `BaselineFailed` raised from a baseline that ran in an isolated copy. Two
+#: things make this baseline red where the project's own directory is green, and the message has
+#: to name both: the copy leaves out every `.git` (`_COPY_IGNORE`), and it carries none of the state
+#: the run keeps outside the project. Without this, the user sees a suite that passes everywhere
 #: they try it and a tool that refuses to run, with nothing linking the two.
 #:
 #: One note for all three failures rather than a tailored sentence each, which is why it is phrased
@@ -874,10 +875,11 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
 #: places for it to go stale.
 _ISOLATED_BASELINE_NOTE = (
     " The baseline ran in an isolated copy of the project, which is what every --jobs worker gets: "
-    "the project directory copied, and none of the state the run keeps outside it. If this suite "
-    "is fine in the project's own directory, then it reads something out there that no test in the "
-    "run creates. Make the suite create what it reads, or pass --jobs 1, which runs the baseline "
-    "and every mutant in the project's own directory."
+    "the project directory copied without any .git (folder or file), and none of the state "
+    "the run keeps outside it. If this suite is fine in the project's own directory, then it "
+    "reads .git, or something out there that no test in the run creates. Make the suite create "
+    "what it reads, or pass --jobs 1, which runs the baseline and every mutant in the project's "
+    "own directory."
 )
 
 
@@ -916,6 +918,20 @@ def warn_if_left_behind(folder: str | Path) -> None:
             )
 
 
+#: What every copy of the project leaves behind. `.git` is nothing a test run reads, and on a real
+#: project it can be the largest thing in the tree. Other dot-directories stay: Godot's `.godot`
+#: holds the import cache a suite needs.
+_COPY_IGNORE = shutil.ignore_patterns(".git")
+
+
+def _copy_project(project_dir: str | Path, dest: str | Path) -> None:
+    """Copy the project to `dest` for a run that will not touch the original, leaving `.git` out.
+
+    The one copy rule: the baseline copy, the marker-run copy and each worker's copy all come
+    through here, so they hold the same files and cannot drift apart."""
+    shutil.copytree(project_dir, dest, ignore=_COPY_IGNORE)
+
+
 @contextmanager
 def _baseline_project(
     project_dir: str,
@@ -941,17 +957,17 @@ def _baseline_project(
     Running the baseline here makes the two agree by construction rather than by a check that has to
     be remembered: there is one `_run_baseline`, and it runs wherever the mutants will.
 
-    Nothing is excluded from the copy, because the workers exclude nothing either — this copy exists
-    to be the same thing they get, and a cheaper copy would be a baseline for a project no worker
-    runs. It costs one `shutil.copytree` per run, against the N per file the parallel path already
-    pays.
+    The copy is made by `_copy_project`, the same function the workers' copies go through, because
+    this copy exists to be the same thing they get: a different one would be a baseline for a
+    project no worker runs. It costs one copy per run, against the N per file the parallel path
+    already pays.
     """
     if not isolated:
         yield project_dir
         return
     with _scratch_dir("gdmutant-baseline-") as tmp:
         copy = str(Path(tmp) / "project")
-        shutil.copytree(project_dir, copy)
+        _copy_project(project_dir, copy)
         # `mkdtemp` picked `tmp`, so this token is unique on the machine and cannot collide with a
         # concurrent gdmutant run's — the same way `_run_mutants_parallel` derives its workers'.
         token = f"{Path(tmp).name}-baseline"
@@ -1415,9 +1431,7 @@ def _coverage_pass(
         progress("running the suite once with coverage markers ...")
     with _scratch_dir("gdmutant-markers-") as tmp:
         copy = Path(tmp) / "project"
-        # `.git` is left behind: nothing in a test run reads it, and on a real project it can be
-        # the largest thing in the tree.
-        shutil.copytree(project_dir, copy, ignore=shutil.ignore_patterns(".git"))
+        _copy_project(project_dir, copy)
         try:
             marked = marker.mark(str(copy), {rel[p]: files[p] for p in files})
             if per_file:
@@ -2390,7 +2404,7 @@ def _run_pool(
                 if jobs_auto and w > 0:
                     _wait_for_load_capacity(load_threshold)
                 worker_dir = str(Path(tmp) / f"w{w}")
-                shutil.copytree(project_dir, worker_dir)
+                _copy_project(project_dir, worker_dir)
                 # Before the thread starts, never after: the copy is only isolated once this
                 # returns, and a suite run against a copy that is not yet isolated is exactly the
                 # collision this prevents.
