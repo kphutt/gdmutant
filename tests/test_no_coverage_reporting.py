@@ -415,6 +415,14 @@ def test_the_many_file_aggregate_says_the_self_check_ran_even_with_nothing_uncov
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Reached(_Lab):
+        # Every mutant is reached, and a failing suite kills it, so no survivor is left for the
+        # console to explain. The assertion below is about the self-check line alone.
+        runs = 0
+
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            self.runs += 1
+            return SuiteResult(1, 0 if self.runs == 1 else 1, 0)  # the baseline passes
+
         def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
             assert self.hits_path is not None
             self.hits_path.write_text('{"hits": [0]}', encoding="utf-8")
@@ -428,7 +436,9 @@ def test_the_many_file_aggregate_says_the_self_check_ran_even_with_nothing_uncov
         coverage=CoverageAnalysis.ALL,
         marker=lab,
     )
-    assert "Coverage self-check: compared 0 mutants" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "survived: 0" in out  # nothing for the explainer to render
+    assert "Coverage self-check: compared 0 mutants" in out
 
 
 def test_the_failure_class_is_what_the_cli_catches() -> None:

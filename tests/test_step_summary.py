@@ -217,6 +217,9 @@ def test_run_mutation_paths_step_summary_writes_aggregate_survivors(
     b.write_text("func g(x, y) -> bool:\n\treturn x < y\n", encoding="utf-8")
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    # This test checks which survivors the summary lists, not how a change is worded, so the
+    # wording is a stand-in and the HTML report's phrasing code stays out of this test.
+    monkeypatch.setattr("gdmutant.engine.report.change_note", lambda *args: "a change")
     # A marker never present in the source -> every mutant across both files survives.
     rc = run_mutation_paths(
         [str(a), str(b)], str(tmp_path), MarkerRunner(str(a), "ZZZ"), step_summary=True
