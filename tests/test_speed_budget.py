@@ -770,22 +770,35 @@ def _owners(tree: ast.AST) -> dict[int, _Def]:
 
 
 def _module_numbers(tree: ast.Module) -> dict[str, float]:
-    """The number constants a module sets once at its top level and nowhere else: a name assigned
-    twice, or declared ``global`` in a function, is left out, so a call that uses it is not read."""
-    counts: dict[str, int] = {}
+    """The number constants a module sets once at its top level and binds nowhere else: a name that
+    is bound twice, or anywhere else in the module (augmented, in a block or ``for``, a parameter,
+    an import, a ``def`` or ``class``, an ``except`` or ``match`` name, a test's local of that
+    name), is left out, so a call that uses it is not read. That is stricter than a scope check,
+    and it fails loudly."""
     values: dict[str, float] = {}
-    declared = {
-        name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names
-    }
     for node in tree.body:
         targets = [node.target] if isinstance(node, ast.AnnAssign) else getattr(node, "targets", [])
         value = getattr(node, "value", None)
         for target in targets:
-            if isinstance(target, ast.Name):
-                counts[target.id] = counts.get(target.id, 0) + 1
-                if isinstance(value, ast.Constant) and isinstance(value.value, int | float):
-                    values[target.id] = float(value.value)
-    return {n: v for n, v in values.items() if counts[n] == 1 and n not in declared}
+            if (
+                isinstance(target, ast.Name)
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, int | float)
+            ):
+                values[target.id] = float(value.value)
+    bound: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound[node.id] += 1
+        elif isinstance(node, ast.arg):
+            bound[node.arg] += 1
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            bound[node.name] += 1
+        elif isinstance(node, ast.alias):
+            bound[(node.asname or node.name).split(".")[0]] += 1
+        elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name:
+            bound[node.name] += 1
+    return {name: value for name, value in values.items() if bound[name] == 1}
 
 
 def _literal_waits(tests: Path) -> tuple[float, float]:
@@ -817,26 +830,29 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
 
 
 #: Bounds a test passes on from its caller, that are not a wait of its own, as ``(file, function,
-#: source text): why``. Each counts as 0 here, and the test below fails when one is no longer found.
-_PASSED_ON_BOUNDS: dict[tuple[str, str, str], str] = {
+#: source text): (calls, why)``. Each counts as 0 here. The test below fails when the number of
+#: calls that match an entry is not `calls`, so a new call that matches is not skipped unseen.
+_PASSED_ON_BOUNDS: dict[tuple[str, str, str], tuple[int, str]] = {
     ("hang_guard.py", "_run", "left"): (
-        "the time left until a watch's limit, which is the bound the watch itself carries"
+        1,
+        "the time left until a watch's limit, which is the bound the watch itself carries",
     ),
     ("test_loop.py", "put", "timeout"): (
+        1,
         "the caller's own timeout, passed through the stand-in queue's put; the pool tests'"
-        " bound on it is the 10 s autouse fixture in conftest.py, counted there"
+        " bound on it is the 10 s autouse fixture in conftest.py, counted there",
     ),
 }
 
 
-def _wait_bounds(tests: Path) -> tuple[float, set[tuple[str, str, str]]]:
+def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
     """Seconds of bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a condition, a
-    process) in every file under `tests` the suite's ratchet counts (`_measured_sources`), and the
-    `_PASSED_ON_BOUNDS` entries it met. A bound counts as `_amount` reads it: a literal, a
-    parameter's ``parametrize`` cases, or a module constant; one it cannot read fails with its file
-    and line, unless it is a listed pass-through."""
+    process) in every file under `tests` the suite's ratchet counts (`_measured_sources`), and how
+    many calls met each `_PASSED_ON_BOUNDS` entry. A bound counts as `_amount` reads it: a
+    literal, a parameter's ``parametrize`` cases, or a module constant; one it cannot read fails
+    with its file and line, unless it is a listed pass-through."""
     bounds = 0.0
-    met: set[tuple[str, str, str]] = set()
+    met: Counter[tuple[str, str, str]] = Counter()
     for path in _measured_sources(tests):
         source = path.read_text(encoding="utf-8")
         if "wait" not in source:
@@ -857,7 +873,7 @@ def _wait_bounds(tests: Path) -> tuple[float, set[tuple[str, str, str]]]:
             for value in values:
                 key = (path.name, owner.name if owner else "", ast.unparse(value))
                 if key in _PASSED_ON_BOUNDS:
-                    met.add(key)
+                    met[key] += 1
                 else:
                     bounds += _amount(value, path, node.lineno, owner, numbers)
     return round(bounds, 6), met
@@ -938,9 +954,9 @@ def _amount(
 ) -> float:
     """Seconds a sleep, timeout or wait bound adds: its value when a literal number. When it is a
     parameter of the test around it, the sum of the literals that test's own
-    ``@pytest.mark.parametrize`` gives it (every case runs). When it is a name the test does not
-    take or set, the module constant of that name (`_module_numbers`). Anything else fails:
-    counting it as zero would let a longer wait pass the pins unseen, and so would trusting a
+    ``@pytest.mark.parametrize`` gives it (every case runs). When it is a module constant bound
+    nowhere else (`_module_numbers`), that constant. Anything else fails: counting it as zero
+    would let a longer wait pass the pins unseen, and so would trusting a
     parameter the test has rebound (`_rebound`)."""
     if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
         return float(node.value)
@@ -951,9 +967,7 @@ def _amount(
         ):
             return float(sum(c.value for c in cases if isinstance(c, ast.Constant)))
     if isinstance(node, ast.Name) and node.id in numbers:
-        params = {a.arg for a in ast.walk(owner.args) if isinstance(a, ast.arg)} if owner else set()
-        if node.id not in params and (owner is None or not _rebound(owner, node.id)):
-            return numbers[node.id]
+        return numbers[node.id]
     raise ValueError(
         f"{path.name}:{line}: the wait, sleep or timeout `{ast.unparse(node)}` is not a literal "
         "number, a module constant, or a parameter whose @pytest.mark.parametrize cases are all "
@@ -1730,6 +1744,24 @@ def test_a_module_constant_is_counted_where_nothing_hides_it(tmp_path: Path) -> 
         "    done.wait(GRACE)\n",  # changed through global
         "GRACE = 1\ndef test_a(GRACE):\n    done.wait(GRACE)\n",  # a parameter of that name
         "GRACE = 1\ndef test_a():\n    GRACE = 9\n    done.wait(GRACE)\n",  # rebound in the test
+        "GRACE = 0.2\nGRACE += 100\ndef test_a():\n    done.wait(GRACE)\n",  # augmented
+        "GRACE = 0.2\nif True:\n    GRACE = 100\ndef test_a():\n    done.wait(GRACE)\n",
+        "GRACE = 0.2\nfor GRACE in (100,):\n    pass\ndef test_a():\n    done.wait(GRACE)\n",
+        "GRACE = 0.2\ndef test_a():\n    GRACE = 100\n    def inner():\n        done.wait(GRACE)\n"
+        "    inner()\n",  # the enclosing test rebinds it
+        "import GRACE\nGRACE = 1\ndef test_a():\n    done.wait(GRACE)\n",  # imported too
+        "GRACE = 1\ndef GRACE():\n    pass\ndef test_a():\n    done.wait(GRACE)\n",  # a def
+        "GRACE = 1\nclass GRACE:\n    pass\ndef test_a():\n    done.wait(GRACE)\n",  # a class
+        "GRACE = 1\ndef f():\n    try:\n        pass\n    except OSError as GRACE:\n        pass\n"
+        "def test_a():\n    done.wait(GRACE)\n",  # an except name
+        "GRACE = 1\ndef f(GRACE):\n    pass\ndef test_a():\n    done.wait(GRACE)\n",  # a parameter
+        "GRACE = 1\ndef f():\n    def GRACE(): pass\ndef test_a():\n    done.wait(GRACE)\n",
+        "GRACE = 1\ndef f():\n    import GRACE\ndef test_a():\n    done.wait(GRACE)\n",
+        "import GRACE.sub\nGRACE = 1\ndef test_a():\n    done.wait(GRACE)\n",  # dotted import
+        "GRACE = 1\nmatch 1:\n    case int() as GRACE:\n        pass\ndef test_a():\n"
+        "    done.wait(GRACE)\n",  # a match name
+        "GRACE = 1\nmatch 1:\n    case [*GRACE]:\n        pass\ndef test_a():\n"
+        "    done.wait(GRACE)\n",  # a starred match name
         "GRACE = compute()\ndef test_a():\n    done.wait(GRACE)\n",  # not a number
         "def test_a():\n    done.wait(GRACE)\n",  # not set at all
     ],
@@ -1748,9 +1780,32 @@ def test_a_module_constant_is_read_in_an_annotated_assignment_and_at_module_leve
     assert _literal_wait_bounds(tmp_path) == 1.0
 
 
+def test_a_dotted_import_binds_only_its_first_name(tmp_path: Path) -> None:
+    source = "import os.GRACE\nGRACE = 0.5\ndef test_a():\n    done.wait(GRACE)\n"
+    (tmp_path / "test_waits.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 0.5
+
+
+def test_a_second_call_that_matches_a_passed_on_entry_is_counted(tmp_path: Path) -> None:
+    source = "def _run():\n    cond.wait(left)\n    cond.wait(left)\n"
+    (tmp_path / "hang_guard.py").write_text(source)
+    total, met = _wait_bounds(tmp_path)
+    assert total == 0.0
+    assert met[("hang_guard.py", "_run", "left")] == 2  # the real entry lists 1, so it would fail
+
+
+@pytest.mark.parametrize("call", ["sleep(GRACE)", "run_bounded(c, d, GRACE)"])
+def test_a_sleep_or_timeout_constant_rebound_elsewhere_fails_too(tmp_path: Path, call: str) -> None:
+    source = f"GRACE = 0.2\nGRACE += 100\ndef test_a():\n    {call}\n"
+    (tmp_path / "test_waits.py").write_text(source)
+    with pytest.raises(ValueError, match=r"test_waits\.py:4: "):
+        _literal_waits(tmp_path)
+
+
 def test_a_passed_on_bound_counts_nothing_and_every_entry_is_still_met() -> None:
     total, met = _wait_bounds(TESTS)
-    assert met == set(_PASSED_ON_BOUNDS), "a pass-through entry no longer matches a call"
+    expected = {key: calls for key, (calls, _) in _PASSED_ON_BOUNDS.items()}
+    assert dict(met) == expected, "a pass-through entry matches more or fewer calls than it lists"
     assert total == WORK_LOG[-1][1][_WAIT_BOUNDS]
 
 
