@@ -133,10 +133,19 @@ def test_both_entry_points_pick_the_adapter_the_flag_asks_for(
             ["run", *sources, "--project", str(tmp_path), "--runner", "gdunit4", "-j", "2", *flag]
         )
     assert ran.value.adapter is (expected or ADAPTER_WITH_GODOT_FILE_LOGGING)
-    # What a worker copy then gets: no log unless the flag asked for one.
+
+
+@pytest.mark.parametrize(
+    ("adapter", "logs"), [(ADAPTER, False), (ADAPTER_WITH_GODOT_FILE_LOGGING, True)]
+)
+def test_a_worker_copy_gets_no_log_unless_the_flag_asked_for_one(
+    tmp_path: Path, adapter: Adapter, logs: bool
+) -> None:
+    # The other half of the test above, kept apart so that test reaches only the command line:
+    # what a worker copy gets from the adapter the flag picked.
     project = _project(tmp_path / "worker")
-    ran.value.adapter.isolate_copy(str(project), "run-w0")
-    assert ("[debug]" in _settings(project)) is not bool(flag)
+    adapter.isolate_copy(str(project), "run-w0")
+    assert ("[debug]" in _settings(project)) is not logs
 
 
 def test_changed_since_keeps_the_log_choice() -> None:

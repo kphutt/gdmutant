@@ -4475,10 +4475,13 @@ def test_a_config_exclude_tests_is_ignored_with_another_runner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # A config list can't be cleared from the command line, so it must not block other runners.
+    # The runner is an all-pass stand-in, as in the tests above: a real command would take this
+    # test into the command runner and its process handling, which it does not check.
     path = _gd(tmp_path)
     cfg = tmp_path / ".gdmutant.toml"
     cfg.write_text('exclude-tests = ["slow_test"]\n', encoding="utf-8")
     monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(cfg))
+    monkeypatch.setattr(cli, "CommandRunner", lambda **kwargs: RecordingRunner())
     command = [sys.executable, "-c", "pass"]
     args = ["run", str(path), "--project", str(tmp_path), "--runner", "command"]
     assert main([*args, "--command", subprocess.list2cmdline(command)]) == 0
