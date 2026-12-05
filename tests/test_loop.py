@@ -1445,6 +1445,49 @@ def test_each_parallel_worker_copy_is_isolated_before_use_and_released_after(
     assert sorted(released) == sorted(tokens), f"isolated {tokens}, released {released}"
 
 
+def test_the_baseline_and_worker_copies_leave_git_behind_and_keep_the_rest(
+    tmp_path: Path,
+) -> None:
+    # `.git` can be the biggest thing in a real project and no test run reads it, so neither the
+    # baseline's copy nor a worker's carries it (the marker run's copy already did not:
+    # test_coverage.py::test_the_copy_leaves_git_behind). `.godot` is another dot-directory and a
+    # Godot suite needs it, so it must still be there, as must the project's ordinary files.
+    path = _write(tmp_path, "f.gd", _TWO_RUNNABLE)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+    (tmp_path / ".godot").mkdir()
+    (tmp_path / ".godot" / "cache").write_text("c", encoding="utf-8")
+    seen: list[tuple[str, bool, bool, bool]] = []
+
+    def isolate(copy_dir: str, token: str) -> None:
+        copy = Path(copy_dir)
+        seen.append(
+            (
+                token,
+                (copy / ".git").exists(),
+                (copy / ".godot" / "cache").is_file(),
+                (copy / "f.gd").is_file(),
+            )
+        )
+        (copy / "ISOLATED").write_text(token, encoding="utf-8")
+
+    adapter = replace(ADAPTER, isolate_copy=isolate, release_copy=lambda token: None)
+    _run(
+        str(tmp_path),
+        path,
+        _TWO_RUNNABLE,
+        RefusesAnUnisolatedCopy(str(tmp_path), kill_marker=">=", sentinel="ISOLATED"),
+        adapter=adapter,
+        jobs=2,
+    )
+    kinds = {"baseline" if token.endswith("-baseline") else "worker" for token, *_ in seen}
+    assert kinds == {"baseline", "worker"}, f"expected both copy kinds, got {seen}"
+    assert all(rest == [False, True, True] for _, *rest in seen), (
+        f"a copy held .git, or lost .godot or the project's files: {seen}"
+    )
+    assert (tmp_path / ".git" / "HEAD").is_file(), "the original project's .git was touched"
+
+
 def test_a_copy_that_cannot_be_made_waits_for_the_workers_already_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
