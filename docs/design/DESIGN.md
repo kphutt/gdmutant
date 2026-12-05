@@ -151,11 +151,12 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   and the operator catalog left, so each mutant is in exactly one slice and slice sizes differ by at
   most one. Nothing a machine decides (a coverage verdict, a time) is in the id, and files are named
   relative to the project, which is what lets the machines agree. A source outside the project would
-  be named by its full path on one machine, so `--shard` refuses it, as `--jobs` above 1 does. A slice is a run of its own: it runs its own baseline (and
-  its own coverage analysis), exits as any run does, and writes a report and a score that cover only
-  its mutants, and the summary says so. A `--resume` journal belongs to one slice. The slices'
-  counts add up to the whole run's; their scores do not average. Balancing slices by time waits on
-  per-mutant times, and merging the slices' reports into one waits on its own command.
+  be named by its full path on one machine, so `--shard` refuses it, as `--jobs` above 1 does. A
+  slice is a run of its own: it runs its own baseline (and its own coverage analysis), exits as any
+  run does, and writes a report and a score that cover only its mutants, and the summary says so. A
+  `--resume` journal belongs to one slice. The slices' counts add up to the whole run's; their
+  scores do not average. Balancing slices by time waits on per-mutant times, and merging the slices'
+  reports into one waits on its own command.
 
 ---
 
