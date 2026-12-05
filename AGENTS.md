@@ -294,9 +294,8 @@ Closes #377
 7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan on the
    three files. Run the checker locally a second time with the maintainer's private file, by
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
-8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, <reason>`
-   and `Closes: none, <reason>` (for example `none, backlog status only` and `none, a sync with no
-   row of its own`). Only one sync PR is open at a time.
+8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, backlog status only`
+   and `Closes: none, a sync with no row of its own`. Only one sync PR is open at a time.
    A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
    lines, and `check_backlog.py` passing), not for wording or style.
 
@@ -336,5 +335,5 @@ says users will notice nothing has to give its reason.
 - upgrade-heading: Before you upgrade
 - date-staleness-days: 3
 
-The `opt-out-trailer` value is matched as text the PR contains. A PR writes `Release-note: none, <reason>`, with
-the reason after the comma on the same line, so it still contains that value.
+The `opt-out-trailer` value is matched as text the PR contains. A PR writes `Release-note: none` followed by a comma and
+its reason on the same line, so it still contains that value.
