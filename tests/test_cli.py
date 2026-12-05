@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -4482,9 +4481,8 @@ def test_a_config_exclude_tests_is_ignored_with_another_runner(
     cfg.write_text('exclude-tests = ["slow_test"]\n', encoding="utf-8")
     monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(cfg))
     monkeypatch.setattr(cli, "CommandRunner", lambda **kwargs: RecordingRunner())
-    command = [sys.executable, "-c", "pass"]
-    args = ["run", str(path), "--project", str(tmp_path), "--runner", "command"]
-    assert main([*args, "--command", subprocess.list2cmdline(command)]) == 0
+    args = ["run", str(path), "--project", str(tmp_path), "--runner", "command", "--command", "x"]
+    assert main(args) == 0
     assert "note: ignoring exclude-tests from" in capsys.readouterr().err
 
 
