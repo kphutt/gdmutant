@@ -42,7 +42,7 @@ _FLOOD_MB = 64
 
 
 def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path) -> None:
-    # Its 1.6 s is the flood being read, not a wait: the flood is the subject, sized by the pins.
+    # Its time is the flood being read, not a wait: the flood is the subject, sized by the pins.
     # A flooded output costs a fixed amount of memory, and the verdict and the end of the output
     # survive. Each stream prints the whole bound in short lines, so a run that held all of it
     # would peak at about four times the bound. Short lines are slow to read, so the flood is no
