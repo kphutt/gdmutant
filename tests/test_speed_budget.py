@@ -793,6 +793,7 @@ def _parametrized(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> li
             and ast.unparse(decorator.func).endswith("parametrize")
             and len(decorator.args) >= 2
             and isinstance(decorator.args[1], ast.List | ast.Tuple)
+            and not any(k.arg == "indirect" for k in decorator.keywords)  # a fixture gets the cases
         ):
             continue
         names, cases = decorator.args[0], decorator.args[1].elts
@@ -821,12 +822,12 @@ def _rebound(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
     value its parametrize cases give: an assignment (plain, augmented, annotated, ``for``,
     ``with ... as``, walrus, a comprehension target), an ``except ... as`` name, an import, a
     ``match`` capture, a nested ``def`` or ``class`` of that name, or a parameter of a function or
-    lambda inside it. `func`'s own parameters do not count."""
-    own = {id(arg) for arg in ast.walk(func.args) if isinstance(arg, ast.arg)}
-    for node in ast.walk(func):
+    lambda inside it. Only the body is read: `func`'s own parameters and its decorators (an
+    ``ids=lambda timeout: ...``) cannot rebind the name at a call in the body."""
+    for node in (inner for stmt in func.body for inner in ast.walk(stmt)):
         if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store):
             return True
-        if isinstance(node, ast.arg) and node.arg == name and id(node) not in own:
+        if isinstance(node, ast.arg) and node.arg == name:
             return True
         if isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name == name:
             return True
@@ -836,7 +837,6 @@ def _rebound(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
             return True
         if (
             isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-            and node is not func
             and node.name == name
         ):
             return True
@@ -1456,6 +1456,16 @@ def test_a_parameter_timeout_is_found_through_other_decorators_and_name_forms(
     assert _literal_waits(tmp_path) == (0.0, 9.0)
 
 
+def test_an_ids_lambda_taking_the_parameters_name_does_not_rebind_it(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n"
+        "@pytest.mark.parametrize('timeout', [1, 2], ids=lambda timeout: f'{timeout}s')\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n"
+    )
+    (tmp_path / "test_p.py").write_text(source)
+    assert _literal_waits(tmp_path) == (0.0, 3.0)
+
+
 def test_a_parameter_timeout_is_summed_from_its_own_parametrize_cases(tmp_path: Path) -> None:
     source = (
         "import pytest\n"
@@ -1479,6 +1489,11 @@ def test_a_parameter_timeout_is_summed_from_its_own_parametrize_cases(tmp_path: 
         # cases for another parameter
         "@pytest.mark.parametrize('other', [1])\n"
         "def test_a(other, timeout):\n    run_bounded(c, d, timeout)\n",
+        # cases that go to a fixture of that name, which returns what the test gets
+        "@pytest.mark.parametrize('timeout', [1], indirect=True)\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        "@pytest.mark.parametrize('timeout', [1], indirect=['timeout'])\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
         # cases given by keyword, which are not read
         "@pytest.mark.parametrize('timeout', argvalues=[1])\n"
         "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
