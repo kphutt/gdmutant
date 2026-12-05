@@ -147,10 +147,13 @@ A verdict is stored with these five parts. A mutant's key matches only when all 
    The walk repeats from each script it reaches. Any `load` whose path is not a literal, or any
    path to a scene or resource, stops the walk: the set is then every script in the project, the
    same set ADR-0022 hashes (`_project_scripts`, `cli.py`, lines 1048 to 1059).
-5. **ADR-0022's settings.** The same names and values `--resume` records (`cli.py`, lines 2325 to
+5. **ADR-0022's settings, less `--since`.** The names `--resume` records (`cli.py`, lines 2325 to
    2345): the runner, `--tests`, `--godot` and its version, `--command`, `--timeout`, the coverage
-   analysis settings, `--exclude-tests` and `--since`. The gdmutant version is in it too, as in the
-   journal header.
+   analysis settings and `--exclude-tests`. The gdmutant version is in it too, as in the journal
+   header. `--since` is left out, because it only picks which mutants a run has, and parts 1 and 2
+   already pin each mutant and its file's source. The Godot version is read whenever `--reuse` is
+   given, under the same runner and coverage condition `--resume` uses (`cli.py`, lines 2329 to
+   2333), and is never recorded as `not used` for a run that runs Godot.
 
 Part 4 starts from the covering test files as well as from the mutated file. A test can kill a
 mutant through a helper script that only tests load. If that helper changes, the mutant's result
@@ -162,7 +165,11 @@ control flow, so with it active a test can reach code its clean run never reache
 is written in the code. Where it is not (a computed path), the walk gives up and takes every script.
 
 ### Kill witnesses
-GM-57 builds this. A run records, for each kill, the test file that failed: its witness. On a later
+GM-57 builds this. A run records, for each kill, one test file that failed: its witness. It is the
+first file in the run's report order that failed or errored (`SuiteResult.suites` is in report
+order, and `ReportedSuite.failed` covers both, `engine/runner.py`, lines 107 to 110 and 149 to
+156). A GUT run, or a `per-file` run, can fail several files, and only the first is kept: one file
+keeps a re-proof to one run, and report order makes the pick the same on every run. On a later
 run, a kill whose verdict is not kept is re-proved by running its witness alone against the mutant.
 It counts as killed in this run only when all of these hold in this run:
 
@@ -250,7 +257,8 @@ These can change a verdict, and the key does not see them:
 - A user can re-run after a small edit and repeat only the mutants whose inputs changed, plus a
   witness run per kill whose inputs changed.
 - A run that keeps verdicts never prints a score higher than a fresh run of the same code would,
-  apart from flaky tests, which a fresh run has too.
+  apart from flaky tests and a change to something listed under "What goes unseen", which a kept
+  kill or invalid mutant does not see either.
 - A kept survivor can be stale after an edit to a scene, a resource or `project.godot`. The guide
   must say so, and say to force a fresh run.
 - Timeouts always run again. On a project whose mutants hang, that is most of a rerun's cost
