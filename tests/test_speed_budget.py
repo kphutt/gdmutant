@@ -723,8 +723,27 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "such timeout, the process-tree test's (30 s and 1 s), is now counted, so runner "
         "timeouts rise from 672.7 s to 703.7 s with no test changed.",
     ),
+    (
+        "2026-12-04",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 703.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.8,
+        },
+        "GM-84: a wait bound that is not a literal is now read (a module constant, or a "
+        "parametrize case) or fails the pins with file and line, instead of counting as zero. The "
+        "four 0.2 s waits in test_hang_guard.py, which name a module constant, are now counted, so "
+        "wait bounds rise from 300.0 s to 300.8 s. Two bounds a test only passes on (the hang "
+        "guard's time left, the stand-in queue's own timeout) are listed in _PASSED_ON_BOUNDS "
+        "and count nothing.",
+    ),
 )
 
+_WAIT_BOUNDS = "seconds of wait bounds set by tests (literal wait and wait_for timeouts)"
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
 _WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|GutRunner)\(")
 
@@ -738,6 +757,37 @@ def _measured_sources(tests: Path) -> list[Path]:
     return [path for path in sorted(tests.glob("*.py")) if path.name not in ENV_GATED]
 
 
+_Def = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _owners(tree: ast.AST) -> dict[int, _Def]:
+    """For each syntax node, the innermost function it sits in (nodes outside any are absent)."""
+    owners: dict[int, _Def] = {}
+    for def_ in ast.walk(tree):  # outer functions first, so the innermost one wins
+        if isinstance(def_, ast.FunctionDef | ast.AsyncFunctionDef):
+            owners.update({id(inner): def_ for inner in ast.walk(def_)})
+    return owners
+
+
+def _module_numbers(tree: ast.Module) -> dict[str, float]:
+    """The number constants a module sets once at its top level and nowhere else: a name assigned
+    twice, or declared ``global`` in a function, is left out, so a call that uses it is not read."""
+    counts: dict[str, int] = {}
+    values: dict[str, float] = {}
+    declared = {
+        name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names
+    }
+    for node in tree.body:
+        targets = [node.target] if isinstance(node, ast.AnnAssign) else getattr(node, "targets", [])
+        value = getattr(node, "value", None)
+        for target in targets:
+            if isinstance(target, ast.Name):
+                counts[target.id] = counts.get(target.id, 0) + 1
+                if isinstance(value, ast.Constant) and isinstance(value.value, int | float):
+                    values[target.id] = float(value.value)
+    return {n: v for n, v in values.items() if counts[n] == 1 and n not in declared}
+
+
 def _literal_waits(tests: Path) -> tuple[float, float]:
     """Seconds of literal ``sleep(...)`` calls, and of literal timeouts given to the runners, in
     every file under `tests` the suite's ratchet counts (`_measured_sources`)."""
@@ -747,10 +797,8 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
         if not _WAITS.search(source):
             continue
         tree = ast.parse(source)
-        owners: dict[int, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-        for def_ in ast.walk(tree):  # outer functions first, so the innermost one wins
-            if isinstance(def_, ast.FunctionDef | ast.AsyncFunctionDef):
-                owners.update({id(inner): def_ for inner in ast.walk(def_)})
+        owners = _owners(tree)
+        numbers = _module_numbers(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -759,26 +807,44 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
             owner = owners.get(id(node))
             values = []
             if name == "sleep" and node.args:
-                slept += _amount(node.args[0], path, node.lineno, owner)
+                slept += _amount(node.args[0], path, node.lineno, owner, numbers)
             if name in _RUNNERS:
                 values = [k.value for k in node.keywords if k.arg == "timeout"]
                 if name == "run_bounded" and len(node.args) >= 3:
                     values.append(node.args[2])
-            timeouts += sum(_amount(value, path, node.lineno, owner) for value in values)
+            timeouts += sum(_amount(value, path, node.lineno, owner, numbers) for value in values)
     return round(slept, 6), round(timeouts, 6)
 
 
-def _literal_wait_bounds(tests: Path) -> float:
-    """Seconds of literal bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a
-    condition, a process) in every file under `tests` the suite's ratchet counts
-    (`_measured_sources`): a wait that ends only at its bound costs that long, so a bigger one is
-    more fixed work."""
+#: Bounds a test passes on from its caller, that are not a wait of its own, as ``(file, function,
+#: source text): why``. Each counts as 0 here, and the test below fails when one is no longer found.
+_PASSED_ON_BOUNDS: dict[tuple[str, str, str], str] = {
+    ("hang_guard.py", "_run", "left"): (
+        "the time left until a watch's limit, which is the bound the watch itself carries"
+    ),
+    ("test_loop.py", "put", "timeout"): (
+        "the caller's own timeout, passed through the stand-in queue's put; the pool tests'"
+        " bound on it is the 10 s autouse fixture in conftest.py, counted there"
+    ),
+}
+
+
+def _wait_bounds(tests: Path) -> tuple[float, set[tuple[str, str, str]]]:
+    """Seconds of bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a condition, a
+    process) in every file under `tests` the suite's ratchet counts (`_measured_sources`), and the
+    `_PASSED_ON_BOUNDS` entries it met. A bound counts as `_amount` reads it: a literal, a
+    parameter's ``parametrize`` cases, or a module constant; one it cannot read fails with its file
+    and line, unless it is a listed pass-through."""
     bounds = 0.0
+    met: set[tuple[str, str, str]] = set()
     for path in _measured_sources(tests):
         source = path.read_text(encoding="utf-8")
         if "wait" not in source:
             continue
-        for node in ast.walk(ast.parse(source)):
+        tree = ast.parse(source)
+        owners = _owners(tree)
+        numbers = _module_numbers(tree)
+        for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                 continue
             place = {"wait": 0, "wait_for": 1}.get(node.func.attr)
@@ -787,8 +853,21 @@ def _literal_wait_bounds(tests: Path) -> float:
             values = [k.value for k in node.keywords if k.arg == "timeout"]
             if len(node.args) > place:
                 values.append(node.args[place])
-            bounds += sum(_number(value) for value in values)
-    return round(bounds, 6)
+            owner = owners.get(id(node))
+            for value in values:
+                key = (path.name, owner.name if owner else "", ast.unparse(value))
+                if key in _PASSED_ON_BOUNDS:
+                    met.add(key)
+                else:
+                    bounds += _amount(value, path, node.lineno, owner, numbers)
+    return round(bounds, 6), met
+
+
+def _literal_wait_bounds(tests: Path) -> float:
+    """Seconds of bounds on ``wait(...)`` and ``wait_for(...)`` calls under `tests`
+    (`_wait_bounds`): a wait that ends only at its bound costs that long, so a bigger one is
+    more fixed work."""
+    return _wait_bounds(tests)[0]
 
 
 def _parametrized(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> list[ast.expr]:
@@ -854,13 +933,15 @@ def _amount(
     node: ast.expr,
     path: Path,
     line: int,
-    owner: ast.FunctionDef | ast.AsyncFunctionDef | None,
+    owner: _Def | None,
+    numbers: dict[str, float],
 ) -> float:
-    """Seconds a sleep or timeout argument adds: its value when a literal number. When it is a
+    """Seconds a sleep, timeout or wait bound adds: its value when a literal number. When it is a
     parameter of the test around it, the sum of the literals that test's own
-    ``@pytest.mark.parametrize`` gives it (every case runs). Anything else fails: counting it as
-    zero would let a longer wait pass the pins unseen, and so would trusting a parameter the test
-    has rebound (`_rebound`)."""
+    ``@pytest.mark.parametrize`` gives it (every case runs). When it is a name the test does not
+    take or set, the module constant of that name (`_module_numbers`). Anything else fails:
+    counting it as zero would let a longer wait pass the pins unseen, and so would trusting a
+    parameter the test has rebound (`_rebound`)."""
     if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
         return float(node.value)
     if isinstance(node, ast.Name) and owner is not None and not _rebound(owner, node.id):
@@ -869,17 +950,15 @@ def _amount(
             isinstance(c, ast.Constant) and isinstance(c.value, int | float) for c in cases
         ):
             return float(sum(c.value for c in cases if isinstance(c, ast.Constant)))
+    if isinstance(node, ast.Name) and node.id in numbers:
+        params = {a.arg for a in ast.walk(owner.args) if isinstance(a, ast.arg)} if owner else set()
+        if node.id not in params and (owner is None or not _rebound(owner, node.id)):
+            return numbers[node.id]
     raise ValueError(
-        f"{path.name}:{line}: the sleep or timeout `{ast.unparse(node)}` is not a literal number "
-        "or a parameter whose @pytest.mark.parametrize cases are all literal numbers, so the "
-        "WORK_LOG pins cannot count it"
+        f"{path.name}:{line}: the wait, sleep or timeout `{ast.unparse(node)}` is not a literal "
+        "number, a module constant, or a parameter whose @pytest.mark.parametrize cases are all "
+        "literal numbers, so the WORK_LOG pins cannot count it"
     )
-
-
-def _number(node: ast.expr) -> float:
-    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-        return float(node.value)
-    return 0.0
 
 
 def _constants(path: Path) -> dict[str, float]:
@@ -1425,7 +1504,6 @@ def test_wait_bounds_count_literal_wait_and_wait_for_timeouts(tmp_path: Path) ->
             "state.wait_for(ready, timeout=1.5)",
             "state.wait_for(ready)",
             "done.wait()",
-            "done.wait(limit)",
         )
     )
     (tmp_path / "test_waits.py").write_text(source, encoding="utf-8")
@@ -1605,6 +1683,75 @@ def test_raising_a_parametrized_timeout_changes_the_work_pins(tmp_path: Path) ->
     problems = work_problems(measured["raised"], measured["same"])
     assert [problem.split(":")[0] for problem in problems] == [key]
     assert measured["raised"][key] - measured["same"][key] == pytest.approx(270.0)
+
+
+def test_a_wait_bound_that_is_not_a_literal_fails_with_file_and_line(tmp_path: Path) -> None:
+    for call in ("done.wait(limit)", "state.wait_for(ready, limit)", "proc.wait(timeout=limit)"):
+        (tmp_path / "test_waits.py").write_text(f"def test_a():\n    {call}\n")
+        with pytest.raises(ValueError, match=r"test_waits\.py:2: .*`limit` is not a literal"):
+            _literal_wait_bounds(tmp_path)
+
+
+def test_a_wait_bound_a_test_parameter_takes_is_summed_from_its_cases(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n"
+        "@pytest.mark.parametrize('limit', [2, 3.5])\n"
+        "def test_a(limit):\n    done.wait(limit)\n    state.wait_for(ready, timeout=limit)\n"
+    )
+    (tmp_path / "test_waits.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 11.0
+
+
+def test_a_wait_bound_the_test_rebinds_or_hands_to_a_fixture_fails(tmp_path: Path) -> None:
+    deco = "@pytest.mark.parametrize('limit', [2]{extra})\n"
+    head = "import pytest\n" + deco + "def test_a(limit):\n"
+    for extra, body in (
+        ("", "    limit = 900\n    done.wait(limit)\n"),
+        (", indirect=True", "    done.wait(limit)\n"),
+        (", **opts", "    done.wait(limit)\n"),
+    ):
+        (tmp_path / "test_waits.py").write_text(head.format(extra=extra) + body)
+        with pytest.raises(ValueError, match=r"test_waits\.py:\d+: "):
+            _literal_wait_bounds(tmp_path)
+
+
+def test_a_module_constant_is_counted_where_nothing_hides_it(tmp_path: Path) -> None:
+    source = "GRACE = 0.25\n\ndef test_a():\n    done.wait(GRACE)\n    sleep(GRACE)\n"
+    (tmp_path / "test_waits.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 0.25
+    assert _literal_waits(tmp_path) == (0.25, 0.0)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "GRACE = 1\nGRACE = 2\ndef test_a():\n    done.wait(GRACE)\n",  # set twice
+        "GRACE = 1\ndef set_it():\n    global GRACE\n    GRACE = 9\ndef test_a():\n"
+        "    done.wait(GRACE)\n",  # changed through global
+        "GRACE = 1\ndef test_a(GRACE):\n    done.wait(GRACE)\n",  # a parameter of that name
+        "GRACE = 1\ndef test_a():\n    GRACE = 9\n    done.wait(GRACE)\n",  # rebound in the test
+        "GRACE = compute()\ndef test_a():\n    done.wait(GRACE)\n",  # not a number
+        "def test_a():\n    done.wait(GRACE)\n",  # not set at all
+    ],
+)
+def test_a_module_constant_that_may_not_hold_its_value_fails(tmp_path: Path, source: str) -> None:
+    (tmp_path / "test_waits.py").write_text(source)
+    with pytest.raises(ValueError, match=r"test_waits\.py:\d+: "):
+        _literal_wait_bounds(tmp_path)
+
+
+def test_a_module_constant_is_read_in_an_annotated_assignment_and_at_module_level(
+    tmp_path: Path,
+) -> None:
+    source = "GRACE: float = 0.5\ndone.wait(GRACE)\n\ndef test_a():\n    done.wait(GRACE)\n"
+    (tmp_path / "test_waits.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 1.0
+
+
+def test_a_passed_on_bound_counts_nothing_and_every_entry_is_still_met() -> None:
+    total, met = _wait_bounds(TESTS)
+    assert met == set(_PASSED_ON_BOUNDS), "a pass-through entry no longer matches a call"
+    assert total == WORK_LOG[-1][1][_WAIT_BOUNDS]
 
 
 def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
