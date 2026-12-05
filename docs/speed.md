@@ -396,8 +396,8 @@ between sweeps and re-tested only what a change could reach. The decision to dro
     out by hand.
   - 2026-12-04. Deferred: max_stack_depth's sweep time and score. Reopens: a mutmut release that
     records trampoline hits from a dataclass's generated `__init__` (the `FileNotFoundError` on
-    '<string>' in `stats.py`). Collect: the same three-run baseline
-    comparison as above.
+    '<string>' in `stats.py`). Collect: 3 sweeps with the setting next to 3 of the same
+    commit with no setting, none restoring saved shard costs.
 
 The GM numbers are rows in [`gdmutant-backlog.md`](../gdmutant-backlog.md).
 
