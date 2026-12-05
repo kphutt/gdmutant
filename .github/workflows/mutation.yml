@@ -213,6 +213,18 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The leg report (GM-48): each budgeted speed leg, slowest first, read from main's CI job
+      # timings, plus a local timed sample. Report only: a slow leg warns and exits 0, and this
+      # job is not a required check. Only on runs that do not sweep, so it never adds to a
+      # sweep's time (the sweep leg is timed from this job's start), and its failure can never
+      # skip a sweep. It reads the timings with the workflow's read-only token, unchanged; when
+      # that token cannot read them, each CI leg prints as unavailable with the reason.
+      - name: Speed leg report (warn only)
+        if: always() && steps.scope.outputs.run_full == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python scripts/speed.py
+
   # Generates every mutant and collects mutmut's stats (which tests reach which function, and how
   # long each takes) once, so no shard pays for that again, then lists the mutants and splits them.
   plan:
