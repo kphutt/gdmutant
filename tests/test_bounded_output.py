@@ -42,6 +42,7 @@ _FLOOD_MB = 64
 
 
 def test_command_runner_holds_a_bounded_tail_of_a_flooded_output(tmp_path: Path) -> None:
+    # Its 1.6 s is the flood being read, not a wait: the flood is the subject, sized by the pins.
     # A flooded output costs a fixed amount of memory, and the verdict and the end of the output
     # survive. Each stream prints the whole bound in short lines, so a run that held all of it
     # would peak at about four times the bound. Short lines are slow to read, so the flood is no
@@ -453,7 +454,7 @@ def test_a_line_with_no_end_is_cut_down_to_one_piece_and_never_spins() -> None:
 
 
 @pytest.mark.parametrize(
-    ("script", "timeout"), [("pass", 30.0), ("import time; time.sleep(15)", 1.0)]
+    ("script", "timeout"), [("pass", 30.0), ("import time; time.sleep(15)", 0.3)]
 )
 def test_the_process_tree_is_released_however_the_command_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str, timeout: float
@@ -492,9 +493,9 @@ def test_on_windows_a_child_left_behind_by_a_finished_command_is_stopped(tmp_pat
     )
     try:
         assert runner_mod.run_bounded(_runs(script), str(tmp_path), 30.0).returncode == 0
-        time.sleep(0.5)
+        time.sleep(0.3)
         before = beats.stat().st_size
-        time.sleep(0.5)  # ten beats: a child still running would have written
+        time.sleep(0.3)  # six beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)
@@ -504,6 +505,7 @@ def test_on_windows_a_child_left_behind_by_a_finished_command_is_stopped(tmp_pat
 def test_a_timed_out_commands_children_are_stopped_too(tmp_path: Path, parent: str) -> None:
     # The grandchild appends to `beats` until something stops it, and holds the pipes, so a parent
     # that exits still times out. Real processes: a Job Object on Windows, killpg elsewhere.
+    # The 1 s timeout is the test's subject, a real wait: the child must be beating by then.
     beats = tmp_path / "beats"
     pid_file = tmp_path / "pid"
     beat = (
@@ -522,14 +524,14 @@ def test_a_timed_out_commands_children_are_stopped_too(tmp_path: Path, parent: s
     begun = time.monotonic()
     try:
         with pytest.raises(SuiteTimeout):
-            CommandRunner(_runs(script), timeout=2).run(str(tmp_path))
+            CommandRunner(_runs(script), timeout=1).run(str(tmp_path))
         # Stopped at its timeout: a parent that sleeps its minute out still raises the timeout
         # above, because its child holds the pipes, so only the clock tells the two apart.
         assert time.monotonic() - begun < 30, "the command was waited out, not stopped"
         assert beats.exists(), "the command's child never started"
-        time.sleep(0.5)
+        time.sleep(0.3)
         before = beats.stat().st_size
-        time.sleep(0.5)  # ten beats: a child still running would have written
+        time.sleep(0.3)  # six beats: a child still running would have written
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)

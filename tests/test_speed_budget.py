@@ -741,6 +741,22 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "guard's time left, the stand-in queue's own timeout) are listed in _PASSED_ON_BOUNDS "
         "and count nothing.",
     ),
+    (
+        "2026-12-05",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.06,
+            "seconds of runner timeouts set by tests (literal timeout values)": 702.0,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.8,
+        },
+        "GM-65: the bounded-output tests' real waits are cut. The two quiet-child checks sleep "
+        "0.3 s twice instead of 0.5 s twice, the timed-out-children test's timeout drops from "
+        "2 s to 1 s, and the process-tree test's timeout from 1 s to 0.3 s. Sleeps fall from "
+        "3.86 s to 3.06 s and runner timeouts from 703.7 s to 702.0 s.",
+    ),
 )
 
 _WAIT_BOUNDS = "seconds of wait bounds set by tests (literal wait and wait_for timeouts)"
