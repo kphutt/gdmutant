@@ -127,9 +127,10 @@ coverage mode because they only touch a mutant's own run:
   and `FileSelecting` (`engine/runner.py`, lines 247 to 327). GdUnit4 and GUT opt in only on the
   platforms the measurement covers. `--runner command` never opts in by default, because its
   output is unknown.
-* **Bytes, not lines.** The gap is measured between chunks on either stream, in `_feed`. A line is
-  not the unit, because GdUnit4 writes a test's result line in parts with `printraw` and ends it
-  only after the test.
+* **Bytes, not lines.** The gap is measured between `os.read` chunks on either stream, in
+  `drain`, before they are decoded. A line is not the unit, because `printraw` can print a line in
+  parts, and a line may arrive across several chunks. GdUnit4's command-line runner ends each
+  `STARTED` line before its test runs.
 * **The clock starts at the first byte.** Godot's boot and the framework's startup print little or
   nothing, and ADR-0020 measured that fixed cost at 2.6 to 3.7 s on the game project.
 * **The limit comes from the baseline.** The baseline records the longest gap it saw. A mutant's
