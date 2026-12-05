@@ -355,8 +355,49 @@ between sweeps and re-tested only what a change could reach. The decision to dro
 - **Two small fixes to the guard code** (GM-64): a helper that crashes instead of skipping outside
   a git repository, and a log reader that should parse the source instead of matching it with a
   regular expression.
-- **mutmut's own speed settings are untried here** (GM-61): a type-check filter and a stack-depth
-  limit, each worth keeping only if it saves time without lowering the score.
+- **mutmut's two speed settings were measured on this sweep and both rejected** (GM-61). Each ran
+  3 times on mutmut 3.8.1 in the sharded sweep, started by hand on a scratch branch with no saved
+  shard costs, next to 3 runs of the same commit with no setting. Time is the first job's start to
+  the last job's end; verdicts are read from the shard logs.
+
+  | Setting | Runs | Median time | Killed | Survived | Score |
+  |---|---|---|---|---|---|
+  | none (baseline) | 47482277334, 47485535857, 47488772755 | 13.25 min (13.25, 12.33, 13.32) | 7942, 7942, 7941 | 1038 | 88.44% |
+  | `type_check_command` (mypy) | 47480714770, 47483724017, 47486911629 | 20.30 min (17.68, 20.30, 20.75) | 3928, 3929, 3929 | 924 | 80.96% |
+  | `max_stack_depth = 8` | 47483533258, 47486605522, 47490011620 | no sweep: the plan job failed in all 3 | n/a | n/a | n/a |
+
+  The type-check filter marks a mutant it can prove is a type error as caught without running a
+  test: 4127 of 9102 mutants. 4013 of those had been killed by a test and 114 had survived, so the
+  killed count fell by 4014 and the score by 7.5 points. It also made the sweep slower: the plan job
+  took 8.7 to 9.8 min instead of 6.2 to 6.8, and each shard ran the type check again. Nothing else
+  moved: every other verdict matched the baseline's, and 0 mutants timed out in all 6 runs. The one
+  interrupted mutant seen in a run of each kind, `x__join_workers__mutmut_1` in
+  `gdmutant/engine/loop.py`, is the same mutant, killed in the other runs, so it is the existing
+  interrupted-mutant question (GM-68), not an effect of the setting.
+
+  The stack-depth limit never got to run. With it on, the baseline run of the tests stops with
+  `FileNotFoundError: '<string>'`: mutmut looks up the file of every caller on the stack, and a
+  dataclass's generated `__init__` has no file (seen in `tests/test_journal.py`, where
+  `Span(...)`'s generated `__init__` calls the mutated `Span.__post_init__`). It failed the same way
+  in all 3 runs, so no time or score exists for it. Making it run would take a change to mutmut or
+  to how the code builds its objects.
+
+  - 2026-12-04. Decision: reject mutmut's `type_check_command` for the self sweep. Data: runs
+    47480714770, 47483724017 and 47486911629 against 47482277334, 47485535857 and 47488772755:
+    median 20.30 min against 13.25 min, killed 3928 or 3929 against 7941 or 7942, score 80.96%
+    against 88.44%. Cost accepted: the 114 survivors it would have skipped stay in the sweep, and
+    mypy still runs on its own in the normal gate. Revisit: when a mutmut release changes the
+    filter or its cost.
+  - 2026-12-04. Decision: reject mutmut's `max_stack_depth` for the self sweep. Data: runs
+    47483533258, 47486605522 and 47490011620 all failed in the plan job on `FileNotFoundError:
+    '<string>'`, against 3 passing baselines with a median of 13.25 min. Cost accepted: no
+    saving is tried, and the setting's score cost stays unmeasured. Revisit: when a mutmut
+    release skips frames with no file, or the dataclasses that reach mutated code are written
+    out by hand.
+  - 2026-12-04. Deferred: max_stack_depth's sweep time and score. Reopens: a mutmut release that
+    records trampoline hits from a dataclass's generated `__init__` (the `FileNotFoundError` on
+    '<string>' in `stats.py`). Collect: 3 sweeps with the setting next to 3 of the same
+    commit with no setting, none restoring saved shard costs.
 
 The GM numbers are rows in [`gdmutant-backlog.md`](../gdmutant-backlog.md).
 
