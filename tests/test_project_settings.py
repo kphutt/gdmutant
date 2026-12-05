@@ -9,6 +9,8 @@ are the cheap, every-platform checks of the settings it writes and the directory
 
 from __future__ import annotations
 
+import codecs
+import io
 import sys
 from pathlib import Path
 
@@ -38,6 +40,54 @@ def _settings(tmp_path: Path, text: str = _PLAIN) -> Path:
 
 def _read(settings: Path) -> str:
     return settings.read_text(encoding="utf-8")
+
+
+def _section(text: str, name: str) -> str:
+    """The lines of ``[name]`` in a project.godot, up to the next section header ("" if none)."""
+    lines = text.split("\n")
+    if f"[{name}]" not in lines:
+        return ""
+    body: list[str] = []
+    for line in lines[lines.index(f"[{name}]") + 1 :]:
+        if line.startswith("["):
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+@pytest.fixture
+def windows_file_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Make ``Path.read_text`` / ``write_text`` behave as they do on a stock Windows machine.
+
+    A call that names no encoding gets a legacy code page rather than UTF-8, and a write that
+    leaves ``newline`` at its default turns every line feed into CRLF. Neither can be reached on
+    Linux any other way (the line-ending rule is fixed when the interpreter is built), so this
+    stands in for them at the two places `pathlib` hands those choices to `io`. The last lines prove
+    the stand-in is live, so a `pathlib` that stops going through `io` fails here instead of
+    letting every test that uses it pass without checking anything.
+    """
+    real_open = io.open
+
+    def text_encoding_like_windows(encoding, stacklevel=2):  # type: ignore[no-untyped-def]
+        # `pathlib` asks `io` what a call that named no encoding should use. Real answer: the
+        # locale's (or UTF-8 under UTF-8 mode, which a poodle run forces); here, a legacy page.
+        return "cp1252" if encoding is None else encoding
+
+    def open_like_windows(  # type: ignore[no-untyped-def]
+        file, mode="r", buffering=-1, encoding=None, errors=None, newline=None
+    ):
+        if newline is None and "w" in mode and "b" not in mode:
+            newline = "\r\n"
+        return real_open(file, mode, buffering, encoding, errors, newline)
+
+    monkeypatch.setattr(io, "text_encoding", text_encoding_like_windows)
+    monkeypatch.setattr(io, "open", open_like_windows)
+    probe = tmp_path / "windows-probe.txt"
+    probe.write_text("a\n")
+    assert probe.read_bytes() == b"a\r\n", "the Windows stand-in is not reaching write_text"
+    probe.write_bytes("\N{LATIN SMALL LETTER E WITH ACUTE}".encode())
+    assert probe.read_text() != "\N{LATIN SMALL LETTER E WITH ACUTE}", "stand-in misses read_text"
+    probe.unlink()
 
 
 def test_an_isolated_copy_points_user_dir_at_its_own_token(tmp_path: Path) -> None:
@@ -140,7 +190,8 @@ def test_a_project_with_no_usable_name_is_given_one(tmp_path: Path, unnamed: str
     # projects that look least likely to notice.
     settings = _settings(tmp_path, unnamed)
     isolate_user_dir(str(settings.parent), "run-w0")
-    assert 'config/name="run-w0"' in _read(settings)
+    # In [application], where Godot reads it: the same line in any other section names nothing.
+    assert 'config/name="run-w0"' in _section(_read(settings), "application")
 
 
 def test_a_project_that_already_has_a_name_keeps_it(tmp_path: Path) -> None:
@@ -275,3 +326,60 @@ def test_a_missing_section_is_added_at_the_end() -> None:
     assert with_setting("config_version=5\n", "application", "config/name", '"demo"') == (
         'config_version=5\n\n[application]\n\nconfig/name="demo"\n'
     )
+
+
+def test_a_setting_whose_value_contains_an_equals_sign_is_replaced_not_duplicated() -> None:
+    # A value can hold "=" (a path with a query, a quoted string). The key is what precedes the
+    # FIRST "=", so such a line is still found and replaced; judging it by the text before the last
+    # "=" would miss it and insert a second copy of the key above the old one.
+    before = '[application]\nconfig/name="a=b=c"\nrun/main_scene="res://x.tscn"\n'
+    after = with_setting(before, "application", "config/name", '"other"')
+    assert after == '[application]\nconfig/name="other"\nrun/main_scene="res://x.tscn"\n'
+
+
+@pytest.mark.usefixtures("windows_file_defaults")
+def test_a_non_ascii_project_name_survives_isolation_on_a_non_utf8_machine(
+    tmp_path: Path,
+) -> None:
+    # Godot writes project.godot as UTF-8. On a machine whose default code page is not UTF-8
+    # (Windows), reading or writing it with the default would garble a name such as this one, or
+    # fail on it, and the worker's copy would no longer be the user's project.
+    name = "Caf\N{LATIN SMALL LETTER E WITH ACUTE} \N{GREEK CAPITAL LETTER OMEGA}"
+    text = f'config_version=5\n\n[application]\n\nconfig/name="{name}"\n'
+    settings = tmp_path / "copy" / "project.godot"
+    settings.parent.mkdir()
+    settings.write_bytes(text.encode("utf-8"))
+
+    isolate_user_dir(str(settings.parent), "run-w0")
+
+    written = settings.read_bytes()
+    assert f'config/name="{name}"'.encode() in written
+    assert b"config/use_custom_user_dir=true" in written
+
+
+@pytest.mark.usefixtures("windows_file_defaults")
+def test_an_isolated_copy_has_no_crlf_even_where_the_platform_writes_them(tmp_path: Path) -> None:
+    # The write side of the line-ending rule, checked on every platform: left to its default, a
+    # text write turns each line feed into CRLF on Windows, and the copy would differ from the
+    # user's file on every line instead of the lines isolation changed.
+    settings = _settings(tmp_path)
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert b"\r" not in settings.read_bytes()
+
+
+# Mutants of `project_settings.py` that no input can tell from the real code (GM-85). Each premise
+# is checked below, so the claim does not rest on this comment alone.
+#
+# * `_write_isolation`: the read and write encoding "utf-8" -> "UTF-8". Python looks an encoding
+#   up by a normalised name, so the two name one codec and every byte read or written is the same.
+# * `with_setting`: `split("=", 1)` -> `split("=", )` (no limit) or `split("=", 2)`. Only element
+#   [0], the text before the first "=", is used. A split limit changes how many pieces follow it,
+#   never what comes before it.
+# * `godot_data_path`: the XDG default "" -> "XXXX". The value is used only when it starts with
+#   "/", and neither default does, so an unset variable falls back to ~/.local/share either way.
+def test_the_premises_behind_the_recorded_equivalent_mutants_hold() -> None:
+    assert codecs.lookup("UTF-8") is codecs.lookup("utf-8")
+    for line in ("a", "a=", "a=b", "a=b=c", "=b=c", "a==b=c"):
+        assert line.split("=", 1)[0] == line.split("=")[0] == line.split("=", 2)[0]
+    assert not "".startswith("/")
+    assert not "XXXX".startswith("/")
