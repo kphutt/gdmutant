@@ -875,10 +875,11 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
 #: places for it to go stale.
 _ISOLATED_BASELINE_NOTE = (
     " The baseline ran in an isolated copy of the project, which is what every --jobs worker gets: "
-    "the project directory copied without any .git folder, and none of the state the run keeps "
-    "outside it. If this suite is fine in the project's own directory, then it reads .git, or "
-    "something out there that no test in the run creates. Make the suite create what it reads, or "
-    "pass --jobs 1, which runs the baseline and every mutant in the project's own directory."
+    "the project directory copied without any .git (folder or file), and none of the state "
+    "the run keeps outside it. If this suite is fine in the project's own directory, then it "
+    "reads .git, or something out there that no test in the run creates. Make the suite create "
+    "what it reads, or pass --jobs 1, which runs the baseline and every mutant in the project's "
+    "own directory."
 )
 
 
