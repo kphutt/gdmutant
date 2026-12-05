@@ -1,6 +1,7 @@
 """Each mutant's own elapsed time is recorded, and the summary splits it by verdict."""
 
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,12 +9,12 @@ import pytest
 
 import gdmutant.engine.loop as loop_mod
 from gdmutant.adapters.gdscript import ADAPTER
-from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
+from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict, _format_duration, _ran_secs
 from gdmutant.engine.loop import run as _run
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, TableOperator
 from gdmutant.engine.report import console_summary
-from gdmutant.engine.runner import SuiteResult
+from gdmutant.engine.runner import SuiteResult, SuiteTimeout
 from gdmutant.engine.spans import Span
 
 _KILL_COST = 0.05
@@ -36,6 +37,17 @@ def _now() -> float:
     return getattr(_clock, "now", 0.0)
 
 
+class _LoopTime:
+    """Stands in for the `time` name inside the loop module only: its `monotonic` is the fake
+    clock, everything else is the real module's. Patching `time.monotonic` itself would swap the
+    clock for every module in the process, pytest's timers and the hang guard included."""
+
+    monotonic = staticmethod(_now)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(time, name)
+
+
 @dataclass
 class CostedRunner:
     """Passes the baseline at once, then "takes" a known time per mutant: shorter for a kill.
@@ -56,7 +68,7 @@ class CostedRunner:
 def test_every_mutant_that_ran_has_its_own_elapsed_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
 ) -> None:
-    monkeypatch.setattr(loop_mod.time, "monotonic", _now)
+    monkeypatch.setattr(loop_mod, "time", _LoopTime())
     path = tmp_path / "f.gd"
     path.write_text(_SRC, encoding="utf-8")
     bad = TableOperator("bad", {"<": ("))",)})
@@ -83,6 +95,49 @@ def test_every_mutant_that_ran_has_its_own_elapsed_time(
     assert by_verdict[Verdict.SURVIVED] == [pytest.approx(_SURVIVE_COST)] * len(
         by_verdict[Verdict.SURVIVED]
     )
+
+
+@dataclass
+class HangingRunner:
+    """Passes the baseline, then every mutant hangs for a known time and times out."""
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        text = (Path(project_dir) / "f.gd").read_text(encoding="utf-8")
+        if text == _SRC:
+            return SuiteResult(tests=1, failures=0, errors=0)
+        _clock.now = _now() + 7.0
+        raise SuiteTimeout("hung")
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_progress_clock_reads_the_same_elapsed_time_as_the_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
+) -> None:
+    monkeypatch.setattr(loop_mod, "time", _LoopTime())
+    path = tmp_path / "f.gd"
+    path.write_text(_SRC, encoding="utf-8")
+    lines: list[str] = []
+    result = _run(
+        str(tmp_path),
+        str(path),
+        _SRC,
+        HangingRunner(),
+        adapter=ADAPTER,
+        jobs=jobs,
+        progress=lines.append,
+    )
+    hung = [o.elapsed_secs for o in result.outcomes if o.verdict is Verdict.TIMEOUT]
+    assert len(hung) >= 2
+    assert all(t is not None for t in hung)
+    total = sum(t for t in hung if t is not None)
+    assert total > 0
+    assert f"{len(hung)} timed out ({_format_duration(total)} of that)." in lines[-1]
+
+
+def test_a_mutant_that_ran_without_an_elapsed_time_is_an_error() -> None:
+    with pytest.raises(ValueError, match="ran but has no elapsed time"):
+        _ran_secs(_outcome(Verdict.KILLED, None))
+    assert _ran_secs(_outcome(Verdict.KILLED, 2.5)) == 2.5
 
 
 def _outcome(verdict: Verdict, secs: float | None) -> MutantOutcome:

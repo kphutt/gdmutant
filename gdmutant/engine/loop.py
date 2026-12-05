@@ -2173,16 +2173,23 @@ def _run_mutants_serial(
             continue
         outcome, mutated = _prepare(adapter, mutant, index, source, setup.skip)
         if outcome is None:
-            started = time.monotonic()
             outcome = _evaluate(ctx, mutant, mutated, setup.plans(index))
             recorder.hold(outcome, setup.plans(index))
             # Only a mutant that actually ran is a sample for the measured rate.
-            clock.record(outcome.verdict, time.monotonic() - started)
+            clock.record(outcome.verdict, _ran_secs(outcome))
         elif outcome.verdict is Verdict.INVALID and index not in setup.skip:
             clock.drop()  # a skipped one was never in the total
         outcomes.append(outcome)
     recorder.flush()
     return outcomes
+
+
+def _ran_secs(outcome: MutantOutcome) -> float:
+    """The time a mutant that ran took: the same `elapsed_secs` the report carries, so the
+    progress clock and the per-verdict times cannot disagree. A mutant that ran always has one."""
+    if outcome.elapsed_secs is None:
+        raise ValueError(f"mutant {outcome.mutant!r} ran but has no elapsed time")
+    return outcome.elapsed_secs
 
 
 def _prepare(
@@ -2470,7 +2477,6 @@ def _run_pool(
                 contexts[file] = _Evaluation(
                     worker_dir, target, share.source, runner, budget, trust
                 )
-            started = time.monotonic()
             try:
                 outcome = _evaluate(contexts[file], mutant, mutated, share.setup.plans(index))
                 recorder.hold(outcome, share.setup.plans(index))
@@ -2479,13 +2485,12 @@ def _run_pool(
                     errors.append(exc)
                 stop.set()
                 return
-            ran = time.monotonic() - started
             with lock:
                 outcomes[file, index] = outcome
                 # clock.record emits the rate-limited heartbeat itself; no per-mutant line here
                 # (see _run_mutants_serial's docstring). Inside the same lock so the counters and
                 # the last-beat marks are only ever touched by one worker at a time.
-                clock.record(outcome.verdict, ran)
+                clock.record(outcome.verdict, _ran_secs(outcome))
 
     load_threshold = float(jobs)
     with _scratch_dir("gdmutant-jobs-") as tmp:
