@@ -66,6 +66,38 @@ Notes on this table:
   median and had 3, 4, 1, 0 and 0 timeouts. One of those five had 4, one over the budget. The
   uncached runs are the stricter test, since they have no saved costs to size the shards from.
 
+### Reading the legs now: the leg report
+
+The table above is a record from the days of the fixes. For the legs as they stand today, run the
+leg report:
+
+```sh
+uv run python scripts/speed.py           # every budgeted leg, slowest first
+uv run python scripts/speed.py --suite   # also time this machine's local suite leg
+```
+
+It prints one line per leg that has a budget, slowest first: the leg, its budget, the median of 3
+runs and `ok`, or `WARN` when the median is over the budget. The last line names the legs over
+budget. It reads each budget from the leg table in
+[`gdmutant-notes.md`](../gdmutant-notes.md), and fails (exit 2) when that table cannot be read or
+has a budgeted leg the report has no source for.
+
+- **CI legs** (both suites, both live self-tests, the sweep) come from GitHub Actions job timings
+  on `main`: the newest 3 passing runs in which the leg ran, timed the way
+  [How the numbers were measured](#how-the-numbers-were-measured) describes. This needs `gh` and
+  the network. Without them, each CI leg prints as unavailable with the reason, and the report
+  goes on.
+- **Local suite legs** are measured on your machine, with no network, only with `--suite`: it runs
+  the whole suite serially 3 times, which takes a few minutes. Only the leg for your platform is
+  timed (the Windows dev machine leg on Windows, the serial Linux leg on Linux).
+- **A local timed sample** from `scripts/benchmark.py` (the `run` and `run-jobs4` scenarios on
+  the corpus file, repeat 3) is printed after the legs. It has no budget, so it is a trend signal,
+  never judged.
+
+A slow leg only warns: the report exits 0 whatever the times. It exits 1 only when a local run it
+timed crashed or failed. CI runs the same command in `mutation.yml`'s first job on every run that
+does not sweep, so a pull request's checks show the report in that job's log.
+
 ## Each leg
 
 Each chart shows one leg's time for every CI run since 2026-10-01. A filled dot is a run that
