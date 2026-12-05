@@ -44,7 +44,9 @@ Three rules in `runner.py` decide what a run means. Any early stop has to keep a
    reads as error rather than as a false survivor.
 3. **A compile error in the mutated file makes the mutant invalid.** gdmutant scans the run's
    output for `SCRIPT ERROR: Parse Error` or `Compile Error`, and a mutant whose own file is named
-   there is `INVALID` whatever the tests said (`loop.py`, line 2774).
+   there is `INVALID` whatever the tests said (`loop.py`, line 2774). When the run also has no
+   report or fails the drop guard, `_execute` raises `CompileFailed` instead (`runner.py`, lines
+   455 to 458), and the loop still reads that as `INVALID` (`loop.py`, lines 2767 to 2768).
 
 ### What GUT 9.7.1 offers
 GUT has no stop-at-first-failure option. Its command-line options are listed in
