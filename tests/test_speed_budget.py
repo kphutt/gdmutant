@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import errno
 import importlib.util
 import os
 import re
@@ -699,6 +700,22 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "conftest.py and the other helper modules beside the tests, not only test_*.py files. "
         "The new empty-queue test adds a 10 s wait, so wait bounds rise from 290 s to 300 s.",
     ),
+    (
+        "2026-12-04",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.86,
+            "seconds of runner timeouts set by tests (literal timeout values)": 703.7,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 300.0,
+        },
+        "GM-64: a sleep or timeout that is not a literal now fails the pins instead of counting "
+        "as zero, unless it is a test parameter, then its parametrize cases are summed. The one "
+        "such timeout, the process-tree test's (30 s and 1 s), is now counted, so runner "
+        "timeouts rise from 672.7 s to 703.7 s with no test changed.",
+    ),
 )
 
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
@@ -722,19 +739,25 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
         source = path.read_text(encoding="utf-8")
         if not _WAITS.search(source):
             continue
-        for node in ast.walk(ast.parse(source)):
+        tree = ast.parse(source)
+        owners: dict[int, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        for def_ in ast.walk(tree):  # outer functions first, so the innermost one wins
+            if isinstance(def_, ast.FunctionDef | ast.AsyncFunctionDef):
+                owners.update({id(inner): def_ for inner in ast.walk(def_)})
+        for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            owner = owners.get(id(node))
             values = []
             if name == "sleep" and node.args:
-                slept += _number(node.args[0])
+                slept += _amount(node.args[0], path, node.lineno, owner)
             if name in _RUNNERS:
                 values = [k.value for k in node.keywords if k.arg == "timeout"]
                 if name == "run_bounded" and len(node.args) >= 3:
                     values.append(node.args[2])
-            timeouts += sum(_number(value) for value in values)
+            timeouts += sum(_amount(value, path, node.lineno, owner) for value in values)
     return round(slept, 6), round(timeouts, 6)
 
 
@@ -759,6 +782,91 @@ def _literal_wait_bounds(tests: Path) -> float:
                 values.append(node.args[place])
             bounds += sum(_number(value) for value in values)
     return round(bounds, 6)
+
+
+def _parametrized(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> list[ast.expr]:
+    """The values `func`'s own ``@pytest.mark.parametrize`` gives its parameter `name`, as syntax
+    nodes; empty when no decorator on it names `name` with a list of cases."""
+    for decorator in func.decorator_list:
+        if not (
+            isinstance(decorator, ast.Call)
+            and ast.unparse(decorator.func).endswith("parametrize")
+            and len(decorator.args) >= 2
+            and isinstance(decorator.args[1], ast.List | ast.Tuple)
+            and not any(k.arg in ("indirect", None) for k in decorator.keywords)  # fixture, splat
+        ):
+            continue
+        names, cases = decorator.args[0], decorator.args[1].elts
+        if isinstance(names, ast.Constant) and isinstance(names.value, str):
+            wanted = [n.strip() for n in names.value.split(",")]
+        elif isinstance(names, ast.List | ast.Tuple):
+            wanted = [n.value if isinstance(n, ast.Constant) else "" for n in names.elts]
+        else:
+            continue
+        if name not in wanted:
+            continue
+        if len(wanted) == 1:
+            return list(cases)
+        place = wanted.index(name)
+        return [
+            case.elts[place]
+            if isinstance(case, ast.Tuple | ast.List) and len(case.elts) == len(wanted)
+            else case
+            for case in cases
+        ]
+    return []
+
+
+def _rebound(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    """Whether `name` is bound again inside `func`, so that at a call in `func` it may not hold the
+    value its parametrize cases give: an assignment (plain, augmented, annotated, ``for``,
+    ``with ... as``, walrus, a comprehension target), an ``except ... as`` name, an import, a
+    ``match`` capture, a nested ``def`` or ``class`` of that name, or a parameter of a function or
+    lambda inside it. Only the body is read: `func`'s own parameters and its decorators (an
+    ``ids=lambda timeout: ...``) cannot rebind the name at a call in the body."""
+    for node in (inner for stmt in func.body for inner in ast.walk(stmt)):
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store):
+            return True
+        if isinstance(node, ast.arg) and node.arg == name:
+            return True
+        if isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name == name:
+            return True
+        if isinstance(node, ast.MatchMapping) and node.rest == name:
+            return True
+        if isinstance(node, ast.alias) and (node.asname or node.name.split(".")[0]) == name:
+            return True
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            and node.name == name
+        ):
+            return True
+    return False
+
+
+def _amount(
+    node: ast.expr,
+    path: Path,
+    line: int,
+    owner: ast.FunctionDef | ast.AsyncFunctionDef | None,
+) -> float:
+    """Seconds a sleep or timeout argument adds: its value when a literal number. When it is a
+    parameter of the test around it, the sum of the literals that test's own
+    ``@pytest.mark.parametrize`` gives it (every case runs). Anything else fails: counting it as
+    zero would let a longer wait pass the pins unseen, and so would trusting a parameter the test
+    has rebound (`_rebound`)."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return float(node.value)
+    if isinstance(node, ast.Name) and owner is not None and not _rebound(owner, node.id):
+        cases = _parametrized(owner, node.id)
+        if cases and all(
+            isinstance(c, ast.Constant) and isinstance(c.value, int | float) for c in cases
+        ):
+            return float(sum(c.value for c in cases if isinstance(c, ast.Constant)))
+    raise ValueError(
+        f"{path.name}:{line}: the sleep or timeout `{ast.unparse(node)}` is not a literal number "
+        "or a parameter whose @pytest.mark.parametrize cases are all literal numbers, so the "
+        "WORK_LOG pins cannot count it"
+    )
 
 
 def _number(node: ast.expr) -> float:
@@ -923,8 +1031,27 @@ def missing_base(base: str, named: bool) -> tuple[str, str]:
 #: base)``, so the history check compares each with where it was. Empty until one moves.
 MOVED_LOGS: dict[tuple[str, str], tuple[str, str]] = {}
 
-#: A top-level work-count log constant: a name ending ``_LOG`` assigned at the start of a line.
-_LOG_NAME = re.compile(r"^([A-Z][A-Z0-9_]*_LOG)\s*[:=]", re.MULTILINE)
+
+def _log_names(source: str) -> list[str]:
+    """The top-level work-count log constants in `source`: each name ending ``_LOG`` that a
+    statement at module level assigns, read from the syntax tree, so a line of a docstring or a
+    comment that looks like an assignment is not one."""
+    names = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.AnnAssign | ast.Assign):
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+            names += [
+                t.id
+                for t in targets
+                if isinstance(t, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]*_LOG", t.id)
+            ]
+    return names
+
+
+def _closed_pipe(error: OSError) -> bool:
+    """Whether `error` is a write to a pipe whose reader has exited: ``BrokenPipeError`` (EPIPE)
+    on POSIX, and on Windows an ``OSError`` with EINVAL, which is what that write raises there."""
+    return isinstance(error, BrokenPipeError) or error.errno in (errno.EPIPE, errno.EINVAL)
 
 
 def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
@@ -944,8 +1071,13 @@ def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
     assert proc.stdin is not None and proc.stdout is not None
 
     def ask(name: str) -> bytes | None:
-        proc.stdin.write(f"{name}\n".encode())
-        proc.stdin.flush()
+        try:
+            proc.stdin.write(f"{name}\n".encode())
+            proc.stdin.flush()
+        except OSError as error:  # git stopped at once: outside a repository, it exits 128
+            if not _closed_pipe(error):
+                raise
+            return None
         header = proc.stdout.readline().split()
         if len(header) != 3:  # "<name> missing", or git stopped
             return None
@@ -973,7 +1105,11 @@ def _read_base(base: str, extra: tuple[str, ...] = ()) -> dict[str, str] | None:
                 files[path] = source.decode("utf-8", errors="replace")
         return files
     finally:
-        proc.stdin.close()
+        try:
+            proc.stdin.close()
+        except OSError as error:  # closing flushes, and git may be gone
+            if not _closed_pipe(error):
+                raise
         proc.wait(timeout=60)
 
 
@@ -991,7 +1127,7 @@ def history_problems(
     at_base = {
         (name, path): _assigned(source, name)
         for path, source in base_files.items()
-        for name in _LOG_NAME.findall(source)
+        for name in _log_names(source)
     }
     continued = set()
     problems = []
@@ -1061,6 +1197,92 @@ def test_the_sweeps_timeout_log_in_its_script_cannot_rewrite_its_history() -> No
     ]
     grown = (first, ("2026-12-05", 5, "Two more accepted."))
     assert history_problems(at_base, {"TIMEOUTS_LOG": (script, grown)}, moved={}) == []
+
+
+def test_log_names_are_read_from_the_syntax_tree_not_the_text() -> None:
+    source = (
+        '"""Notes.\nDOC_LOG = 1\n"""\n'
+        "# COMMENT_LOG = 2\n"
+        "A_LOG: tuple = ()\n"
+        "B_LOG = C_LOG = ()\n"
+        "def f():\n    INNER_LOG = 3\n"
+        "X = (\n    1,\n)\nLOWER_log = 4\n"
+    )
+    assert _log_names(source) == ["A_LOG", "B_LOG", "C_LOG"]
+    at_base = {"tests/t.py": source}
+    assert history_problems(at_base, {}, moved={}) == [
+        f"the base has {name} in tests/t.py, and no log here continues it; if it moved or was "
+        "renamed, name its old place in MOVED_LOGS in tests/test_speed_budget.py"
+        for name in ("A_LOG", "B_LOG", "C_LOG")
+    ]
+
+
+#: What a write to a pipe whose reader exited raises: BrokenPipeError on POSIX, and on Windows an
+#: OSError with EINVAL (seen with a real `git cat-file --batch` outside a repository).
+_CLOSED_PIPES = [BrokenPipeError(), OSError(errno.EINVAL, "Invalid argument")]
+
+
+@pytest.mark.parametrize("closed", _CLOSED_PIPES, ids=["EPIPE", "EINVAL"])
+@pytest.mark.parametrize("breaks", ["write", "flush"])
+def test_a_base_read_whose_pipe_breaks_is_none(
+    monkeypatch: pytest.MonkeyPatch, breaks: str, closed: OSError
+) -> None:
+    """Git exits at once outside a repository, so the question meets a closed pipe: on the write,
+    or on the flush that sends it. Either way there is no base, not a crash."""
+    events: list[tuple[str, Any]] = []
+
+    class Pipe:
+        def write(self, data: bytes) -> int:
+            events.append(("write", data))
+            if breaks == "write":
+                raise closed
+            return len(data)
+
+        def flush(self) -> None:
+            events.append(("flush", None))
+            raise closed
+
+        def close(self) -> None:
+            events.append(("close", None))
+            raise closed  # closing flushes whatever is left
+
+    def never_read() -> bytes:
+        raise AssertionError("nothing is read from a pipe that broke")
+
+    class Git:
+        stdin = Pipe()
+        stdout = SimpleNamespace(readline=never_read)
+
+        def wait(self, timeout: int) -> int:
+            events.append(("wait", timeout))
+            return 128
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: Git())
+    assert _read_base("origin/main") is None
+    asked = [("write", b"origin/main\n")] + ([("flush", None)] if breaks == "flush" else [])
+    assert events == [*asked, ("close", None), ("wait", 60)]
+
+
+def test_a_base_read_still_fails_on_an_error_that_is_not_a_closed_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Pipe:
+        def write(self, data: bytes) -> int:
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+        def close(self) -> None:
+            pass
+
+    class Git:
+        stdin = Pipe()
+        stdout = SimpleNamespace()
+
+        def wait(self, timeout: int) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: Git())
+    with pytest.raises(PermissionError):
+        _read_base("origin/main")
 
 
 def test_a_renamed_log_is_caught_and_a_new_one_passes() -> None:
@@ -1201,6 +1423,181 @@ def test_wait_bounds_count_literal_wait_and_wait_for_timeouts(tmp_path: Path) ->
     )
     (tmp_path / "test_waits.py").write_text(source, encoding="utf-8")
     assert _literal_wait_bounds(tmp_path) == 86.5
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["time.sleep(delay)", "CommandRunner(x, timeout=limit)", "run_bounded(c, d, limit)"],
+)
+def test_a_sleep_or_timeout_that_is_not_a_literal_fails_the_work_pins(
+    tmp_path: Path, call: str
+) -> None:
+    (tmp_path / "test_waits.py").write_text(f"{call}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"test_waits\.py:1: .* is not a literal number"):
+        _literal_waits(tmp_path)
+    (tmp_path / "test_waits.py").write_text(call.replace("limit", "2").replace("delay", "2"))
+    assert sum(_literal_waits(tmp_path)) == 2.0
+
+
+def test_a_parameter_timeout_is_found_through_other_decorators_and_name_forms(
+    tmp_path: Path,
+) -> None:
+    """Decorators that are not the matching `parametrize` come first or in between: each is passed
+    over, not the end of the search."""
+    source = (
+        "import pytest\n"
+        "@pytest.mark.slow\n"
+        "@pytest.mark.parametrize(NAMES, [1])\n"
+        '@pytest.mark.parametrize("other", [100])\n'
+        '@pytest.mark.parametrize("script, timeout", [("a", 4), ("b", 5)])\n'
+        "def test_a(script, other, timeout):\n    run_bounded(c, d, timeout)\n"
+    )
+    (tmp_path / "test_p.py").write_text(source)
+    assert _literal_waits(tmp_path) == (0.0, 9.0)
+
+
+def test_an_ids_lambda_taking_the_parameters_name_does_not_rebind_it(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n"
+        "@pytest.mark.parametrize('timeout', [1, 2], ids=lambda timeout: f'{timeout}s')\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n"
+    )
+    (tmp_path / "test_p.py").write_text(source)
+    assert _literal_waits(tmp_path) == (0.0, 3.0)
+
+
+def test_a_parameter_timeout_is_summed_from_its_own_parametrize_cases(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n"
+        '@pytest.mark.parametrize(("script", "timeout"), [("a", 30.0), ("b", 1)])\n'
+        "def test_a(script, timeout):\n    run_bounded(c, d, timeout)\n"
+        '@pytest.mark.parametrize("t", [2, 3])\n'
+        "def test_b(t):\n    CommandRunner(x, timeout=t)\n"
+    )
+    (tmp_path / "test_p.py").write_text(source)
+    assert _literal_waits(tmp_path) == (0.0, 36.0)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # a parameter nothing gives cases
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # a case that is not a number
+        "@pytest.mark.parametrize('timeout', [1, LIMIT])\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # cases for another parameter
+        "@pytest.mark.parametrize('other', [1])\n"
+        "def test_a(other, timeout):\n    run_bounded(c, d, timeout)\n",
+        # cases that go to a fixture of that name, which returns what the test gets
+        "@pytest.mark.parametrize('timeout', [1], indirect=True)\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        "@pytest.mark.parametrize('timeout', [1], indirect=['timeout'])\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # a ** splat, which may carry indirect
+        "@pytest.mark.parametrize('timeout', [1], **{'indirect': True})\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        "@pytest.mark.parametrize('timeout', [1], **opts)\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # cases given by keyword, which are not read
+        "@pytest.mark.parametrize('timeout', argvalues=[1])\n"
+        "def test_a(timeout):\n    run_bounded(c, d, timeout)\n",
+        # a case that is not a plain tuple of values
+        "@pytest.mark.parametrize(('a', 'timeout'), [pytest.param(1, 2)])\n"
+        "def test_a(a, timeout):\n    run_bounded(c, d, timeout)\n",
+        # cases on the outer test, not the inner function the call is in
+        "@pytest.mark.parametrize('timeout', [1])\n"
+        "def test_a():\n    def inner(timeout):\n        run_bounded(c, d, timeout)\n",
+    ],
+)
+def test_a_timeout_no_parametrize_resolves_fails_with_file_and_line(
+    tmp_path: Path, source: str
+) -> None:
+    (tmp_path / "test_p.py").write_text(source)
+    with pytest.raises(ValueError, match=r"test_p\.py:\d: .*not a literal number"):
+        _literal_waits(tmp_path)
+
+
+_HEAD = "@pytest.mark.parametrize('timeout', [1])\ndef test_a(timeout):\n"
+_CALL = "    run_bounded(c, d, timeout)\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    timeout = 999\n" + _CALL,
+        "    timeout += 999\n" + _CALL,
+        "    timeout: float = 999\n" + _CALL,
+        "    for timeout in (999,):\n        pass\n" + _CALL,
+        "    with open('f') as timeout:\n        pass\n" + _CALL,
+        "    (timeout := 999)\n" + _CALL,
+        "    try:\n        pass\n    except OSError as timeout:\n        pass\n" + _CALL,
+        "    [0 for timeout in (999,)]\n" + _CALL,
+        "    import time as timeout\n" + _CALL,
+        "    import timeout\n" + _CALL,
+        "    import timeout.sub\n" + _CALL,
+        "    match {}:\n        case {**timeout}:\n            pass\n" + _CALL,
+        "    match 1:\n        case int() as timeout:\n            pass\n" + _CALL,
+        "    def timeout():\n        pass\n" + _CALL,
+        "    f = lambda timeout: run_bounded(c, d, timeout)\n    f(999)\n",
+        "    def inner(timeout):\n        pass\n" + _CALL,
+    ],
+    ids=[
+        "assign",
+        "augmented",
+        "annotated",
+        "for",
+        "with",
+        "walrus",
+        "except",
+        "comprehension",
+        "import",
+        "import-plain",
+        "import-dotted-first",
+        "match-mapping-rest",
+        "match",
+        "def",
+        "lambda",
+        "inner-def",
+    ],
+)
+def test_a_parameter_the_test_rebinds_is_not_counted_from_its_cases(
+    tmp_path: Path, body: str
+) -> None:
+    """The cases give the value the test starts with, not the one it passes on."""
+    (tmp_path / "test_p.py").write_text(_HEAD + body)
+    with pytest.raises(ValueError, match=r"test_p\.py:\d+: .*not a literal number"):
+        _literal_waits(tmp_path)
+
+
+def test_names_the_test_leaves_alone_do_not_hide_a_parameter(tmp_path: Path) -> None:
+    body = (
+        "    other = 5\n    f = lambda x: x\n    for i in (1,):\n        pass\n"
+        "    import pkg.timeout\n    import os.path as timeouts\n"
+        "    match 1:\n        case [*rest]:\n            pass\n" + _CALL
+    )
+    (tmp_path / "test_p.py").write_text(_HEAD + body)
+    assert _literal_waits(tmp_path) == (0.0, 1.0)
+
+
+def test_raising_a_parametrized_timeout_changes_the_work_pins(tmp_path: Path) -> None:
+    """The suite's own process-tree test is parametrized with a 30 s timeout. Raising that to
+    300 s in a copy must show in the runner-timeouts pin, with nothing copied by hand."""
+    key = "seconds of runner timeouts set by tests (literal timeout values)"
+    measured = {}
+    for name, seconds in (("same", "30.0"), ("raised", "300.0")):
+        (tmp_path / name).mkdir()
+        for file in ("test_bounded_output.py", "test_godot_runner_output.py"):
+            source = (TESTS / file).read_text(encoding="utf-8")
+            if file == "test_bounded_output.py":
+                assert '("pass", 30.0)' in source
+                source = source.replace('("pass", 30.0)', f'("pass", {seconds})')
+            (tmp_path / name / file).write_text(source, encoding="utf-8")
+        measured[name] = measured_work(tmp_path / name)
+    assert work_problems(measured["same"], measured["same"]) == []
+    problems = work_problems(measured["raised"], measured["same"])
+    assert [problem.split(":")[0] for problem in problems] == [key]
+    assert measured["raised"][key] - measured["same"][key] == pytest.approx(270.0)
 
 
 def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
