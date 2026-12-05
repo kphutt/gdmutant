@@ -141,6 +141,15 @@ forever printing an error can grow that file until the disk is full, and a finis
 each worker's `user://` anyway. To read a worker's log while the run is still going, pass
 `--godot-file-logging`. A `--jobs 1` run keeps your project's own setting.
 
+Each worker's `user://` is a folder under `gdmutant/` in Godot's data folder (`%APPDATA%` on
+Windows, `~/.local/share` on Linux). A run that is killed outright, by `kill -9`, Task Manager or a
+cancelled CI job, never gets to delete its folders, so the next parallel run deletes them. While
+a run is going, it holds an operating-system lock on a `<folder>.lock` file beside each of its
+folders, and the operating system drops that lock when the process ends, however it ends. The next
+run deletes only the folders whose lock it can take, so it never touches a run that is still
+going. A folder with no lock file beside it, such as one left by gdmutant 0.1.9 or earlier, is
+never deleted this way. Delete those by hand once no gdmutant run is going.
+
 The live test for this runs GdUnit4. GUT and the exit-code command runner get the same isolation
 from the same code, but no live run proves GUT's.
 
