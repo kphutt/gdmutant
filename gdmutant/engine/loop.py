@@ -2271,7 +2271,7 @@ def _run_mutants_parallel(
     clock: _Progress,
     trust: _Trust | None,
 ) -> list[MutantOutcome]:
-    """Evaluate one file's mutants in a pool of its own, in generation order (NF-1).
+    """Evaluate one file's mutants in a pool of its own, and return them in generation order (NF-1).
     `_mutate_pooled` puts several files in one pool through the same `_run_pool`."""
     share = _PoolFile(_project_relative(path, project_dir), source, setup)
     outcomes = _run_pool(
@@ -2309,7 +2309,7 @@ def _start_order(
     """The ``(file, index)`` of every mutant in `files`, in the order a `_run_pool` feeds them.
 
     A mutant that needs no run (resumed, ignored, or decided by coverage analysis) comes first, in
-    generation order, so the progress total settles at once. The rest come costliest first
+    generation order, since there is nothing to start. The rest come costliest first
     (`_estimated_cost`), so a slow mutant starts early and does not end the run running alone while
     every other worker sits idle. Mutants of equal cost, which is every mutant when coverage
     analysis is off or `all` (each runs the whole suite) or when `file_times` is empty (the command
