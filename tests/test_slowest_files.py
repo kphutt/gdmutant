@@ -135,6 +135,14 @@ def test_a_many_file_run_adds_up_every_files_mutants(tmp_path: Path) -> None:
     assert _tail(total)[1].startswith(f"  1. {A}: 4.00s x 6 mutants = 24s")
 
 
+def test_the_shared_pool_gives_each_files_run_the_baselines_times(tmp_path: Path) -> None:
+    # Two files with --jobs go through one shared pool, which builds its runs on its own path.
+    runs = _run_many(TimedLab(), tmp_path, self_check=0, jobs=2)
+    assert [r.file_times for r in runs.values()] == [{A: 4.0, B: 1.0}] * 2
+    total = aggregate_runs(runs, CoverageAnalysis.PER_FILE)
+    assert total.file_costs == ((A, 4.0, 6), (B, 1.0, 6))
+
+
 def test_a_many_file_run_with_no_times_says_unavailable(tmp_path: Path) -> None:
     runs = _run_many(TimedLab(times={}), tmp_path, self_check=0)
     assert _tail(aggregate_runs(runs, CoverageAnalysis.PER_FILE)) == [_UNAVAILABLE]
@@ -253,6 +261,12 @@ def test_a_selected_file_the_report_does_not_name_is_counted_not_ranked() -> Non
         file_times={A: 2.0},
     )
     assert ignored_only.untimed_files == 0
+
+
+def test_files_that_cost_nothing_share_a_zero_estimate_without_dividing_by_it() -> None:
+    # a.gd has a time but no mutant ran it, so the only file listed took 0 seconds.
+    run_ = MutationRun((_outcome(Verdict.KILLED, (B,)),), file_times={A: 2.0, B: 0.0})
+    assert _tail(run_) == [_HEADER, f"  1. {B}: 0.00s x 1 mutant = 0s  (0.0% of the estimate)"]
 
 
 def test_minutes_are_written_the_way_the_eta_writes_them() -> None:
