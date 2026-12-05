@@ -12,7 +12,7 @@ from test_selection import _SOURCE as _LAB_SOURCE
 
 import gdmutant.cli as cli
 from gdmutant.adapters.gdscript import ADAPTER
-from gdmutant.cli import main, run_mutation, run_mutation_paths
+from gdmutant.cli import list_mutants, main, run_mutation, run_mutation_paths
 from gdmutant.engine.coverage import CoverageAnalysis
 from gdmutant.engine.journal import source_key
 from gdmutant.engine.loop import MutationRun, Verdict
@@ -629,3 +629,79 @@ def test_a_mutant_an_ignore_pragma_suppresses_is_still_dealt_to_one_slice(tmp_pa
         adapter, _ = cli._shard_scoped(ADAPTER, {str(path): source}, str(tmp_path), Shard(k, 3))
         kept += len(adapter.generate_mutants(str(path), source, CATALOG))
     assert kept == len(every)
+
+
+# --- the lines a mutation sweep found nothing pinning --------------------------------------------
+
+_SHARD_HELP = (
+    "run only the k-th of n slices of the mutants (1 <= k <= n, for example 2/4), so n machines "
+    "can split one run with nothing passed between them. Mutants are sorted and dealt out "
+    "round-robin, after --since and every other filter, so each one is in exactly one slice, and "
+    "slices differ in size by at most one. Each machine runs its own baseline (and coverage "
+    "analysis), writes its own report, and its score and counts cover only its slice. A --resume "
+    "journal belongs to one slice"
+)
+
+
+def test_the_shard_help_says_what_the_flag_does() -> None:
+    parser = cli.build_parser()
+    sub = next(a for a in parser._actions if a.__class__.__name__ == "_SubParsersAction")
+    action = next(a for a in sub.choices["run"]._actions if "--shard" in a.option_strings)
+    assert action.help == _SHARD_HELP
+    assert action.metavar == "k/n"
+
+
+def test_a_dry_run_hands_the_adapter_the_source_it_read(tmp_path: Path) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(_OTHER, encoding="utf-8")
+    seen: list[object] = []
+
+    def generate(file: str, source: str, catalog: object) -> list[Mutant]:
+        seen.append(source)
+        return []
+
+    adapter = cli.replace(ADAPTER, generate_mutants=generate)
+    assert list_mutants(str(path), adapter=adapter) == 0
+    assert seen == [_OTHER]
+
+
+def test_several_files_put_the_note_on_stderr_when_json_takes_stdout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _project(tmp_path)
+    rc = run_mutation_paths(
+        [str(tmp_path / "f.gd"), str(tmp_path / "g.gd")],
+        str(tmp_path),
+        _Catches(_KILLS),
+        json_path="-",
+        shard=Shard(1, 2),
+    )
+    captured = capsys.readouterr()
+    assert rc == 0
+    json.loads(captured.out)  # nothing but the document
+    assert "Shard 1/2: " in captured.err
+    assert "Shard" not in captured.out
+
+
+def test_several_files_put_the_note_in_the_job_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    _project(tmp_path)
+    run_mutation_paths(
+        [str(tmp_path / "f.gd"), str(tmp_path / "g.gd")],
+        str(tmp_path),
+        _Catches(_KILLS),
+        step_summary=True,
+        shard=Shard(2, 2),
+    )
+    out = capsys.readouterr().out
+    heading = out.index("## gdmutant: mutation report")
+    assert out[heading:].count("Shard 2/2: ") == 1
+
+
+def test_the_job_summary_note_sits_between_blank_lines() -> None:
+    from gdmutant.engine.report import job_summary_markdown
+
+    lines = job_summary_markdown(MutationRun(()), note="NOTE").splitlines()
+    assert lines[:5] == ["## gdmutant: mutation report", "", "NOTE", "", "**Mutation score: n/a**"]
