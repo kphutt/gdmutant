@@ -253,15 +253,18 @@ def test_a_selected_file_the_report_does_not_name_is_counted_not_ranked() -> Non
     assert _tail(run_) == [
         _PARTIAL,
         f"  1. {A}: 2.00s x 1 mutant = 2s",
-        "  1 test file selection chose has no time in the baseline's report, which names them "
-        "differently, so they are not ranked.",
+        "  1 test file selection chose has no time in the baseline's report, which names it "
+        "differently, so it is not ranked.",
     ]
     two = MutationRun(
         (_outcome(Verdict.KILLED, (A, "x.gd", "y.gd")),),
         file_times={A: 2.0},
     )
     assert two.untimed_files == 2
-    assert "  2 test files selection chose have no time" in _tail(two)[-1]
+    assert _tail(two)[-1] == (
+        "  2 test files selection chose have no time in the baseline's report, which names them "
+        "differently, so they are not ranked."
+    )
     # A file that no mutant that ran chose is not counted: an ignored mutant never ran.
     ignored_only = MutationRun(
         (_outcome(Verdict.KILLED, (A,)), _outcome(Verdict.IGNORED, ("x.gd",))),

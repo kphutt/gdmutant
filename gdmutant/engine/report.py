@@ -358,11 +358,12 @@ def _slowest_file_lines(run: MutationRun) -> list[str]:
     if rest > 0:
         lines.append(f"  and {rest} more test file{'s' if rest > 1 else ''}")
     if run.untimed_files:
-        files = "test file" if run.untimed_files == 1 else "test files"
-        verb = "has" if run.untimed_files == 1 else "have"
+        one = run.untimed_files == 1
+        files = "test file" if one else "test files"
+        verb, them, they = ("has", "it", "it is") if one else ("have", "them", "they are")
         lines.append(
             f"  {run.untimed_files} {files} selection chose {verb} no time in the baseline's "
-            "report, which names them differently, so they are not ranked."
+            f"report, which names {them} differently, so {they} not ranked."
         )
     return lines
 
