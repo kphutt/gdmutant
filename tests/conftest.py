@@ -1,12 +1,13 @@
 """Shared test fakes + session-wide test isolation."""
 
+import itertools
 import os
 import subprocess
 import sys
 import tempfile
 import threading
 import tracemalloc
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -18,6 +19,7 @@ from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
 import gdmutant.engine.loop as loop_mod
+from gdmutant.adapters.gdscript import project_settings
 from gdmutant.engine.runner import (
     CAPTURE_ENCODING,
     BoundedOutput,
@@ -203,6 +205,40 @@ def _idle_load_average(monkeypatch: pytest.MonkeyPatch) -> None:
     counted as detected (docs/decisions/0023-a-per-test-hang-guard-for-the-self-sweep.md)."""
     if hasattr(os, "getloadavg"):
         monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0))
+
+
+#: The test files that run real Godot, which must find each worker's ``user://`` where Godot puts
+#: it: the machine's own data directory, not a stand-in.
+_REAL_DATA_DIR_MODULES = frozenset({"test_selftest_live", "test_selftest_parallel_determinism"})
+
+
+@pytest.fixture(autouse=True)
+def _private_godot_data_dir(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """Autouse: Godot's data directory is a folder of this test's own, for this process and the
+    gdmutant processes it starts, and every ``user://`` lock a test took is let go at the end.
+
+    Isolating a copy locks a file in ``<data dir>/gdmutant/`` and sweeps that folder for dead
+    runs' leftovers (GM-4). Pointed at the real one, a test would leave lock files in the profile
+    of whoever runs the suite, and two test processes isolating the same token would wait on each
+    other. A test that never releases what it isolated would also keep the file open."""
+    if request.module.__name__ in _REAL_DATA_DIR_MODULES:
+        yield
+        return
+    data = tmp_path_factory.getbasetemp() / f"godot-data-{next(_DATA_DIRS)}"
+    monkeypatch.setenv("APPDATA", str(data))  # Windows
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))  # Linux and the BSDs
+    # macOS derives it from the home folder, which is not worth moving: this covers this process.
+    monkeypatch.setattr(project_settings, "godot_data_path", lambda: data)
+    yield
+    for token in list(project_settings._HELD):
+        project_settings._let_go(token, delete=True)
+
+
+_DATA_DIRS = itertools.count()
 
 
 #: `threading.Thread` as the suite found it: a test may swap the pool's own for a fake.

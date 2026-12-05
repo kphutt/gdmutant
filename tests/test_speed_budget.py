@@ -85,6 +85,13 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "one: the platform module's uname is no longer judged, since CI's xdist workers never "
         "counted it.",
     ),
+    (
+        "2026-12-04",
+        {"posix": (280, 0, 41), "nt": (280, 0, 41)},
+        "GM-4: two more pythons by tests. The test that a killed run's worker folders are deleted "
+        "by the next run starts two stand-in workers, kills one and keeps the other running, "
+        "because only a real process that dies can show its lock being released.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

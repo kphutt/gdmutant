@@ -20,6 +20,9 @@ import os
 import re
 import shutil
 import sys
+import threading
+import time
+from contextlib import suppress
 from pathlib import Path
 
 from gdmutant.engine.loop import warn_if_left_behind
@@ -50,6 +53,20 @@ _WORKER_PARENT = "gdmutant"
 #: quotes. An empty name is the case that matters -- see `isolate_user_dir`. The key
 #: ``config/name_localized`` does not match it, because ``=`` has to follow the name itself.
 _NAMED = re.compile(rf'^[ \t]*{_PROJECT_NAME}[ \t]*=[ \t]*"[^"]', re.MULTILINE)
+
+#: The file beside a worker's ``user://`` whose operating-system lock says its run is alive:
+#: ``gdmutant/<token>.lock`` for ``gdmutant/<token>``. Beside it, never inside, so no test sees it.
+_LOCK_SUFFIX = ".lock"
+
+#: How often, and how far apart, `_hold` tries to lock its file while another run's sweep holds
+#: it. A sweep holds a lock only for the moment it takes to find the folder gone, so this is ample.
+_LOCK_TRIES = 100
+_LOCK_RETRY_SECS = 0.01
+
+#: Each token's lock file descriptor, from `isolate_user_dir` until `release_user_dir`. Guarded,
+#: because the live self-test isolates copies from several threads at once.
+_HELD: dict[str, int] = {}
+_HELD_GUARD = threading.Lock()
 
 
 def with_setting(settings: str, section: str, key: str, value: str) -> str:
@@ -123,6 +140,11 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     Unless `file_logging` is set, it also turns off Godot's log file, ``user://logs/godot.log``:
     ``[debug] file_logging/enable_file_logging=false``, and every feature-tag override of it.
 
+    Before any of that, it locks ``gdmutant/<token>.lock`` and keeps the lock until
+    `release_user_dir`, then deletes the folders of runs that died holding such a lock
+    (`sweep_dead_user_dirs`). A killed run never reaches its release, and that lock is how the next
+    run tells its folders from a live run's.
+
     One consequence to know about: a worker's ``user://`` starts **empty**. A suite whose tests read
     data there that no test in the run created fails in every worker, and consistently failing tests
     kill every mutant, so such a run once came back at 100% with no survivors off a baseline that
@@ -143,6 +165,19 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     settings = Path(copy_dir) / "project.godot"
     if not settings.is_file():
         return
+    # The lock first, before anything can create the folder it guards, so there is no moment when
+    # this run's folder exists and a starting run could take it for a dead one's. Then the sweep.
+    _hold(token)
+    sweep_dead_user_dirs()
+    try:
+        _write_isolation(settings, token, file_logging)
+    except BaseException:
+        _let_go(token, delete=True)  # the engine releases only a copy that was isolated
+        raise
+
+
+def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
+    """Write `isolate_user_dir`'s settings into the ``project.godot`` at `settings`."""
     # What this pair of calls actually does, which an earlier version of this comment got
     # wrong: `read_text` reads with universal newlines, so a CRLF `project.godot` arrives here
     # as LF only, and `newline=""` on the write then puts exactly that back. The copy ends up
@@ -180,10 +215,171 @@ def release_user_dir(token: str) -> None:
     Best effort on purpose, and it never raises: this runs when the mutants are already scored, so a
     directory a virus scanner still has open must not turn a finished run into a failed one. The
     path is built from the run's own token, so there is nothing else it can name.
+
+    It then lets go of the lock `isolate_user_dir` took, and deletes the lock file only once the
+    folder is gone: a folder that would not delete keeps its lock file, so the next run's sweep
+    (`sweep_dead_user_dirs`) tries again.
     """
     folder = worker_user_dirs_root() / token
     shutil.rmtree(folder, ignore_errors=True)
+    _let_go(token, delete=not _still_there(folder))
     warn_if_left_behind(folder)
+
+
+def sweep_dead_user_dirs() -> None:
+    """Delete the ``user://`` folders of every run that died without releasing them.
+
+    A run killed outright (``kill -9``, Task Manager, a cancelled CI job) never reaches
+    `release_user_dir`, so its workers' folders would stay forever. Each folder ``gdmutant/<token>``
+    has a lock file beside it, ``gdmutant/<token>.lock``, that its run holds an operating-system
+    lock on from before the folder exists until after it is deleted (`isolate_user_dir`). The
+    operating system drops that lock when the process ends, however it ends. So a lock this
+    function can take belongs to a run that is gone, and its folder is deleted; a lock it cannot
+    take belongs to a run still going, and is left alone.
+
+    Two things are never used to decide: a folder's age, and a name that merely looks like
+    gdmutant's. A folder with no lock file beside it (made by a gdmutant from before these locks, or
+    by a run that could not take one) is never touched, because nothing says whether its run is
+    alive. A lock file with no folder, from a run that died before Godot created one, is deleted.
+
+    Best effort and never raises, like `release_user_dir`: a folder that will not delete keeps its
+    lock file, so a later run tries again.
+    """
+    root = worker_user_dirs_root()
+    try:
+        locks = sorted(root.glob(f"*{_LOCK_SUFFIX}"))
+    except OSError:  # no such folder yet, or one we may not read
+        return
+    for lock in locks:
+        fd = _try_hold(lock)
+        if fd is None:  # a live run's, or not ours to judge
+            continue
+        folder = root / lock.name.removesuffix(_LOCK_SUFFIX)
+        shutil.rmtree(folder, ignore_errors=True)
+        _close(lock, fd, delete=not _still_there(folder))
+
+
+def _lock_path(token: str) -> Path:
+    return worker_user_dirs_root() / f"{token}{_LOCK_SUFFIX}"
+
+
+def _hold(token: str) -> None:
+    """Take and keep the lock on `token`'s lock file, creating the file. Gives up quietly, leaving
+    the folder unlocked, when the file cannot be made or locked: the run is no worse off than one
+    from before these locks, and its own `release_user_dir` still deletes the folder."""
+    lock = _lock_path(token)
+    with suppress(OSError):
+        lock.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(_LOCK_TRIES):
+        try:
+            lock.touch()
+        except OSError:
+            return
+        fd = _try_hold(lock)
+        if fd is not None:
+            with _HELD_GUARD:
+                _HELD[token] = fd
+            return
+        # Another run's sweep holds it for a moment, having found no folder; it then deletes the
+        # file, and the next try makes a fresh one.
+        time.sleep(_LOCK_RETRY_SECS)
+
+
+def _let_go(token: str, delete: bool) -> None:
+    """Release the lock `_hold` took for `token`, if it took one, deleting the file if `delete`."""
+    with _HELD_GUARD:
+        fd = _HELD.pop(token, None)
+    if fd is not None:
+        _close(_lock_path(token), fd, delete)
+
+
+def _try_hold(lock: Path) -> int | None:
+    """An open descriptor holding the lock on the file at `lock`, or None if it cannot be locked.
+
+    None too when the file is not the one at `lock` any more. On POSIX a sweep deletes a lock file
+    while holding it (`_close`), so a run that opened the file just before then gets the lock on a
+    file no other run can find. Comparing the open file with the one at the path catches that,
+    and `_hold` tries again with a fresh file rather than guard its folder with a lock nobody can
+    see.
+    """
+    try:
+        fd = os.open(lock, os.O_RDWR)
+    except OSError:  # gone already, or not a file we may open
+        return None
+    try:
+        if _lock(fd):
+            opened, named = os.fstat(fd), os.stat(lock)
+            if (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino):
+                return fd
+            _unlock(fd)
+    except OSError:  # deleted between the open and the stat
+        _unlock(fd)
+    os.close(fd)
+    return None
+
+
+def _close(lock: Path, fd: int, delete: bool) -> None:
+    """Let go of the lock held through `fd`, and delete the file at `lock` if `delete`. Never
+    raises.
+
+    The order differs by platform, and each order is the one that cannot strand another run.
+    POSIX deletes the file while still holding its lock: a run that opened the file a moment
+    earlier and gets the lock next then finds the file gone (`_try_hold`) and makes a fresh one.
+    Deleting after letting go could instead delete it from under a run that had just locked it.
+    Windows refuses to delete a file anyone has open, this process included, so it deletes after
+    closing, and that refusal is what protects a run that has the file open by then."""
+    posix = sys.platform != "win32"
+    if delete and posix:
+        with suppress(OSError):
+            lock.unlink()
+    _unlock(fd)
+    with suppress(OSError):
+        os.close(fd)
+    if delete and not posix:
+        with suppress(OSError):  # another run has it open this instant: it is theirs now
+            lock.unlink()
+
+
+def _still_there(folder: Path) -> bool:
+    try:
+        return folder.exists()
+    except OSError:  # e.g. one Windows is still deleting
+        return True
+
+
+def _lock(fd: int) -> bool:
+    """Take the lock on the open file `fd` without waiting: True if this process now holds it.
+
+    `fcntl.flock` on POSIX and `msvcrt.locking` on Windows. Both conflict between two descriptors
+    even inside one process, which is what lets one run's sweep skip that same run's live folders,
+    and the operating system drops both when the process ends, whatever ends it."""
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(fd: int) -> None:
+    """Undo `_lock`. Never raises: closing the file drops the lock in any case."""
+    with suppress(OSError):
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 def godot_data_path() -> Path:
