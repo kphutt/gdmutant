@@ -141,12 +141,14 @@ def test_mutants_that_need_no_run_come_first_in_generation_order() -> None:
         else m
         for i, m in enumerate(_MUTANTS)
     ]
-    pool = _setup(_SELECTED, skip=frozenset({0}), resumed=frozenset({3}), mutants=ignored)
+    pool = _setup(_SELECTED, skip=frozenset({0}), resumed=frozenset({5}), mutants=ignored)
     order = _start_order([pool], _TIMES)
-    # Each of the three would start in the cost order if it were treated like the rest, so the
-    # ignored one (the cheap `a.gd`) and the resumed one (a costly `b.gd`) pin each condition.
-    assert order[:3] == [(0, 0), (0, 1), (0, 3)]
-    assert order[3:] == [(0, 4), (0, 5), (0, 2)]
+    # Each of the three would start in the cost order if it were treated like the rest. The
+    # ignored one (the cheap `a.gd`) and the unreached one are cheap, so they would move to the end.
+    # The resumed one is the last costly `b.gd` mutant, so treated as costed it would stay behind
+    # the other two instead of coming first.
+    assert order[:3] == [(0, 0), (0, 1), (0, 5)]
+    assert order[3:] == [(0, 3), (0, 4), (0, 2)]
 
 
 def test_the_order_runs_across_files_and_ties_go_to_the_earlier_file() -> None:
