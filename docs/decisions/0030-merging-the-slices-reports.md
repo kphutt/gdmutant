@@ -63,8 +63,9 @@ so no released report changes shape either.
 `engine.merge.merge` refuses, naming every problem rather than the first, unless:
 
 - every file reads as JSON in the shape a `--shard` run writes. A whole run's report has no
-  `config` and is refused. A mutant id must be ASCII digits, one exact form, and anything else is
-  refused rather than read charitably (the fourth recurring bug in `AGENTS.md`);
+  `config` and is refused. A mutant id must be ASCII digits with no leading zero, the one form a
+  report writes, and anything else is refused rather than read charitably (the fourth recurring
+  bug in `AGENTS.md`);
 - every slice was written by the merging gdmutant's version, as a saved baseline and a journal are;
 - the slices are k/n of one n, with each k from 1 to n exactly once;
 - every slice has the same settings, mutant count, `schemaVersion`, `thresholds`, file names in the
