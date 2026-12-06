@@ -80,6 +80,8 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-12-05. Decision: an empty `--shard` slice completes with exit 0 and score `n/a` (GM-29, #491). Data: it matches a run with no scorable mutants today. Cost accepted: it still runs a baseline. Revisit: when slices share a saved baseline.
 - 2026-12-05. Decision: a `--shard` run's first summary line reads `Shard k/n: X of Y mutants. Its score covers only this shard.`, and the JSON report carries no shard field (GM-29, #491). Data: a score over a part must not read as the run's. Cost accepted: the report schema is unchanged, so a reader of the JSON alone cannot tell a slice. Revisit: when the merge command (GM-43) needs one.
 - 2026-12-05. Decision: a `--resume` journal records `shard`, so another slice, another n or no `--shard` is refused (GM-29, #491). Data: `test_another_slice_or_the_whole_run_is_refused_the_journal`. Cost accepted: one journal file per slice. Revisit: never expected.
+- 2026-12-05. Decision: the `--jobs` pool orders mutants by estimated cost, highest first, ties by generation order (GM-41, #493). Data: the cost estimate from the slowest-files list (same per-file times). Cost accepted: an estimate, so the self-check and order-coupled re-runs are not counted. Revisit: when a real project's pool timings are measured.
+- 2026-12-05. Decision: the progress clock raises on a missing `elapsed_secs` instead of using 0 (GM-71, #494). Data: `_evaluate` always sets `elapsed_secs` (loop.py), so the branch is unreachable today and a zero would hide a future break. Cost accepted: one extra function. Revisit: if a runner ever returns outcomes without a time.
 
 Rules for every budget:
 
