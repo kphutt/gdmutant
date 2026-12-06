@@ -273,6 +273,18 @@ def parse_added_lines(diff_text: str) -> dict[str, list[list[int]]] | None:
     return result
 
 
+def _has_lone_cr(path: str) -> bool:
+    """True when the file holds a carriage return that is not half of a CRLF.
+
+    git numbers lines by newline only, but poodle's numbers come from Python's `ast`, which also
+    counts a lone CR as a line break, so below one the two disagree by a line. CRLF counts once in
+    both. A file that cannot be read says nothing here: the diff decides, as before."""
+    try:
+        return b"\r" in Path(path).read_bytes().replace(b"\r\n", b"")
+    except OSError:
+        return False
+
+
 def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict[str, LineRanges]:
     """For each file, which of its lines this working tree adds or changes relative to `base_ref`.
 
@@ -291,7 +303,9 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
     diff_read = False
     ranges: dict[str, LineRanges] = {}
     for f in files:
-        if f in untracked:
+        if _has_lone_cr(f):
+            ranges[f] = None  # line numbers disagree with poodle's: keep the whole file
+        elif f in untracked:
             n = len(Path(f).read_text(encoding="utf-8", errors="replace").splitlines())
             ranges[f] = [[1, max(n, 1)]]
         elif f in tracked:

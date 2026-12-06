@@ -207,6 +207,33 @@ def test_a_tracked_file_gets_its_changed_lines_from_one_diff_against_the_merge_b
     assert "core.quotepath=off" in git.diff_calls[0]
 
 
+def test_a_file_with_a_lone_cr_is_kept_whole_because_poodle_counts_lines_differently(
+    tmp_path: Path,
+) -> None:
+    # git numbers lines by newline only, while poodle's numbers come from `ast`, which also breaks
+    # on a lone CR. Below a CR inside this docstring the two are a line apart, so a range from git
+    # would keep a mutant on an unchanged line and drop the edited one. Valid Python on purpose.
+    tracked = tmp_path / "cr.py"
+    tracked.write_bytes(b'"""one\rtwo"""\nx = 1\ny = 2\n')
+    fresh = tmp_path / "fresh.py"
+    fresh.write_bytes(b'"""one\rtwo"""\nz = 3\n')
+    diff = _diff(str(tracked), "@@ -3 +3 @@")
+    got = _ranges(_Git([str(fresh)], [str(tracked)], diff), [str(tracked), str(fresh)], tmp_path)
+    assert got == {str(tracked): None, str(fresh): None}
+    compile(tracked.read_bytes(), "cr.py", "exec")  # the file really parses
+
+
+def test_a_file_with_only_crlf_line_ends_is_still_narrowed(tmp_path: Path) -> None:
+    # CRLF is one line break to git and to `ast` alike, so it needs no special case.
+    crlf = tmp_path / "crlf.py"
+    crlf.write_bytes(b"x = 1\r\ny = 2\r\n")
+    lf = tmp_path / "lf.py"
+    lf.write_bytes(b"x = 1\ny = 2\n")
+    diff = _diff(str(crlf), "@@ -2 +2 @@") + _diff(str(lf), "@@ -1 +1 @@")
+    got = _ranges(_Git([], [str(crlf), str(lf)], diff), [str(crlf), str(lf)], tmp_path)
+    assert got == {str(crlf): [[2, 2]], str(lf): [[1, 1]]}
+
+
 def test_a_file_git_does_not_know_is_kept_whole_not_narrowed(tmp_path: Path) -> None:
     got = _ranges(_Git([], []), ["gdmutant/mystery.py"], tmp_path)
     assert got == {"gdmutant/mystery.py": None}
