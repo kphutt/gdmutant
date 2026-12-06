@@ -686,6 +686,77 @@ def test_last_commit_reads_the_costs_file_and_is_empty_without_one(
     assert capsys.readouterr().out.split() == ["abc123"]
 
 
+def test_lpt_seeds_each_shard_with_a_survivor_and_stays_balanced_by_cost() -> None:
+    costs = {"a": 10.0, "b": 9.0, "c": 6.0, "d": 5.0, "e": 4.0, "f": 2.0, "g": 1.0, "h": 1.0}
+    survivors = {"g", "h", "f"}  # the cheapest ones are not what plain LPT puts on every shard
+    plain = shards.lpt(costs, 3)
+    assert not all(survivors & set(p) for p in plain)  # the fault: a shard holds none
+    parts = shards.lpt(costs, 3, survivors)
+    assert all(survivors & set(p) for p in parts)
+    assert sorted(n for p in parts for n in p) == sorted(costs)
+    loads = [sum(costs[n] for n in p) for p in parts]
+    plain_loads = [sum(costs[n] for n in p) for p in plain]
+    mean = sum(costs.values()) / 3  # 12.67: plain LPT tops out at 13, seeded at 14
+    assert max(plain_loads) == 13.0 and max(loads) == 14.0 and max(loads) <= 1.15 * mean
+    assert shards.lpt(costs, 3, survivors) == parts  # deterministic
+
+
+def test_lpt_with_fewer_survivors_than_shards_places_by_cost_alone() -> None:
+    costs = {"a": 10.0, "b": 9.0, "c": 6.0, "d": 5.0, "e": 1.0}
+    assert shards.lpt(costs, 3, {"e", "d"}) == shards.lpt(costs, 3)
+
+
+def _planned_survivor_costs(survivors: int) -> dict[str, dict[str, Any]]:
+    """A last-sweep costs file whose first `survivors` F mutants survived, each cheap."""
+    return {n: {"seconds": 1.0, "class": "survived", "hash": "hash-f"} for n in NAMES[:survivors]}
+
+
+def _plan_on_three_normal_shards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, survivors: int
+) -> dict[str, Any]:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "gh_output"))
+    monkeypatch.setenv("MUTATION_MAX_SHARDS", "3")
+    monkeypatch.setenv("MUTATION_PLAN_MINUTES", "6.5")
+    monkeypatch.setenv("MUTATION_MERGE_MINUTES", "0.5")
+    monkeypatch.setenv("MUTATION_SHARD_OVERHEAD_MINUTES", "4")
+    monkeypatch.setenv("MUTATION_RUNNER_SPREAD", "1")
+    monkeypatch.setenv("MUTATION_TARGET_MINUTES", "11.001")  # no time left: the cap, 3 shards
+    inputs = _plan_inputs(tmp_path, _costs_file(_planned_survivor_costs(survivors)))
+    assert shards.cmd_plan(*inputs, tmp_path / "plan") == 0
+    return json.loads((tmp_path / "plan" / "plan.json").read_text())
+
+
+def _shards_holding_survivors(plan: dict[str, Any]) -> set[int]:
+    return {m["shard"] for m in plan["mutants"].values() if m["class"] == "survived"}
+
+
+def test_cmd_plan_puts_a_survivor_on_every_normal_shard_when_there_are_enough(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Four cheap survivors, three normal shards; by cost alone the two costly non-survivors
+    # (G's 10 s, F's 2 s) take shards of their own and a shard is left without a survivor.
+    plan = _plan_on_three_normal_shards(tmp_path, monkeypatch, survivors=4)
+    normal = [s["id"] for s in plan["shards"] if s["kind"] == "normal"]
+    assert normal == [0, 1, 2]
+    assert _shards_holding_survivors(plan) >= set(normal)
+    assert sorted(plan["mutants"]) == sorted(NAMES)
+
+
+def test_cmd_plan_with_fewer_survivors_than_shards_builds_and_only_bare_shards_are_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = _plan_on_three_normal_shards(tmp_path, monkeypatch, survivors=2)
+    bare = sorted({0, 1, 2} - _shards_holding_survivors(plan))
+    assert bare and len(bare) < 3  # fewer survivors than shards: some shards stay bare
+    listed = ", ".join(map(str, bare))
+    _write_tree(tmp_path, {"gdmutant/m.py.meta": _meta(dict.fromkeys(NAMES, 0))})
+    capsys.readouterr()
+    assert shards.cmd_drift(tmp_path / "plan", tmp_path, tmp_path / "lost.txt") == 0
+    captured = capsys.readouterr()
+    assert f"Normal shards that compared no survivor:** {listed}." in captured.out
+    assert f"normal shard(s) {listed} compared no" in captured.err
+
+
 def test_lpt_never_leaves_a_shard_empty_while_zero_cost_mutants_remain() -> None:
     parts = shards.lpt(dict.fromkeys("abcdefgh", 0.0), 4)
     assert sorted(len(p) for p in parts) == [2, 2, 2, 2]

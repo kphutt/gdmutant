@@ -14,7 +14,9 @@ How the work is split, and why it is built to change:
   is keyed by the mutant's name and its function's hash, so an entry for a function that has since
   changed is dropped. The plan picks the fewest shards that should bring the sweep in within the
   target wall time, capped at the runner limit, and fills them longest job first onto the least
-  loaded shard (the LPT rule). Costs only decide where a mutant runs, never what it is judged to be.
+  loaded shard (the LPT rule), after giving each normal shard one last-run survivor when there are
+  enough, so the drift re-test has one to compare on every shard. Costs only decide where a mutant
+  runs, never what it is judged to be.
 - **Classes.** Every mutant carries a class: what it was last time (killed, survived, timeout, no
   tests), or new. Version 1 runs every class in one cold stage, but schedules one class apart
   already: known timeouts get timeout-only shards (see `split_timeouts`). The plan names each
@@ -307,13 +309,28 @@ def shard_count(
     return max(1, min(cap, math.ceil(total / budget)))
 
 
-def lpt(costs: dict[str, float], shards: int) -> list[list[str]]:
+def lpt(
+    costs: dict[str, float], shards: int, survivors: frozenset[str] | set[str] = frozenset()
+) -> list[list[str]]:
     """Longest processing time first: each mutant, costliest first, onto the least loaded shard.
     Ties break on how many mutants a shard holds and then its number, so zero-cost mutants spread
-    out, no shard is left empty while another holds two, and the same costs give the same plan."""
-    heap = [(0.0, 0, k) for k in range(shards)]
+    out, no shard is left empty while another holds two, and the same costs give the same plan.
+
+    `survivors` are the mutants the last sweep scored survived. When there are at least as many as
+    shards, each shard is first given one, the cheapest ones in name order, so the drift re-test
+    has something to compare on every shard (GM-79); the cheapest add the least imbalance, and
+    the greedy placement of everything else then evens the loads out. With fewer, nothing is
+    seeded and the placement is by cost alone."""
+    held = sorted((n for n in survivors if n in costs), key=lambda n: (costs[n], n))
+    seeds = held[:shards] if shards > 0 and len(held) >= shards else []
     parts: list[list[str]] = [[] for _ in range(shards)]
-    for name in sorted(costs, key=lambda n: (-costs[n], n)):
+    loads = [0.0] * shards
+    for k, name in enumerate(seeds):
+        parts[k].append(name)
+        loads[k] += costs[name]
+    heap = [(loads[k], len(parts[k]), k) for k in range(shards)]
+    heapq.heapify(heap)
+    for name in sorted((n for n in costs if n not in seeds), key=lambda n: (-costs[n], n)):
         load, count, k = heapq.heappop(heap)
         parts[k].append(name)
         heapq.heappush(heap, (load + costs[name], count + 1, k))
@@ -507,7 +524,8 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
         ),
         len(rest),
     )
-    parts = lpt(rest, count) + timeout_parts
+    survivors = {n for n in rest if classes[n] == "survived"}
+    parts = lpt(rest, count, survivors) + timeout_parts
     kinds = ["normal"] * count + ["timeouts"] * len(timeout_parts)
     plan = {
         "format": PLAN_FORMAT,
