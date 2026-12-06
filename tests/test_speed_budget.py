@@ -111,6 +111,15 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "those settings change the diff the hook parses. It reads the clone through git's "
         "environment, so no test changes directory.",
     ),
+    (
+        "2026-12-06",
+        {"posix": (323, 0, 41), "nt": (323, 0, 41)},
+        "GM-15: 15 more processes by tests. The dogfood's version reader runs real git, because "
+        "only a real git shows that each tag's own files come out of a clone and that a missing "
+        "tag fails: seven calls build one two-tag repository, seven read tags from it (two "
+        "calls per tag read, one for the tag that is missing), and one python runs the "
+        "dogfood file against it to see a missing tag fail rather than skip.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
