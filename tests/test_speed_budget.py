@@ -120,6 +120,14 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "calls per tag read, one for the tag that is missing), and one python runs the "
         "dogfood file against it to see a missing tag fail rather than skip.",
     ),
+    (
+        "2026-12-06",
+        {"posix": (332, 0, 41), "nt": (332, 0, 41)},
+        "GM-15, review round 1: 9 more git calls by tests. One test sets the variables git "
+        "exports to a hook (GIT_DIR and two others) to a decoy that does not exist, builds the "
+        "fake two-tag repository again (7 calls) and reads one tag from it (2 calls), to show "
+        "the hook's repository is never written to.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

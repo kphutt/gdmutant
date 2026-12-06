@@ -9,6 +9,7 @@ reads no environment variable and downloads nothing.
 from __future__ import annotations
 
 import io
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -18,6 +19,16 @@ GDUNIT4_VERSIONS = ("v6.0.0", "v6.2.3")
 
 #: Where the addon's source sits inside a GdUnit4 checkout.
 ADDON_SRC = "addons/gdUnit4/src"
+
+
+#: git exports these to point subprocesses at the invoking repo (as in tests/test_cli.py).
+#: Inherited, a run from inside a git hook would make git act on the hook's repo, not on the clone.
+GIT_ENV_LEAKS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
+def git_env() -> dict[str, str]:
+    """The current environment without the variables that redirect git to another repository."""
+    return {k: v for k, v in os.environ.items() if k not in GIT_ENV_LEAKS}
 
 
 class TagNotInClone(AssertionError):
@@ -44,6 +55,7 @@ def extract_addon_src(clone: Path, tag: str, dest: Path) -> Path:
         encoding="utf-8",
         errors="replace",
         check=False,
+        env=git_env(),
     )
     if check.returncode != 0:
         raise TagNotInClone(
@@ -54,6 +66,7 @@ def extract_addon_src(clone: Path, tag: str, dest: Path) -> Path:
         ["git", "-C", str(clone), "archive", "--format=tar", f"refs/tags/{tag}", ADDON_SRC],
         capture_output=True,
         check=False,
+        env=git_env(),
     )
     if archive.returncode != 0:
         raise TagNotInClone(
@@ -64,3 +77,16 @@ def extract_addon_src(clone: Path, tag: str, dest: Path) -> Path:
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
         tar.extractall(dest, filter="data")
     return dest / ADDON_SRC
+
+
+def unparseable_in_cli_selection(src: Path) -> list[str]:
+    """The files gdmutant's own directory run would report as "couldn't parse" under ``src``.
+
+    Asks the CLI's own selection (``_expand_sources``, which leaves out test files) and its own
+    parse check (``_drop_unparseable``, which also counts an undecodable file), so the answer
+    cannot drift from the note the CLI prints.
+    """
+    from gdmutant import cli
+
+    kept = cli._expand_sources([str(src)]) or []
+    return cli._drop_unparseable(kept)[1]

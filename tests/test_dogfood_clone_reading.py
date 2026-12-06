@@ -14,10 +14,15 @@ import sys
 from pathlib import Path
 
 import pytest
-from dogfood_clone import ADDON_SRC, TagNotInClone, extract_addon_src
+from dogfood_clone import (
+    ADDON_SRC,
+    TagNotInClone,
+    extract_addon_src,
+    git_env,
+    unparseable_in_cli_selection,
+)
 
-_GIT_ENV = {
-    **os.environ,
+_GIT_IDENTITY = {
     "GIT_AUTHOR_NAME": "t",
     "GIT_AUTHOR_EMAIL": "t@example.invalid",
     "GIT_COMMITTER_NAME": "t",
@@ -26,13 +31,13 @@ _GIT_ENV = {
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=_GIT_ENV)
+    env = {**git_env(), **_GIT_IDENTITY}
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
 
 
-@pytest.fixture(scope="module")
-def fake_clone(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def _build_clone(root: Path) -> Path:
     """A repo with ``v1`` holding ``old.gd`` and ``v2`` holding ``new.gd``; HEAD is on v2."""
-    repo = tmp_path_factory.mktemp("fake") / "clone"
+    repo = root / "clone"
     src = repo / ADDON_SRC
     src.mkdir(parents=True)
     _git(repo, "init", "-q")
@@ -46,6 +51,11 @@ def fake_clone(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _git(repo, "commit", "-q", "-m", "two")
     _git(repo, "tag", "v2")
     return repo
+
+
+@pytest.fixture(scope="module")
+def fake_clone(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _build_clone(tmp_path_factory.mktemp("fake"))
 
 
 def test_each_tag_yields_its_own_files(fake_clone: Path, tmp_path: Path) -> None:
@@ -93,3 +103,38 @@ def test_the_dogfood_fails_not_skips_when_a_tag_is_missing(
     assert result.returncode != 0, result.stdout
     assert "is not in the clone" in result.stdout
     assert "skipped" not in result.stdout.splitlines()[-1]
+
+
+def test_a_git_hooks_environment_does_not_redirect_the_clone_or_its_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run from a git hook, git exports GIT_DIR and friends. Building the fake clone and reading a
+    tag from it must still act on the clone, so the hook's own repository is never touched. The
+    decoy does not exist: a leaked GIT_DIR would make `git init` create it."""
+    decoy = tmp_path / "decoy.git"
+    monkeypatch.setenv("GIT_DIR", str(decoy))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "decoy_worktree"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "decoy.index"))
+    clone = _build_clone(tmp_path / "fresh")
+    out = extract_addon_src(clone, "v1", tmp_path / "out")
+    assert sorted(p.name for p in out.iterdir()) == ["old.gd"]
+    assert not decoy.exists()
+    assert not (tmp_path / "decoy.index").exists()
+
+
+def test_the_odd_file_decision_uses_the_files_the_cli_keeps(tmp_path: Path) -> None:
+    """The CLI prints its "couldn't parse" note only for files it kept: a broken test file is
+    dropped before parsing, so the dogfood must not demand a note for it, and a broken file the
+    CLI does keep must count."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "real.gd").write_text("var a = 1\n", encoding="utf-8")
+    (src / "broken_test.gd").write_text("var = = =\n", encoding="utf-8")
+    assert unparseable_in_cli_selection(src) == []
+    (src / "broken.gd").write_text("var = = =\n", encoding="utf-8")
+    assert [Path(f).name for f in unparseable_in_cli_selection(src)] == ["broken.gd"]
+    (src / "binary.gd").write_bytes(b"\xff\xfe\x00")
+    assert sorted(Path(f).name for f in unparseable_in_cli_selection(src)) == [
+        "binary.gd",
+        "broken.gd",
+    ]
