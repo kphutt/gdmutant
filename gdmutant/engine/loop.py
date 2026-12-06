@@ -1552,7 +1552,8 @@ class _Classified:
     each (``None`` when none could be placed), `missed` the mutants no test reaches, and `selected`
     the test files that reach a mutant, for each mutant whose files can be trusted. `selecting` is
     whether a per-file map was built at all, `test_files` how many test files the suite has, and
-    `order_dependent` the spots the two marker passes disagreed about.
+    `order_dependent` the spots the two marker passes disagreed about. Without a per-file map those
+    two are 0 and empty. Every field is given each time, so neither source can leave one out.
 
     One shape for both sources of the answer, a marker run (`_coverage_pass`) and a saved map
     (`_saved_classification`), so everything after it (`_plans`) cannot tell them apart.
@@ -1561,9 +1562,9 @@ class _Classified:
     spots: dict[str, tuple[int | None, ...]]
     missed: dict[str, frozenset[int]]
     selected: dict[str, dict[int, tuple[str, ...]]]
-    selecting: bool = False
-    test_files: int = 0
-    order_dependent: frozenset[int] = frozenset()
+    selecting: bool
+    test_files: int
+    order_dependent: frozenset[int]
 
 
 def _reverse_pass(
@@ -1807,8 +1808,8 @@ def _plans(
         progress(" ".join(lines))
     return _RunCoverage(
         files=plans,
-        test_files=classified.test_files if classified.selecting else 0,
-        order_dependent=order_dependent if classified.selecting else 0,
+        test_files=classified.test_files,
+        order_dependent=order_dependent,
     )
 
 

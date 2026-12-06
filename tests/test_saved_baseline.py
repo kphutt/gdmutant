@@ -195,8 +195,13 @@ def test_the_saved_map_holds_every_kind_of_plan_so_the_agreement_means_something
     assert len(entries) == 6
     assert {entry.reached for entry in entries} == {True, False}
     assert {entry.files for entry in entries if entry.reached} == {(A,)}
+    assert {type(entry.spot) for entry in entries} == {int}  # each mutant's own marker spot
     assert saved.coverage.selecting is True
     assert saved.coverage.test_files == 2
+    whole, _ = _saved_through_a_file(tmp_path / "all", CoverageAnalysis.ALL)
+    assert whole.coverage is not None
+    assert (whole.coverage.selecting, whole.coverage.test_files) == (False, 0)
+    assert whole.coverage.order_dependent == frozenset()
 
 
 def test_several_files_load_the_map_through_run_paths_and_agree(tmp_path: Path) -> None:
@@ -264,6 +269,80 @@ def test_the_save_step_refuses_coverage_a_runner_cannot_do(tmp_path: Path) -> No
         )
 
 
+def test_the_save_step_refuses_per_file_for_a_runner_that_cannot_select(tmp_path: Path) -> None:
+    target = _target(tmp_path / "project")
+
+    class MarksOnly:
+        """Can run the marked copy, but not a named list of test files."""
+
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            return SuiteResult(tests=4, failures=0, errors=0)
+
+        def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            pytest.fail("a marker run started for a map the runner could never use")
+
+    with pytest.raises(CoverageRunFailed, match="per-file needs a runner that can run a named"):
+        measure(
+            str(tmp_path / "project"),
+            {str(target): _LAB_SOURCE},
+            MarksOnly(),
+            ADAPTER,
+            coverage=CoverageAnalysis.PER_FILE,
+            marker=_lab(),
+        )
+
+
+def test_the_save_step_says_what_it_runs(tmp_path: Path) -> None:
+    target = _target(tmp_path)
+    lab = _lab()
+    lab.target = target
+    lines: list[str] = []
+    measure(
+        str(tmp_path),
+        {str(target): _LAB_SOURCE},
+        lab,
+        ADAPTER,
+        progress=lines.append,
+        coverage=CoverageAnalysis.ALL,
+        marker=lab,
+    )
+    assert "running the unmutated (baseline) suite ..." in lines
+    assert "running the suite once with coverage markers ..." in lines
+
+
+def test_the_save_step_keeps_the_files_that_did_not_compile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "f.gd"
+    source.write_text(_LONGER, encoding="utf-8")
+
+    class BrokenAddon:
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            broken = str(Path(project_dir) / "addon.gd")
+            return SuiteResult(tests=3, failures=0, errors=0, uncompiled=(broken,))
+
+    state = measure(str(tmp_path), {str(source): _LONGER}, BrokenAddon(), ADAPTER)
+    assert state.baseline.uncompiled == ("addon.gd",)  # so every slice that loads it warns too
+    assert "these files did not compile: addon.gd." in capsys.readouterr().err
+
+
+def test_a_header_whose_sources_or_scripts_are_not_mappings_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    path = _saved_file(root)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["sources"] = "f.gd"
+    data["scripts"] = "x"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SavedBaselineRefused) as raised:
+        _load(root, path)
+    assert str(raised.value) == (
+        f"{path} was saved for a different run:\n"
+        "  it mutated , and this run mutates f.gd\n"
+        "  tests/test_f.gd is new since\n"
+        "Save it again with --save-baseline on this checkout, with the same settings."
+    )
+
+
 def test_the_save_step_refuses_a_source_outside_the_project(tmp_path: Path) -> None:
     from gdmutant.engine.loop import SourceOutsideProject
 
@@ -303,12 +382,32 @@ def test_a_loaded_baseline_still_prepares_the_runner_and_says_it_skipped_the_sui
     )
     assert prepared == [str(tmp_path)]
     assert runner.runs == 0  # an empty slice, and no baseline either
-    assert (
-        "using the saved baseline (7 tests), so the unmutated suite does not run again ..." in lines
-    )
+    assert lines[:2] == [
+        "preparing the project (one-time; on a fresh checkout this can take minutes)",
+        "using the saved baseline (7 tests), so the unmutated suite does not run again ...",
+    ]
     assert "running the unmutated (baseline) suite ..." not in lines
-    err = capsys.readouterr().err
-    assert "warning: in the unmutated project, these files did not compile: x.gd." in err
+    assert capsys.readouterr().err == (
+        "warning: in the unmutated project, these files did not compile: x.gd. The tests that "
+        "load them did not run, so a mutant only they would catch is reported as surviving.\n"
+    )
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError])
+def test_the_uncompiled_warning_survives_a_stderr_that_is_gone(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    from gdmutant.engine import loop
+
+    class Gone:
+        def write(self, text: str) -> int:
+            raise error("stderr is gone")
+
+        def flush(self) -> None:
+            raise error("stderr is gone")
+
+    monkeypatch.setattr("sys.stderr", Gone())
+    loop._warn_uncompiled(("x.gd",))  # says nothing, and does not stop the run
 
 
 def test_a_loaded_baseline_sets_the_budget_a_run_of_it_would(tmp_path: Path) -> None:
@@ -475,7 +574,10 @@ def test_a_saved_baseline_reads_back_exactly_as_it_was_written(tmp_path: Path) -
     path = _saved_file(tmp_path / "p")
     assert _load(tmp_path / "p", path) == _STATE
     assert not path.with_name(path.name + ".new").exists()  # written through a rename
-    data = json.loads(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    # One stable layout, so two saves of the same run are the same bytes and a diff reads well.
+    assert raw == (json.dumps(data, indent=1, sort_keys=True) + "\n").encode()
     assert (data["kind"], data["format"], data["gdmutant"]) == (
         "gdmutant baseline",
         FORMAT,
@@ -1216,3 +1318,5 @@ def test_a_mutant_key_does_not_depend_on_the_catalog_order(tmp_path: Path) -> No
         for m in ADAPTER.generate_mutants(str(target), _LAB_SOURCE, CATALOG)
     ]
     assert len(keys) == len(set(keys))  # no two mutants share an entry in the map
+    # Named by the file, so two files' mutants at the same spot cannot share one either.
+    assert {json.loads(key)[0] for key in keys} == {"t.gd"}
