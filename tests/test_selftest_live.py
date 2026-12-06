@@ -183,12 +183,9 @@ def _gdmutant_runs_per_session(
         # gdtoolkit parses with one shared parser (the one the adapter uses) that keeps state while
         # it works, so two tests parsing at once on different threads corrupt each other's parse.
         patch.setattr(gdscript_parser, "parse", _one_at_a_time(gdscript_parser.parse))
-        # Every gdmutant process builds gdtoolkit's grammars from a cache it writes on first use,
-        # creating the cache's folder only after checking it is not there yet, so two processes
-        # starting at once on a fresh machine can both check and one then crash. Building both
-        # parsers here first means the folder and the files are there before any test starts one.
-        for metadata in (False, True):
-            gdscript_parser.parse("extends Node\n", gather_metadata=metadata)
+        # No grammar warm-up is needed before tests start gdmutant processes side by side: gdmutant
+        # makes gdtoolkit's grammar cache folder itself before any parse, so two processes starting
+        # at once on a fresh machine both finish (tests/test_grammar_cache.py starts two that way).
         try:
             with AHEAD.running(request.session, tmp_path_factory, sys.modules[__name__], _SLOWEST):
                 yield
