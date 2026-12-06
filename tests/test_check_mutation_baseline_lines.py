@@ -284,10 +284,16 @@ def test_the_run_pass_installs_the_filter_and_hands_poodle_its_own_arguments(
 # --- GM-39's point: a one-line edit in a file over the cap still runs -----------------------------
 
 
-def _big_project(root: Path) -> None:
-    (root / "poodle.toml").write_text('[poodle]\nsource_folders = ["."]\n', encoding="utf-8")
+def _big_project(root: Path) -> tuple[str, str]:
+    """A project of one 120-line file, and the (config path, file key) poodle reports it under.
+
+    The source folder is absolute, so nothing here moves the test process to another directory.
+    poodle then names the file by its absolute posix path, and that is the key a range needs."""
+    config = root / "poodle.toml"
+    config.write_text(f'[poodle]\nsource_folders = ["{root.as_posix()}"]\n', encoding="utf-8")
     body = "".join(f'value_{n} = "text {n}"\n' for n in range(1, 121))
     (root / "big.py").write_text(body, encoding="utf-8")
+    return str(config), (root / "big.py").as_posix()
 
 
 def _count_in_process(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> dict[str, int]:
@@ -304,18 +310,18 @@ def _count_in_process(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) 
 def test_a_one_line_change_in_a_file_over_the_cap_still_gets_its_mutants_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _big_project(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    base = {"config": "poodle.toml", "files": ["big.py"]}
+    config, key = _big_project(tmp_path)
+    base = {"config": config, "files": ["big.py"]}
     generate = poodle.mutate.create_mutants_for_file  # poodle's own, before any filter
-    whole = _count_in_process(monkeypatch, {**base, "ranges": {}})["big.py"]
+    whole = _count_in_process(monkeypatch, {**base, "ranges": {}})[key]
     assert whole > baseline.DEFAULT_MAX_MUTANTS, "the fixture must be over the cap on its own"
     monkeypatch.setattr(poodle.mutate, "create_mutants_for_file", generate)  # drop first filter
 
-    ranges = {"big.py": [[60, 60]]}
-    on_line = _count_in_process(monkeypatch, {**base, "ranges": ranges})["big.py"]
+    ranges = {key: [[60, 60]]}
+    on_line = _count_in_process(monkeypatch, {**base, "ranges": ranges})[key]
     assert 1 <= on_line < baseline.DEFAULT_MAX_MUTANTS
 
+    main_ranges = {"big.py": ranges[key]}  # what `main` sees: repo-relative names
     launched: list[dict[str, Any]] = []
 
     def fake_run(cmd: list[str], **kwargs: Any) -> Any:
@@ -325,7 +331,7 @@ def test_a_one_line_change_in_a_file_over_the_cap_still_gets_its_mutants_run(
     monkeypatch.undo()  # drop the stdin/stdout fakes above; patch only what main needs
     with (
         mock.patch.object(baseline, "changed_gdmutant_files", return_value=["big.py"]),
-        mock.patch.object(baseline, "changed_line_ranges", return_value=ranges),
+        mock.patch.object(baseline, "changed_line_ranges", return_value=main_ranges),
         mock.patch.object(baseline, "count_mutants_per_file", return_value={"big.py": on_line}),
         mock.patch.object(baseline.subprocess, "run", side_effect=fake_run),
     ):
@@ -333,7 +339,9 @@ def test_a_one_line_change_in_a_file_over_the_cap_still_gets_its_mutants_run(
     assert len(launched) == 1
     assert launched[0]["cmd"][-2:] == ["--only", "big.py"]
     assert baseline._POODLE_RUN_FLAG in launched[0]["cmd"]
-    assert json.loads(launched[0]["input"]) == ranges  # the run keeps the same lines the count did
+    assert (
+        json.loads(launched[0]["input"]) == main_ranges
+    )  # the run keeps the same lines the count did
 
 
 def test_the_same_file_is_skipped_when_counted_whole(tmp_path: Path) -> None:
@@ -493,15 +501,14 @@ def test_the_script_run_as_main_dispatches_each_poodle_side_flag(
     assert run_exit.value.code == 0
     assert calls == ["-c p.toml"]
 
-    _big_project(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    payload = {"config": "poodle.toml", "files": ["big.py"], "ranges": {"big.py": [[5, 5]]}}
+    config, key = _big_project(tmp_path)
+    payload = {"config": config, "files": ["big.py"], "ranges": {key: [[5, 5]]}}
     monkeypatch.setattr(sys, "argv", ["x", baseline._POODLE_COUNT_FLAG])
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     with pytest.raises(SystemExit) as count_exit:
         runpy.run_path(str(_SCRIPT), run_name="__main__")
     assert count_exit.value.code == 0
-    assert 1 <= json.loads(capsys.readouterr().out)["big.py"] < baseline.DEFAULT_MAX_MUTANTS
+    assert 1 <= json.loads(capsys.readouterr().out)[key] < baseline.DEFAULT_MAX_MUTANTS
     assert calls == ["-c p.toml"]  # the count flag never reached poodle's own command line
 
 
