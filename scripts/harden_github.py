@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from typing import Any
 
 DEFAULT_REPO = "kphutt/gdmutant"
 
@@ -516,7 +517,7 @@ class LiveRequiredChecks:
         return self.readable and not self.contexts
 
 
-def required_checks_of(protection: dict) -> LiveRequiredChecks:
+def required_checks_of(protection: dict[str, Any]) -> LiveRequiredChecks:
     """Read the required-check state out of an already-fetched protection payload."""
     block = protection.get("required_status_checks")
     if not isinstance(block, dict):
@@ -632,9 +633,10 @@ def _get_json(repo: str, path: str) -> object | None:
     if not succeeded:
         return None
     try:
-        return json.loads(out)
+        parsed: object = json.loads(out)
     except ValueError:
         return None
+    return parsed
 
 
 def _on_off(value: object) -> str | None:
@@ -716,7 +718,7 @@ def sha_pinning_state(repo: str) -> str | None:
     return _on_off(data.get("sha_pinning_required")) if isinstance(data, dict) else None
 
 
-def _scanning_status(repo_data: dict | None, key: str) -> str | None:
+def _scanning_status(repo_data: dict[str, Any] | None, key: str) -> str | None:
     """One `security_and_analysis` feature's status, "enabled" or "disabled"; else None."""
     if repo_data is None:
         return None
@@ -726,7 +728,7 @@ def _scanning_status(repo_data: dict | None, key: str) -> str | None:
     return status if status in ("enabled", "disabled") else None
 
 
-def watched_settings(repo: str, repo_data: dict | None) -> list[WatchedSetting]:
+def watched_settings(repo: str, repo_data: dict[str, Any] | None) -> list[WatchedSetting]:
     """Read the settings `--check` watches without applying them (GM-33)."""
     return [
         WatchedSetting("tag ruleset", WANTED_TAG_RULESET, tag_ruleset_state(repo)),
@@ -764,7 +766,7 @@ def report_state(
     passes on an answer it did not get. The watched settings are check-only: a converge run never
     writes them, so only `--check` reads them."""
     succeeded, out = _gh(["api", f"repos/{repo}"])
-    data: dict | None = None
+    data: dict[str, Any] | None = None
     if succeeded:
         data = json.loads(out)
         _log("Live repo settings:")
@@ -879,7 +881,9 @@ def report_state(
 # ---------------------------------------------------------------------------------------------
 
 
-def _apply(desc: str, args: list[str], payload: dict | None, on_fail: str, dry_run: bool) -> bool:
+def _apply(
+    desc: str, args: list[str], payload: dict[str, Any] | None, on_fail: str, dry_run: bool
+) -> bool:
     """Apply one setting via ``gh api``; return whether it succeeded.
 
     Never raises: a failed setting is reported (a warn), not fatal to the run — each setting is
@@ -922,7 +926,7 @@ def _failure_count(results: list[bool]) -> int:
     return sum(1 for ok in results if not ok)
 
 
-def protection_payload(workflows: pathlib.Path | None = None) -> dict:
+def protection_payload(workflows: pathlib.Path | None = None) -> dict[str, Any]:
     """The branch-protection spec for `main`.
 
     Solo repo => required approving reviews = 0 (self-approval is impossible, so a nonzero count
