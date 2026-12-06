@@ -1,8 +1,9 @@
-"""``--save-baseline`` and ``--load-baseline``: one saved baseline and coverage map, many slices.
+"""``--save-baseline`` and ``--load-baseline``: one saved coverage map, many slices.
 
-The row's two promises, each pinned here with fakes (no Godot): a ``--shard`` slice that loads a
-saved map runs no baseline and no marker pass of its own and gives the verdicts of a slice that
-ran them, and a map saved before a script changed is refused. Then the file's own rules, and the
+The row's promises, each pinned here with fakes (no Godot): a ``--shard`` slice that loads a saved
+map runs no marker pass of its own and gives the verdicts of a slice that ran it, and a map saved
+before a script changed is refused. The slice still runs its own unmutated suite, and a red one, or
+one that ran a different number of tests, is refused (FG-3.3). Then the file's own rules, and the
 command line around it.
 """
 
@@ -26,13 +27,19 @@ from gdmutant.adapters.gdscript import ADAPTER
 from gdmutant.cli import main, run_mutation, run_mutation_paths, save_baseline
 from gdmutant.engine.coverage import CoverageAnalysis, MarkedCopy
 from gdmutant.engine.journal import mutant_key
-from gdmutant.engine.loop import CoverageRunFailed, MutationRun, measure, run, run_paths
+from gdmutant.engine.loop import (
+    BaselineFailed,
+    CoverageRunFailed,
+    MutationRun,
+    measure,
+    run,
+    run_paths,
+)
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG
 from gdmutant.engine.runner import SuiteResult
 from gdmutant.engine.saved_baseline import (
     FORMAT,
-    Baseline,
     MutantCoverage,
     SavedBaseline,
     SavedBaselineRefused,
@@ -76,10 +83,7 @@ class _Counted(Lab):
 
 @dataclass
 class _NoPasses(_Counted):
-    """A lab for a slice that loaded the map. It has already "run" its baseline, so every suite it
-    runs is a mutant's, and any attempt at a marker run fails the test."""
-
-    started: bool = True
+    """A lab for a slice that loaded the map: any attempt at a marker run fails the test."""
 
     def mark(self, copy_dir: str, files: Mapping[str, tuple[str, Sequence[Mutant]]]) -> MarkedCopy:
         raise AssertionError("a slice that loaded the map marked a copy")
@@ -163,7 +167,7 @@ def _saved_through_a_file(tmp_path: Path, mode: CoverageAnalysis) -> tuple[Saved
 
 @pytest.mark.parametrize("mode", list(CoverageAnalysis))
 @pytest.mark.parametrize("n", [1, 2, 3])
-def test_a_slice_given_a_saved_map_runs_no_baseline_or_coverage_pass_and_agrees(
+def test_a_slice_given_a_saved_map_runs_no_coverage_pass_and_agrees(
     tmp_path: Path, mode: CoverageAnalysis, n: int
 ) -> None:
     saved, save_runs = _saved_through_a_file(tmp_path, mode)
@@ -177,9 +181,9 @@ def test_a_slice_given_a_saved_map_runs_no_baseline_or_coverage_pass_and_agrees(
         loading = _lab(_NoPasses)
         loaded = _slice(tmp_path / f"load{k}", mode, Shard(k, n), loading, saved)
         assert _facts(loaded, tmp_path / f"load{k}") == _facts(computed, tmp_path / f"own{k}")
-        # The same mutant runs, and the one suite run fewer is the baseline.
+        # The same suites run, its own baseline included, and no marker pass at all.
         assert loading.selections == own.selections
-        assert loading.suite_runs == own.suite_runs - 1
+        assert loading.suite_runs == own.suite_runs
         assert loading.marker_runs == 0
         assert own.marker_runs == passes[mode]
         seen.update(o.mutant.span for o in loaded.outcomes)
@@ -222,6 +226,8 @@ def test_a_slice_that_loaded_a_per_file_map_says_what_it_selected(tmp_path: Path
         marker=lab,
         saved=saved,
     )
+    assert "running the unmutated (baseline) suite ..." in lines
+    assert "using the saved coverage map, so the marker run does not run again ..." in lines
     summary = [line for line in lines if line.startswith("coverage: ")]
     assert len(summary) == 1
     assert " run only the test files that reach them, out of 2, and " in summary[0]
@@ -262,7 +268,53 @@ def test_several_files_load_the_map_through_run_paths_and_agree(tmp_path: Path) 
                 ]
             )
         assert runs[0] == runs[1]
-        assert loading.calls == own.calls - 1
+        assert loading.calls == own.calls  # its own baseline included
+
+
+class _Red:
+    """A slice machine whose unmutated suite fails, whatever the map saved elsewhere says."""
+
+    def __init__(self, tests: int = 4, failures: int = 1) -> None:
+        self.result = SuiteResult(tests=tests, failures=failures, errors=0)
+        self.calls = 0
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        self.calls += 1
+        return self.result
+
+
+def _red_slice(root: Path, saved: SavedBaseline, runner: _Red, many: bool) -> object:
+    target = _target(root)
+    adapter, _ = cli._shard_scoped(ADAPTER, {str(target): _LAB_SOURCE}, str(root), Shard(1, 1))
+    if many:
+        return run_paths(str(root), {str(target): _LAB_SOURCE}, runner, adapter, saved=saved)
+    return run(str(root), str(target), _LAB_SOURCE, runner, adapter, saved=saved)
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["run", "run_paths"])
+@pytest.mark.parametrize("mode", list(CoverageAnalysis))
+def test_a_slice_whose_own_suite_is_red_is_refused_not_scored(
+    tmp_path: Path, mode: CoverageAnalysis, many: bool
+) -> None:
+    saved, _ = _saved_through_a_file(tmp_path, mode)
+    red = _Red()
+    with pytest.raises(BaselineFailed, match="the unmutated test suite failed"):
+        _red_slice(tmp_path / "slice", saved, red, many)
+    assert red.calls == 1  # the baseline, and no mutant after it
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["run", "run_paths"])
+def test_a_slice_whose_suite_ran_other_tests_is_refused(tmp_path: Path, many: bool) -> None:
+    saved, _ = _saved_through_a_file(tmp_path, CoverageAnalysis.PER_FILE)
+    green = _Red(tests=3, failures=0)  # the save machine's suite ran 4
+    with pytest.raises(SavedBaselineRefused) as raised:
+        _red_slice(tmp_path / "slice", saved, green, many)
+    assert str(raised.value) == (
+        "the unmutated suite ran 3 tests here, and 4 where the saved baseline was made, so its "
+        "coverage map does not describe this suite. Check that both machines are set up the same "
+        "way, then save it again with --save-baseline."
+    )
+    assert green.calls == 1
 
 
 def test_the_save_step_runs_its_baseline_in_an_isolated_copy(tmp_path: Path) -> None:
@@ -333,7 +385,7 @@ def test_the_save_step_says_what_it_runs(tmp_path: Path) -> None:
     assert "running the suite once with coverage markers ..." in lines
 
 
-def test_the_save_step_keeps_the_files_that_did_not_compile(
+def test_the_save_step_warns_about_the_files_that_did_not_compile(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "f.gd"
@@ -345,7 +397,7 @@ def test_the_save_step_keeps_the_files_that_did_not_compile(
             return SuiteResult(tests=3, failures=0, errors=0, uncompiled=(broken,))
 
     state = measure(str(tmp_path), {str(source): _LONGER}, BrokenAddon(), ADAPTER)
-    assert state.baseline.uncompiled == ("addon.gd",)  # so every slice that loads it warns too
+    assert state.tests == 3
     assert "these files did not compile: addon.gd." in capsys.readouterr().err
 
 
@@ -379,7 +431,7 @@ def test_the_save_step_refuses_a_source_outside_the_project(tmp_path: Path) -> N
     assert str(raised.value).endswith("or drop --save-baseline.")
 
 
-def test_a_loaded_baseline_still_prepares_the_runner_and_says_it_skipped_the_suite(
+def test_a_slice_that_loads_a_map_still_prepares_and_runs_its_own_baseline(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     target = _target(tmp_path)
@@ -394,22 +446,27 @@ def test_a_loaded_baseline_still_prepares_the_runner_and_says_it_skipped_the_sui
 
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
             self.runs += 1
-            return SuiteResult(tests=3, failures=0, errors=0)
+            broken = str(Path(project_dir) / "x.gd")
+            return SuiteResult(tests=7, failures=0, errors=0, uncompiled=(broken,))
 
     runner = Preparing()
     lines: list[str] = []
-    saved = SavedBaseline(Baseline(tests=7, wall=1.0, reported_time=0.0, uncompiled=("x.gd",)))
     adapter, _ = cli._shard_scoped(ADAPTER, {str(target): _LAB_SOURCE}, str(tmp_path), Shard(9, 9))
     run(
-        str(tmp_path), str(target), _LAB_SOURCE, runner, adapter, progress=lines.append, saved=saved
+        str(tmp_path),
+        str(target),
+        _LAB_SOURCE,
+        runner,
+        adapter,
+        progress=lines.append,
+        saved=SavedBaseline(7),
     )
     assert prepared == [str(tmp_path)]
-    assert runner.runs == 0  # an empty slice, and no baseline either
+    assert runner.runs == 1  # an empty slice, so only its own baseline ran
     assert lines[:2] == [
         "preparing the project (one-time; on a fresh checkout this can take minutes)",
-        "using the saved baseline (7 tests), so the unmutated suite does not run again ...",
+        "running the unmutated (baseline) suite ...",
     ]
-    assert "running the unmutated (baseline) suite ..." not in lines
     assert capsys.readouterr().err == (
         "warning: in the unmutated project, these files did not compile: x.gd. The tests that "
         "load them did not run, so a mutant only they would catch is reported as surviving.\n"
@@ -431,41 +488,6 @@ def test_the_uncompiled_warning_survives_a_stderr_that_is_gone(
 
     monkeypatch.setattr("sys.stderr", Gone())
     loop._warn_uncompiled(("x.gd",))  # says nothing, and does not stop the run
-
-
-def test_a_loaded_baseline_sets_the_budget_a_run_of_it_would(tmp_path: Path) -> None:
-    from gdmutant.engine.loop import _baseline
-
-    target = _target(tmp_path)
-    baseline = Baseline(tests=3, wall=4.0, reported_time=1.0, file_times={A: 1.0})
-    budget, found = _baseline(
-        str(tmp_path),
-        (str(target),),
-        MarkerRunner(str(target), "@never@"),
-        None,
-        None,
-        ADAPTER,
-        SavedBaseline(baseline),
-        isolated=False,
-    )
-    assert found is baseline
-    assert (budget.net, budget.overhead, budget.measured, dict(budget.per_file)) == (
-        1.0,
-        3.0,
-        True,
-        {A: 1.0},
-    )
-    fixed, _ = _baseline(
-        str(tmp_path),
-        (str(target),),
-        MarkerRunner(str(target), "@never@"),
-        5.0,
-        None,
-        ADAPTER,
-        SavedBaseline(baseline),
-        isolated=False,
-    )
-    assert fixed.fixed == 5.0
 
 
 # --- the map refuses what it was not made for ----------------------------------------------------
@@ -509,7 +531,7 @@ def test_a_map_made_under_another_coverage_mode_is_refused(
     lab = _lab(_NoPasses)
     lab.target = target
     saved = SavedBaseline(
-        Baseline(tests=4, wall=1.0, reported_time=0.0),
+        4,
         None if saved_mode is None else _coverage(saved_mode),
     )
     with pytest.raises(SavedBaselineRefused) as raised:
@@ -518,12 +540,12 @@ def test_a_map_made_under_another_coverage_mode_is_refused(
         f"the saved baseline was made with --coverage-analysis {said}, and this run asks for "
         f"{asked.value}. Save it again with the same setting."
     )
-    assert lab.suite_runs == 0
+    assert lab.suite_runs == 1  # its own baseline, and no mutant
 
 
 def test_a_saved_map_still_needs_a_runner_that_can_select(tmp_path: Path) -> None:
     target = _target(tmp_path)
-    saved = SavedBaseline(Baseline(tests=4, wall=1.0, reported_time=0.0), _coverage("per-file"))
+    saved = SavedBaseline(3, _coverage("per-file"))  # the count MarkerRunner's suite reports
     with pytest.raises(CoverageRunFailed, match="per-file needs a runner"):
         run(
             str(tmp_path),
@@ -551,7 +573,7 @@ def _project_with_tests(root: Path) -> tuple[Path, Path]:
 
 
 _STATE = SavedBaseline(
-    Baseline(tests=3, wall=2.5, reported_time=1.5, file_times={A: 1.5}, uncompiled=("u.gd",)),
+    3,
     SavedCoverage(
         mode="per-file",
         selecting=True,
@@ -614,7 +636,7 @@ def test_a_saved_baseline_reads_back_exactly_as_it_was_written(tmp_path: Path) -
 def test_a_baseline_with_no_coverage_map_reads_back_without_one(tmp_path: Path) -> None:
     source, _ = _project_with_tests(tmp_path / "p")
     path = tmp_path / "b.json"
-    plain = SavedBaseline(Baseline(tests=1, wall=0.0, reported_time=0.0))
+    plain = SavedBaseline(1)
     save(str(path), plain, str(tmp_path / "p"), {str(source): _LONGER}, {}, "v", [])
     assert load(str(path), str(tmp_path / "p"), {str(source): _LONGER}, {}, "v", []) == plain
 
@@ -717,35 +739,10 @@ def _first_mutant(key: str, value: object) -> Any:
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        (_set("baseline", value=None), "it holds no baseline"),
-        (_set("baseline", "tests", value=0), "its baseline ran no tests"),
-        (_set("baseline", "tests", value=True), "the baseline's test count is not a whole number"),
-        (_set("baseline", "tests", value=2.0), "the baseline's test count is not a whole number"),
-        (_set("baseline", "wall", value="1"), "the baseline's wall-clock is not a number"),
-        (_set("baseline", "wall", value=True), "the baseline's wall-clock is not a number"),
-        (
-            _set("baseline", "wall", value=-1.0),
-            "the baseline's wall-clock is not a finite number of seconds",
-        ),
-        (
-            _set("baseline", "wall", value=float("inf")),
-            "the baseline's wall-clock is not a finite number of seconds",
-        ),
-        (
-            _set("baseline", "wall", value=float("nan")),
-            "the baseline's wall-clock is not a finite number of seconds",
-        ),
-        (
-            _set("baseline", "reported_time", value=None),
-            "the baseline's test time is not a number",
-        ),
-        (_set("baseline", "file_times", value=[]), "the baseline's file times are not a mapping"),
-        (_set("baseline", "file_times", value={"a": "1"}), "the time of a is not a number"),
-        (
-            _set("baseline", "uncompiled", value="u.gd"),
-            "the uncompiled files is not a list of names",
-        ),
-        (_set("baseline", "uncompiled", value=[1]), "the uncompiled files is not a list of names"),
+        (_set("tests", value=0), "its baseline ran no tests"),
+        (_set("tests", value=True), "the baseline's test count is not a whole number"),
+        (_set("tests", value=2.0), "the baseline's test count is not a whole number"),
+        (_set("tests", value=None), "the baseline's test count is not a whole number"),
         (_set("coverage", value=[]), "its coverage map is not an object"),
         (_set("coverage", "mode", value=1), "its coverage map does not say how it was made"),
         (_set("coverage", "selecting", value=1), "its coverage map does not say how it was made"),
@@ -764,7 +761,6 @@ def _first_mutant(key: str, value: object) -> Any:
         ),
         (_first_mutant("files", "a"), "a mutant's test files is not a list of names"),
         (_set("coverage", "test_files", value=None), "the test file count is not a whole number"),
-        (_set("baseline", "tests", value=None), "the baseline's test count is not a whole number"),
     ],
 )
 def test_a_malformed_file_is_refused_and_says_what_is_wrong(
@@ -779,8 +775,8 @@ def test_a_malformed_file_is_refused_and_says_what_is_wrong(
 
 def test_a_missing_key_is_refused(tmp_path: Path) -> None:
     path = _saved_file(tmp_path / "p")
-    _rewritten(path, lambda d: d["baseline"].pop("wall"))
-    with pytest.raises(SavedBaselineRefused, match="is not a gdmutant saved baseline: 'wall'"):
+    _rewritten(path, lambda d: d["coverage"].pop("test_files"))
+    with pytest.raises(SavedBaselineRefused, match="not a gdmutant saved baseline: 'test_files'"):
         _load(tmp_path / "p", path)
 
 
@@ -821,13 +817,8 @@ def test_the_saved_spots_and_entries_are_written_in_a_stable_order(tmp_path: Pat
              "files": None},
         ],
     }  # fmt: skip
-    assert data["baseline"] == {
-        "tests": 3,
-        "wall": 2.5,
-        "reported_time": 1.5,
-        "file_times": {A: 1.5},
-        "uncompiled": ["u.gd"],
-    }
+    assert data["tests"] == 3
+    assert "baseline" not in data  # the slice measures its own times, so none are saved
 
 
 # --- the command line ----------------------------------------------------------------------------
@@ -887,7 +878,7 @@ def test_save_baseline_names_the_coverage_map_when_there_is_one(
     )
 
 
-def test_a_slice_loads_what_save_baseline_wrote_and_runs_no_baseline(
+def test_a_slice_loads_what_save_baseline_wrote_and_runs_its_own_baseline(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = tmp_path / "p"
@@ -915,7 +906,8 @@ def test_a_slice_loads_what_save_baseline_wrote_and_runs_no_baseline(
     captured = capsys.readouterr()
     assert rc == 0
     assert f"Loading the saved baseline {path}." in captured.err
-    assert seen and _LONGER not in seen  # every suite run was a mutant's, none the baseline
+    assert seen[0] == _LONGER  # its own unmutated baseline first
+    assert seen.count(_LONGER) == 1  # and every other suite run was a mutant's
 
 
 def test_a_slice_given_a_map_whose_test_script_changed_refuses_with_exit_two(
@@ -958,8 +950,9 @@ def test_a_slice_refused_mid_run_by_the_map_exits_two(
     path = tmp_path / "b.json"
     assert _cli_save(root, path) == 0  # saved with coverage analysis off
     capsys.readouterr()
-    lab = _lab(_NoPasses)
     for call in (run_mutation, run_mutation_paths):
+        lab = _lab(_NoPasses)
+        lab.baseline_tests = 3  # as many as the suite the file was saved from
         target: Any = str(source) if call is run_mutation else [str(source)]
         rc = call(
             target,
@@ -974,6 +967,29 @@ def test_a_slice_refused_mid_run_by_the_map_exits_two(
         assert "made with --coverage-analysis off, and this run asks for all" in (
             capsys.readouterr().err
         )
+
+
+def test_a_slice_whose_own_suite_is_red_exits_one_on_both_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    source, _ = _script_project(root)
+    path = tmp_path / "b.json"
+    assert _cli_save(root, path) == 0  # green where it was saved
+    capsys.readouterr()
+    for call in (run_mutation, run_mutation_paths):
+        red = MarkerRunner(str(source), "func")  # this machine's suite fails unmutated
+        target: Any = str(source) if call is run_mutation else [str(source)]
+        rc = call(
+            target,
+            str(root),
+            red,
+            shard=Shard(1, 2),
+            load_baseline=str(path),
+            baseline_settings={"runner": "command"},
+        )
+        assert rc == 1
+        assert "the unmutated test suite failed" in capsys.readouterr().err
 
 
 def test_save_baseline_reports_a_red_baseline_with_exit_one(
@@ -1302,12 +1318,13 @@ _SAVE_HELP = (
     "combined with --shard, --load-baseline, --resume, --json, --html or --report"
 )
 _LOAD_HELP = (
-    "take the baseline and coverage map from FILE, which --save-baseline wrote, instead of running "
-    "them, so n --shard slices pay for them once. FILE is refused (exit 2) if it was written by "
-    "another gdmutant version, for different sources, with a script or shader in the project "
-    "changed since (tests included; scenes, resources and project.godot are not checked), or "
-    "under different --runner, --tests, --godot, --command, --coverage-analysis, --exclude-tests "
-    "or --since settings"
+    "take the coverage map from FILE, which --save-baseline wrote, instead of running coverage "
+    "analysis's marker run, so n --shard slices pay for it once. The unmutated baseline still "
+    "runs and must pass. FILE is refused (exit 2) if that baseline ran a different number of "
+    "tests, or FILE was written by another gdmutant version, for different sources, with a "
+    "script or shader in the project changed since (tests included; scenes, resources and "
+    "project.godot are not checked), or under different --runner, --tests, --godot, --command, "
+    "--coverage-analysis, --exclude-tests or --since settings"
 )
 
 

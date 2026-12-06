@@ -1,10 +1,11 @@
-"""A run's baseline and coverage map, saved to a file once so ``--shard`` slices can load it.
+"""A run's coverage map, saved to a file once so ``--shard`` slices can load it.
 
-Every slice of a ``--shard`` run needs the same two things before its first mutant: the unmutated
-baseline (the test count and the times its budgets come from) and, with coverage analysis on, the
-coverage map (which mutants no test reaches, and which test files reach the rest). Both are facts
-about the project, not about a slice, so one machine can work them out and the others can load
-them (docs/decisions/0029).
+With coverage analysis on, every slice of a ``--shard`` run needs the same coverage map before its
+first mutant: which mutants no test reaches, and which test files reach the rest. That is a fact
+about the project, not about a slice, so one machine can work it out and the others can load it
+(docs/decisions/0029). The file also holds how many tests the unmutated suite ran on that machine.
+Each slice still runs the unmutated suite itself, since only a green suite on the machine that runs
+the mutants proves anything about them (FG-3.3), and refuses the file when its own count differs.
 
 The file is one JSON object. Its header is the same `journal.run_identity` a ``--resume`` journal
 records: a hash of each source to mutate, of every other script in the project (tests included),
@@ -15,16 +16,15 @@ other code says nothing about this code.
 The coverage map is saved per mutant, keyed the way the journal keys one (`journal.mutant_key`), and
 it covers every mutant of the run, not one slice's, so any slice finds each of its own. A slice that
 asks about a mutant the file does not hold is refused too: it was saved for other mutants. This
-module never names a language: it sees counts, times, spot numbers and test file names.
+module never names a language: it sees counts, spot numbers and test file names.
 """
 
 from __future__ import annotations
 
 import json
-import math
 import os
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -39,23 +39,6 @@ _KIND = "gdmutant baseline"
 class SavedBaselineRefused(Exception):
     """The saved baseline cannot be used by this run: it is missing, unreadable, not a saved
     baseline, or was saved for different code, settings, mutants or gdmutant version."""
-
-
-@dataclass(frozen=True)
-class Baseline:
-    """What the unmutated baseline measured, which is everything a run needs from it.
-
-    `wall` is its wall-clock, `reported_time` the test time its own report gave, and `file_times`
-    that report's time per test file: the per-mutant time budget is worked out from these three.
-    `tests` is how many tests it ran, which the coverage marker run must match. `uncompiled` lists
-    the files, none of them a source to mutate, that did not compile, which a run warns about.
-    """
-
-    tests: int
-    wall: float
-    reported_time: float
-    file_times: Mapping[str, float] = field(default_factory=dict)
-    uncompiled: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,9 +88,10 @@ class SavedCoverage:
 
 @dataclass(frozen=True)
 class SavedBaseline:
-    """A loaded file: the baseline, and the coverage map when coverage analysis was on."""
+    """A loaded file: how many tests the unmutated suite ran where it was saved, which a slice's own
+    unmutated suite must match, and the coverage map when coverage analysis was on."""
 
-    baseline: Baseline
+    tests: int
     coverage: SavedCoverage | None = None
 
 
@@ -123,19 +107,12 @@ def save(
     """Write `state` to `path`, with the header that ties it to this project, these settings and
     this gdmutant `version`. Written through a rename, so a kill leaves the old file or the whole
     new one, never half of it. Raises `OSError` when it cannot be written."""
-    baseline = state.baseline
     data: dict[str, Any] = {
         "kind": _KIND,
         "format": FORMAT,
         "gdmutant": version,
         **run_identity(project_dir, sources, settings, scripts),
-        "baseline": {
-            "tests": baseline.tests,
-            "wall": baseline.wall,
-            "reported_time": baseline.reported_time,
-            "file_times": dict(baseline.file_times),
-            "uncompiled": list(baseline.uncompiled),
-        },
+        "tests": state.tests,
         "coverage": None if state.coverage is None else _coverage_data(state.coverage),
     }
     target = Path(path)
@@ -206,19 +183,11 @@ def load(
         )
     try:
         return SavedBaseline(
-            baseline=_read_baseline(found.get("baseline")),
+            tests=_read_tests(found.get("tests")),
             coverage=_read_coverage(found.get("coverage")),
         )
     except (TypeError, ValueError, KeyError) as error:
         raise SavedBaselineRefused(f"{path} is not a gdmutant saved baseline: {error}") from None
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{what} is not a number")
-    if not math.isfinite(value) or value < 0:
-        raise ValueError(f"{what} is not a finite number of seconds")
-    return float(value)
 
 
 def _whole(value: object, what: str) -> int:
@@ -233,26 +202,13 @@ def _names(value: object, what: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _read_baseline(data: object) -> Baseline:
-    if not isinstance(data, dict):
-        raise ValueError("it holds no baseline")
-    tests = _whole(data["tests"], "the baseline's test count")
+def _read_tests(value: object) -> int:
+    tests = _whole(value, "the baseline's test count")
     if tests < 1:
         # The same rule the engine holds a baseline it ran to: zero tests is no baseline at all,
         # and every mutant would come back SURVIVED.
         raise ValueError("its baseline ran no tests")
-    times = data["file_times"]
-    if not isinstance(times, dict):
-        raise ValueError("the baseline's file times are not a mapping")
-    return Baseline(
-        tests=tests,
-        wall=_number(data["wall"], "the baseline's wall-clock"),
-        reported_time=_number(data["reported_time"], "the baseline's test time"),
-        file_times={
-            str(name): _number(secs, f"the time of {name}") for name, secs in times.items()
-        },
-        uncompiled=_names(data["uncompiled"], "the uncompiled files"),
-    )
+    return tests
 
 
 def _read_coverage(data: object) -> SavedCoverage | None:

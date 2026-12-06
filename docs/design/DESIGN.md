@@ -159,11 +159,13 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   reports into one waits on its own command.
 - FG-6.4: `--save-baseline FILE` runs the baseline, and with coverage analysis on the marker runs,
   once over every mutant of a run, saves what they found, and runs no mutant. `--load-baseline FILE`
-  hands that to a `--shard` slice, which then runs neither, so n machines pay for them once. A slice
-  that loads the file gives the verdicts of one that ran them. The file is refused when its
-  gdmutant version, sources, any other project script (tests included) or a verdict setting differs
-  from the run loading it, the same checks as a `--resume` journal, and when its map lacks one of
-  the slice's mutants ([ADR-0029](../decisions/0029-one-saved-baseline-for-every-slice.md)).
+  hands the coverage map to a `--shard` slice, which then runs no marker run, so n machines pay for
+  them once. The slice still runs its own baseline, which must pass (FG-3.3) and run as many tests
+  as the saved one. A slice that loads the file gives the verdicts of one that ran the marker runs.
+  The file is refused when its gdmutant version, sources, any other project script (tests
+  included) or a verdict setting differs from the run loading it, the same checks as a `--resume`
+  journal, and when its map lacks one of the slice's mutants
+  ([ADR-0029](../decisions/0029-one-saved-baseline-for-every-slice.md)).
 
 ---
 
@@ -250,7 +252,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   the three things that would reopen the question. The command runner cannot select, because an exit
   code cannot say which tests ran. Beyond one machine, `--shard k/n` (FG-6.3) gives each of n
   machines its own slice of the mutants, and `--load-baseline` (FG-6.4) lets them share one
-  baseline and coverage map. Two levers are still open. One is a kill that costs one
+  coverage map. Two levers are still open. One is a kill that costs one
   test file instead of the whole suite. The other is reusing results between runs, so a mutant whose
   code and tests have not changed is not run again (planned, not built).
 - NF-7: Safe source writes. Every write to a source file either lands whole or does not happen at

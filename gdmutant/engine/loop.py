@@ -70,7 +70,6 @@ from gdmutant.engine.runner import (
     stop_running_commands,
 )
 from gdmutant.engine.saved_baseline import (
-    Baseline,
     MutantCoverage,
     SavedBaseline,
     SavedBaselineRefused,
@@ -838,13 +837,14 @@ def run(
     `CoverageRunFailed` when that cannot be trusted. See `_coverage_pass`.
 
     `journal`, when given, records each verdict as it lands, and supplies the verdicts an earlier
-    run of the same sources already recorded, which are not run again. The baseline always runs,
-    unless `saved` is given.
+    run of the same sources already recorded, which are not run again. The baseline always runs.
 
-    `saved` (``--load-baseline``) is a baseline and coverage map `measure` worked out for a run of
-    the same project: with it, the unmutated suite and the marker run do not run at all, and their
-    findings are taken from it instead (docs/decisions/0029). Raises `SavedBaselineRefused` when
-    its coverage map was made under another mode or has no entry for one of this run's mutants.
+    `saved` (``--load-baseline``) is a coverage map `measure` worked out for a run of the same
+    project: with it, the marker run does not run, and what it would find is taken from the map
+    instead (docs/decisions/0029). The unmutated suite still runs here, and must be green. Raises
+    `SavedBaselineRefused` when that suite ran a different number of tests than the one the map was
+    saved with, or the map was made under another mode or has no entry for one of this run's
+    mutants.
     """
     if _runs_in_parallel(path, project_dir, jobs, jobs_auto):
         _project_relative(path, project_dir)  # refuse a source with no place in the copies, now
@@ -1058,25 +1058,23 @@ def _baseline(
     *,
     isolated: bool,
 ) -> tuple[TimeBudget, Baseline]:
-    """The run's per-mutant time budget and its `Baseline`: measured by running the unmutated suite
-    now, or taken from `saved` (``--load-baseline``), which a run of the same project measured.
+    """Run the unmutated suite, and return the run's per-mutant time budget and its `Baseline`.
 
-    Shared by `run` and `run_paths`, so the one-file and many-file runs load a saved baseline the
-    same way. A loaded one still prepares the runner, because that setup (a Godot import scan) is
-    about this checkout and not about the suite, and still warns about the files that did not
-    compile, exactly as the run that measured it did. It runs no suite.
+    Shared by `run` and `run_paths`, so the one-file and many-file runs hold a loaded map to the
+    same rule. With `saved` (``--load-baseline``) the suite still runs here, with every check
+    `_run_baseline` makes, because a green suite on the machine that saved the map says nothing
+    about this one: an addon, an import cache or an environment variable can differ, and a red
+    suite here would score every mutant killed (FG-3.3). It must also run as many tests as the
+    suite the map was made from, or the map does not describe this suite, and `SavedBaselineRefused`
+    is raised. Only the marker run is skipped.
     """
-    if saved is None:
-        found = _run_baseline(project_dir, sources, runner, progress, adapter, isolated=isolated)
-    else:
-        _prepare_runner(runner, project_dir, progress)
-        found = saved.baseline
-        if progress is not None:
-            progress(
-                f"using the saved baseline ({found.tests} tests), so the unmutated suite does not "
-                "run again ..."
-            )
-        _warn_uncompiled(found.uncompiled)
+    found = _run_baseline(project_dir, sources, runner, progress, adapter, isolated=isolated)
+    if saved is not None and saved.tests != found.tests:
+        raise SavedBaselineRefused(
+            f"the unmutated suite ran {found.tests} tests here, and {saved.tests} where the saved "
+            "baseline was made, so its coverage map does not describe this suite. Check that both "
+            "machines are set up the same way, then save it again with --save-baseline."
+        )
     return _baseline_budget(found, found.wall, timeout), found
 
 
@@ -1204,6 +1202,24 @@ def _run_baseline(
         file_times=baseline.file_times,
         uncompiled=others,
     )
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """What the unmutated baseline measured, which is everything a run needs from it.
+
+    `wall` is its wall-clock, `reported_time` the test time its own report gave, and `file_times`
+    that report's time per test file: the per-mutant time budget is worked out from these three.
+    `tests` is how many tests it ran, which the coverage marker run must match, and so must a
+    loaded map's. `uncompiled` lists the files, none of them a source to mutate, that did not
+    compile, which a run warns about.
+    """
+
+    tests: int
+    wall: float
+    reported_time: float
+    file_times: Mapping[str, float]
+    uncompiled: tuple[str, ...]
 
 
 class _Timed(Protocol):
@@ -1425,7 +1441,10 @@ def _classification(
         for path in files
     }
     if saved is not None:
-        return rel, _saved_classification(project_dir, files, saved, coverage)
+        classified = _saved_classification(project_dir, files, saved, coverage)
+        if progress is not None:
+            progress("using the saved coverage map, so the marker run does not run again ...")
+        return rel, classified
     assert marker is not None and isinstance(runner, MarkerRunnable)  # `_coverage_refusals`
     return rel, _coverage_pass(
         project_dir,
@@ -2904,15 +2923,16 @@ def measure(
     marker: Marker | None = None,
 ) -> SavedBaseline:
     """Run the baseline, and the marker run when `coverage` is on, and return what they found, for
-    ``--save-baseline``. No mutant runs.
+    ``--save-baseline``: the baseline's test count and the coverage map. No mutant runs.
 
     This is the start of `run_paths` and nothing else: the same `_run_baseline`, refusals and
-    `_coverage_pass`, so a slice that loads the answer gets what a slice that ran them would
-    (docs/decisions/0029). Two things differ, both because the answer is for every slice. The
-    baseline always runs in an isolated copy, the copy every ``--jobs`` worker gets, since a slice
-    may run with any ``--jobs``. And the coverage map covers every mutant of the run, keyed by
-    `journal.mutant_key`, so each slice finds its own in it. The self-check is not sampled here:
-    each slice samples its own mutants when it loads the map.
+    `_coverage_pass`, so a slice that loads the map gets what a slice that ran the marker run would
+    (docs/decisions/0029). Each slice still runs its own baseline, and refuses the map when that
+    baseline's test count differs. Two things differ here, both because the answer is for every
+    slice. The baseline always runs in an isolated copy, the stricter of the two places a baseline
+    can run, since a slice may run with any ``--jobs``. And the coverage map covers every mutant of
+    the run, keyed by `journal.mutant_key`, so each slice finds its own in it. The self-check is not
+    sampled here: each slice samples its own mutants when it loads the map.
 
     Raises `BaselineFailed` (`CoverageRunFailed` included) exactly as `run_paths` does.
     """
@@ -2925,7 +2945,7 @@ def measure(
         )
     baseline = _run_baseline(project_dir, tuple(sources), runner, progress, adapter, isolated=True)
     if coverage is CoverageAnalysis.OFF:
-        return SavedBaseline(baseline)
+        return SavedBaseline(baseline.tests)
     _coverage_refusals(runner, marker, coverage, None)
     files = {
         path: (source, adapter.generate_mutants(path, source, catalog))
@@ -2935,7 +2955,7 @@ def measure(
         project_dir, files, runner, marker, coverage, baseline.tests, progress, None
     )
     return SavedBaseline(
-        baseline,
+        baseline.tests,
         SavedCoverage(
             mode=coverage.value,
             selecting=found.selecting,

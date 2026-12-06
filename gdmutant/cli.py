@@ -1228,7 +1228,7 @@ def save_baseline(
         else f" and the coverage map of {len(state.coverage.mutants)} mutants"
     )
     print(
-        f"Saved the baseline ({state.baseline.tests} tests){mapped} to {Path(path).resolve()}. "
+        f"Saved the baseline ({state.tests} tests){mapped} to {Path(path).resolve()}. "
         f"Pass --load-baseline {path} to each --shard run."
     )
     return 0
@@ -1265,7 +1265,8 @@ def run_mutation(
     which must have had the same source and `resume_settings`. `shard` runs only that slice of the
     mutants and says so in the summary (`engine.shard`). `load_baseline` names a file
     ``--save-baseline`` wrote, which must have had the same sources, scripts and
-    `baseline_settings`: the run then takes its baseline and coverage map from it and runs neither.
+    `baseline_settings`: the run then takes its coverage map from it instead of running the marker
+    run. Its baseline still runs, and must match the saved one's test count.
 
     Returns 0 on a completed pass — **survivors are report output, not a failure** (FG-6.2) — 1 if
     the unmutated baseline suite fails, and 2 if the source can't be read, isn't valid GDScript, the
@@ -2072,9 +2073,9 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         help="run only the k-th of n slices of the mutants (1 <= k <= n, for example 2/4), so n "
         "machines can split one run with nothing passed between them. Mutants are sorted and dealt "
         "out round-robin, after --since and every other filter, so each one is in exactly one "
-        "slice, and slices differ in size by at most one. Each machine runs its own baseline "
-        "(and coverage analysis) unless it is given --load-baseline, writes its own report, and "
-        "its score and counts cover only its slice. A --resume journal belongs to one slice",
+        "slice, and slices differ in size by at most one. Each machine runs its own baseline, "
+        "and its own coverage analysis unless it is given --load-baseline, writes its own report, "
+        "and its score and counts cover only its slice. A --resume journal belongs to one slice",
     )
     run_parser.add_argument(
         "--save-baseline",
@@ -2087,12 +2088,14 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
     run_parser.add_argument(
         "--load-baseline",
         metavar="FILE",
-        help="take the baseline and coverage map from FILE, which --save-baseline wrote, instead "
-        "of running them, so n --shard slices pay for them once. FILE is refused (exit 2) if it "
-        "was written by another gdmutant version, for different sources, with a script or shader "
-        "in the project changed since (tests included; scenes, resources and project.godot are "
-        "not checked), or under different --runner, --tests, --godot, --command, "
-        "--coverage-analysis, --exclude-tests or --since settings",
+        help="take the coverage map from FILE, which --save-baseline wrote, instead of running "
+        "coverage analysis's marker run, so n --shard slices pay for it once. The unmutated "
+        "baseline still runs and must pass. FILE is refused (exit 2) if that baseline ran a "
+        "different number of tests, or FILE was written by another gdmutant version, for "
+        "different sources, with a script or shader in the project changed since (tests "
+        "included; scenes, resources and project.godot are not checked), or under different "
+        "--runner, --tests, --godot, --command, --coverage-analysis, --exclude-tests or --since "
+        "settings",
     )
     run_parser.add_argument(
         "--jobs",

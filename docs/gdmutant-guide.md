@@ -73,8 +73,8 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--report step-summary` | off | Also write survivors to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
-| `--save-baseline <file>` | off | Run the baseline (and coverage analysis's marker runs) once, save what they found in `<file>`, and stop without running any mutant. See [Sharing one baseline between slices](#sharing-one-baseline-between-slices). |
-| `--load-baseline <file>` | off | Take the baseline and coverage map from a file `--save-baseline` wrote, instead of running them. See [Sharing one baseline between slices](#sharing-one-baseline-between-slices). |
+| `--save-baseline <file>` | off | Run the baseline (and coverage analysis's marker runs) once, save what they found in `<file>`, and stop without running any mutant. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
+| `--load-baseline <file>` | off | Take the coverage map from a file `--save-baseline` wrote, instead of running the marker runs. The baseline still runs and must pass. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
 | `--exclude <glob>` | *(none)* | Skip matching files when expanding a directory (repeatable). |
 | `--exclude-tests <entry>` | *(none)* | Leave a test out of every run, as gdUnit4's `-i` takes it: a suite name, any part of a suite's `res://` path, or `suite:test` for one test (repeatable; `--runner gdunit4` only). |
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
@@ -173,16 +173,16 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
   journal file. Within a slice, resuming works as it does for a whole run.
 - `--shard` takes exactly `k/n`: two whole numbers written with digits, with `1 <= k <= n`, such as
   `2/4`. `0/4`, `5/4`, `1/0`, `-1/4`, `2`, `1/2/3` and ` 1/4` exit `2` before anything runs.
-- Without `--load-baseline`, every slice runs the whole baseline, and with
-  `--coverage-analysis per-file` its two marker runs too, so splitting a run saves the mutants'
-  time and not that fixed cost. The next section pays it once.
+- Every slice runs the whole baseline, and without `--load-baseline` its marker runs too (two
+  under `--coverage-analysis per-file`), so splitting a run saves the mutants' time and not that
+  fixed cost. The next section pays for the marker runs once.
 - A `--since` run with no changed lines runs no tests and writes the same empty report whatever the
   slice, so there is nothing to split and no slice line is printed.
 
-#### Sharing one baseline between slices
+#### Sharing one coverage map between slices
 
-The baseline, and with coverage analysis on the marker runs, are the same work on every slice. Do
-them once and hand the result to every slice:
+With coverage analysis on, the marker runs are the same work on every slice. Do them once and hand
+the map to every slice:
 
 ```sh
 # Once, on one machine: no mutant runs, no report is written.
@@ -197,20 +197,22 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --coverage-analysis per-f
   `--load-baseline`, `--resume`, `--json`, `--html` or `--report`, which exit `2`, since it runs no
   mutant. Its baseline always runs in an isolated copy of the project, the copy every `--jobs`
   worker gets, so the file serves a slice with any `--jobs`.
-- `--load-baseline <file>` runs no baseline and no marker run. It still does the runner's one-time
-  project preparation (the import scan), since that is about the machine's own checkout. Each
-  slice takes its own self-check sample from the map, so every slice with a `no coverage` mutant
-  still re-runs at least one.
+- `--load-baseline <file>` runs no marker run. It still runs the unmutated baseline, with every
+  check a run makes, because a suite green on the saving machine can be red on this one (an addon
+  installed per machine, an environment variable, an import cache). A red baseline exits `1`, as a
+  run does, and one that ran a different number of tests than the saved one exits `2`. Each slice
+  takes its own self-check sample from the map, so every slice with a `no coverage` mutant still
+  re-runs at least one. With `--coverage-analysis off` the file saves a slice nothing.
 - The file is refused, with exit `2` and a list of what differs, when it was written by another
   gdmutant version, for different sources, after a script or shader in the project changed (tests
   included; scenes, resources and `project.godot` are not checked, as for `--resume`), or under a
   different `--runner`, `--tests`, `--godot`, `--command`, `--coverage-analysis`, `--exclude-tests`
-  or `--since`. `--shard`, `--timeout`, `--coverage-self-check` and `--jobs` may differ: the
-  per-mutant time budget is worked out again from the saved times. A file whose map has no entry
+  or `--since`. `--shard`, `--timeout`, `--coverage-self-check` and `--jobs` may differ: each slice
+  works out its own per-mutant time budget from its own baseline. A file whose map has no entry
   for one of the slice's mutants is refused too. Files are named relative to `--project`, so the
   file works on a checkout in any folder, and a source outside `--project` is refused.
-- The file is JSON. It holds the baseline's test count and times, and for each mutant whether a
-  test reaches it and which test files do. It holds no source code.
+- The file is JSON. It holds the baseline's test count, and for each mutant whether a test reaches
+  it and which test files do. It holds no source code and no times.
 - A `--since` run with no changed lines runs nothing, so `--save-baseline` writes no file then, and
   each slice, which has nothing to run either, never reads one.
 
@@ -425,7 +427,7 @@ change that cost. They are listed here once, with where each is explained.
 - `--since <ref>` mutates only the lines changed since a git ref, so a pull request pays for its own
   diff and not the whole file. See [Scoping a run](#scoping-a-run).
 - `--shard k/n` gives each of n machines its own slice of the mutants, so one run finishes in the
-  time of its largest slice, plus a baseline each, or plus one shared baseline with
+  time of its largest slice, plus a baseline each, and the marker runs each or once with
   `--save-baseline` and `--load-baseline`. See
   [Splitting a run across machines](#splitting-a-run-across-machines).
 - `--resume <file>` keeps each verdict as it lands, so a run that stops part way restarts where it
@@ -589,8 +591,8 @@ leads anywhere else. `command` and `godot` always need it.
   - `--shard` is anything but `k/n` with `1 <= k <= n`, or a source sits outside `--project`
     (the same for `--save-baseline` and `--load-baseline`)
   - `--load-baseline` names a file that cannot be read, is not a saved baseline, or was saved for
-    a different run; or `--save-baseline` is combined with a flag it cannot act on, or cannot
-    write its file
+    a different run, or this machine's baseline ran a different number of tests than the saved
+    one; or `--save-baseline` is combined with a flag it cannot act on, or cannot write its file
   - `--resume` names a file that cannot be opened, is not a gdmutant journal, or was
     written for different sources or settings
   - `--jobs` above 1, or `--coverage-analysis all`, with a source file that does not sit inside
