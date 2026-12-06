@@ -119,6 +119,17 @@ def test_an_added_line_that_reads_like_a_file_header_is_not_one() -> None:
     assert baseline.parse_added_lines(text) == {"a.py": [[1, 1], [9, 9]]}
 
 
+def test_a_line_break_character_inside_an_added_line_does_not_split_the_diff() -> None:
+    # `str.splitlines` also breaks on U+2028, form feed, U+0085 and a lone CR. Added text holding
+    # one could leave a fragment that starts with `diff --git `, read as a new header, and the
+    # later hunk would be dropped. Only a newline ends a diff line.
+    diff = (
+        "diff --git a/gdmutant/x.py b/gdmutant/x.py\n--- a/gdmutant/x.py\n+++ b/gdmutant/x.py\n"
+        "@@ -3 +3 @@\n-a = 1\n+a = ' diff --git '\n@@ -9 +9 @@\n-b = 1\n+b = 2\n"
+    )
+    assert baseline.parse_added_lines(diff) == {"gdmutant/x.py": [[3, 3], [9, 9]]}
+
+
 def test_a_name_with_a_space_is_read_up_to_the_tab_git_adds_after_it() -> None:
     # git ends the `+++` name with a tab when the name holds a space, so the tab (not the space)
     # is where the name stops.

@@ -256,7 +256,7 @@ def parse_added_lines(diff_text: str) -> dict[str, list[list[int]]] | None:
     result: dict[str, list[list[int]]] = {}
     current: str | None = None
     in_header = False
-    for line in diff_text.splitlines():
+    for line in diff_text.split("\n"):  # not splitlines(): it also breaks on U+2028, \x0c, \x85
         if line.startswith("diff --git "):
             in_header = True
             current = None
@@ -517,7 +517,11 @@ def main(argv: list[str] | None = None) -> int:
     # The ranges go in on stdin, as for the count: a long diff would not fit a command line.
     result = subprocess.run(
         [
-            *_python_with_poodle(),
+            # Always `uv run`: poodle's trials run `pytest` by name from PATH, and a bare
+            # interpreter without an activated venv would find some other pytest.
+            "uv",
+            "run",
+            "python",
             str(Path(__file__).resolve()),
             _POODLE_RUN_FLAG,
             "-c",
