@@ -1324,7 +1324,7 @@ _LOAD_HELP = (
     "tests, or FILE was written by another gdmutant version, for different sources, with a "
     "script or shader in the project changed since (tests included; scenes, resources and "
     "project.godot are not checked), or under different --runner, --tests, --godot, --command, "
-    "--coverage-analysis, --exclude-tests or --since settings"
+    "--coverage-analysis, --exclude-tests or --since settings, or with another Godot version"
 )
 
 

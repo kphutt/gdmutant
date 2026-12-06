@@ -163,7 +163,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   them once. The slice still runs its own baseline, which must pass (FG-3.3) and run as many tests
   as the saved one. A slice that loads the file gives the verdicts of one that ran the marker runs.
   The file is refused when its gdmutant version, sources, any other project script (tests
-  included) or a verdict setting differs from the run loading it, the same checks as a `--resume`
+  included), a verdict setting or the Godot version differs from the run loading it, the same checks as a `--resume`
   journal, and when its map lacks one of the slice's mutants
   ([ADR-0029](../decisions/0029-one-saved-baseline-for-every-slice.md)).
 

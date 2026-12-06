@@ -207,7 +207,8 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --coverage-analysis per-f
   gdmutant version, for different sources, after a script or shader in the project changed (tests
   included; scenes, resources and `project.godot` are not checked, as for `--resume`), or under a
   different `--runner`, `--tests`, `--godot`, `--command`, `--coverage-analysis`, `--exclude-tests`
-  or `--since`. `--shard`, `--timeout`, `--coverage-self-check` and `--jobs` may differ: each slice
+  or `--since`, or with another version of the Godot `--godot` names, when gdmutant runs Godot
+  itself. `--shard`, `--timeout`, `--coverage-self-check` and `--jobs` may differ: each slice
   works out its own per-mutant time budget from its own baseline. A file whose map has no entry
   for one of the slice's mutants is refused too. Files are named relative to `--project`, so the
   file works on a checkout in any folder, and a source outside `--project` is refused.
