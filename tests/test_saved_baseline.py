@@ -204,6 +204,29 @@ def test_the_saved_map_holds_every_kind_of_plan_so_the_agreement_means_something
     assert whole.coverage.order_dependent == frozenset()
 
 
+def test_a_slice_that_loaded_a_per_file_map_says_what_it_selected(tmp_path: Path) -> None:
+    saved, _ = _saved_through_a_file(tmp_path, CoverageAnalysis.PER_FILE)
+    root = tmp_path / "slice"
+    target = _target(root)
+    lab = _lab(_NoPasses)
+    lab.target = target
+    lines: list[str] = []
+    run(
+        str(root),
+        str(target),
+        _LAB_SOURCE,
+        lab,
+        ADAPTER,
+        progress=lines.append,
+        coverage=CoverageAnalysis.PER_FILE,
+        marker=lab,
+        saved=saved,
+    )
+    summary = [line for line in lines if line.startswith("coverage: ")]
+    assert len(summary) == 1
+    assert " run only the test files that reach them, out of 2, and " in summary[0]
+
+
 def test_several_files_load_the_map_through_run_paths_and_agree(tmp_path: Path) -> None:
     def project(root: Path) -> dict[str, str]:
         root.mkdir(parents=True)
