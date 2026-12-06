@@ -1193,14 +1193,12 @@ def _run_baseline(
             "check that the runner is pointed at your tests (--tests, or --command for a "
             f"custom harness) and that the suite runs on its own.{where}"
         )
-    others = tuple(file for file in uncompiled if file not in mutated)
-    _warn_uncompiled(others)
+    _warn_uncompiled([file for file in uncompiled if file not in mutated])
     return Baseline(
         tests=baseline.tests,
         wall=baseline_secs,
         reported_time=baseline.reported_time,
         file_times=baseline.file_times,
-        uncompiled=others,
     )
 
 
@@ -1211,15 +1209,13 @@ class Baseline:
     `wall` is its wall-clock, `reported_time` the test time its own report gave, and `file_times`
     that report's time per test file: the per-mutant time budget is worked out from these three.
     `tests` is how many tests it ran, which the coverage marker run must match, and so must a
-    loaded map's. `uncompiled` lists the files, none of them a source to mutate, that did not
-    compile, which a run warns about.
+    loaded map's.
     """
 
     tests: int
     wall: float
     reported_time: float
     file_times: Mapping[str, float]
-    uncompiled: tuple[str, ...]
 
 
 class _Timed(Protocol):
