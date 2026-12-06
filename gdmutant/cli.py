@@ -46,6 +46,7 @@ from gdmutant.engine.loop import (
     SourceOutsideProject,
     SourceWriteFailed,
     _project_relative,
+    measure,
     run,
     run_paths,
 )
@@ -66,6 +67,9 @@ from gdmutant.engine.runner import (
     Runner,
     RunWarning,
 )
+from gdmutant.engine.saved_baseline import SavedBaseline, SavedBaselineRefused
+from gdmutant.engine.saved_baseline import load as load_saved_baseline
+from gdmutant.engine.saved_baseline import save as write_saved_baseline
 from gdmutant.engine.shard import USAGE as SHARD_USAGE
 from gdmutant.engine.shard import Shard, parse_shard, select
 
@@ -1138,6 +1142,98 @@ def _open_journal(
     return journal
 
 
+def _load_saved(
+    load_baseline: str | None,
+    project_dir: str,
+    sources: Mapping[str, str],
+    settings: Mapping[str, str] | None,
+) -> SavedBaseline | None:
+    """The ``--load-baseline`` file, checked against this run, or ``None`` without the flag.
+    Raises `SavedBaselineRefused` if it was saved for another run or cannot be read."""
+    if load_baseline is None:
+        return None
+    saved = load_saved_baseline(
+        load_baseline,
+        project_dir,
+        sources,
+        settings or {},
+        __version__,
+        _project_scripts(project_dir),
+    )
+    print(f"Loading the saved baseline {load_baseline}.", file=sys.stderr)
+    return saved
+
+
+def save_baseline(
+    source_paths: list[str],
+    project_dir: str,
+    runner: Runner,
+    path: str,
+    *,
+    changed: dict[str, set[int]] | None = None,
+    progress_style: ProgressStyle = ProgressStyle.RICH,
+    coverage: CoverageAnalysis = CoverageAnalysis.OFF,
+    marker: Marker | None = None,
+    godot_file_logging: bool = False,
+    baseline_settings: Mapping[str, str] | None = None,
+) -> int:
+    """``--save-baseline``: run the baseline, and the coverage marker run when `coverage` is on,
+    over every mutant of `source_paths`, and save what they found to `path` for ``--shard`` slices
+    to load with ``--load-baseline`` (`engine.loop.measure`). No mutant runs and no report is
+    written.
+
+    Returns 0 once the file is written, 1 if the unmutated baseline suite fails, and 2 for every
+    setup error `run_mutation_paths` returns 2 for, or when `path` cannot be written."""
+    sources: dict[str, str] = {}
+    for source_path in source_paths:
+        source = _load_gdscript(source_path)
+        if source is None:
+            return 2
+        sources[str(Path(source_path))] = source
+    problem = _setup_problem(project_dir, None, None, False)
+    if problem is not None:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+    try:
+        state = measure(
+            project_dir,
+            sources,
+            runner,
+            _adapter(changed, godot_file_logging),
+            progress=_progress_emitter(progress_style),
+            coverage=coverage,
+            marker=marker,
+        )
+    except SourceOutsideProject as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    except BaselineFailed as error:
+        return _report_baseline_failure(error, project_dir, runner)
+    try:
+        write_saved_baseline(
+            path,
+            state,
+            project_dir,
+            sources,
+            baseline_settings or {},
+            __version__,
+            _project_scripts(project_dir),
+        )
+    except OSError as error:
+        print(f"error: cannot write the saved baseline to {path}: {error}", file=sys.stderr)
+        return 2
+    mapped = (
+        ""
+        if state.coverage is None
+        else f" and the coverage map of {len(state.coverage.mutants)} mutants"
+    )
+    print(
+        f"Saved the baseline ({state.tests} tests){mapped} to {Path(path).resolve()}. "
+        f"Pass --load-baseline {path} to each --shard run."
+    )
+    return 0
+
+
 def run_mutation(
     source_path: str,
     project_dir: str,
@@ -1159,13 +1255,18 @@ def run_mutation(
     resume: str | None = None,
     resume_settings: Mapping[str, str] | None = None,
     shard: Shard | None = None,
+    load_baseline: str | None = None,
+    baseline_settings: Mapping[str, str] | None = None,
 ) -> int:
     """Mutate `source_path`, run via `runner`, print the summary, optionally write a report file.
 
     `coverage` and `marker` turn on coverage analysis (docs/decisions/0017): see `loop.run`.
     `resume` names the journal that records verdicts as they land and resumes an earlier run's,
     which must have had the same source and `resume_settings`. `shard` runs only that slice of the
-    mutants and says so in the summary (`engine.shard`).
+    mutants and says so in the summary (`engine.shard`). `load_baseline` names a file
+    ``--save-baseline`` wrote, which must have had the same sources, scripts and
+    `baseline_settings`: the run then takes its coverage map from it instead of running the marker
+    run. Its baseline still runs, and must match the saved one's test count.
 
     Returns 0 on a completed pass — **survivors are report output, not a failure** (FG-6.2) — 1 if
     the unmutated baseline suite fails, and 2 if the source can't be read, isn't valid GDScript, the
@@ -1199,6 +1300,7 @@ def run_mutation(
     if shard is not None:
         adapter, count = _shard_scoped(adapter, {str(path): source}, project_dir, shard)
     try:
+        saved = _load_saved(load_baseline, project_dir, {str(path): source}, baseline_settings)
         journal = _open_journal(resume, project_dir, {str(path): source}, resume_settings)
         try:
             result = run(
@@ -1216,11 +1318,12 @@ def run_mutation(
                 marker=marker,
                 self_check=self_check,
                 journal=journal,
+                saved=saved,
             )
         finally:
             if journal is not None:
                 journal.close()
-    except (SourceOutsideProject, SourceWriteFailed, JournalRefused) as error:
+    except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
@@ -1440,13 +1543,15 @@ def run_mutation_paths(
     resume: str | None = None,
     resume_settings: Mapping[str, str] | None = None,
     shard: Shard | None = None,
+    load_baseline: str | None = None,
+    baseline_settings: Mapping[str, str] | None = None,
 ) -> int:
     """Mutate several `.gd` files against one project in a single pass — the baseline runs **once**
     and the score is aggregated across every file, with one merged report. Same return
     codes as `run_mutation`. Every source is loaded/validated before anything runs (a bad file fails
     fast). With `jobs`, every file's mutants share one pool of workers, and `resume` journals the
-    run, as `run_mutation` describes, and so does `shard`: the slices are taken over every file's
-    mutants together."""
+    run, as `run_mutation` describes, and so do `shard` (the slices are taken over every file's
+    mutants together) and `load_baseline`."""
     sources: dict[str, str] = {}
     for source_path in source_paths:
         source = _load_gdscript(source_path)
@@ -1469,6 +1574,7 @@ def run_mutation_paths(
     if shard is not None:
         adapter, count = _shard_scoped(adapter, sources, project_dir, shard)
     try:
+        saved = _load_saved(load_baseline, project_dir, sources, baseline_settings)
         journal = _open_journal(resume, project_dir, sources, resume_settings)
         try:
             runs = run_paths(
@@ -1485,11 +1591,12 @@ def run_mutation_paths(
                 marker=marker,
                 self_check=self_check,
                 journal=journal,
+                saved=saved,
             )
         finally:
             if journal is not None:
                 journal.close()
-    except (SourceOutsideProject, SourceWriteFailed, JournalRefused) as error:
+    except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
@@ -1966,9 +2073,29 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         help="run only the k-th of n slices of the mutants (1 <= k <= n, for example 2/4), so n "
         "machines can split one run with nothing passed between them. Mutants are sorted and dealt "
         "out round-robin, after --since and every other filter, so each one is in exactly one "
-        "slice, and slices differ in size by at most one. Each machine runs its own baseline "
-        "(and coverage analysis), writes its own report, and its score and counts cover only its "
-        "slice. A --resume journal belongs to one slice",
+        "slice, and slices differ in size by at most one. Each machine runs its own baseline, "
+        "and its own coverage analysis unless it is given --load-baseline, writes its own report, "
+        "and its score and counts cover only its slice. A --resume journal belongs to one slice",
+    )
+    run_parser.add_argument(
+        "--save-baseline",
+        metavar="FILE",
+        help="run the unmutated baseline, and coverage analysis's marker run when it is on, over "
+        "every mutant of the run, save what they found in FILE, and stop: no mutant runs and no "
+        "report is written. The baseline runs in an isolated copy of the project, as under --jobs. "
+        "Cannot be combined with --shard, --load-baseline, --resume, --json, --html or --report",
+    )
+    run_parser.add_argument(
+        "--load-baseline",
+        metavar="FILE",
+        help="take the coverage map from FILE, which --save-baseline wrote, instead of running "
+        "coverage analysis's marker run, so n --shard slices pay for it once. The unmutated "
+        "baseline still runs and must pass. FILE is refused (exit 2) if that baseline ran a "
+        "different number of tests, or FILE was written by another gdmutant version, for "
+        "different sources, with a script or shader in the project changed since (tests "
+        "included; scenes, resources and project.godot are not checked), or under different "
+        "--runner, --tests, --godot, --command, --coverage-analysis, --exclude-tests or --since "
+        "settings, or with another Godot version",
     )
     run_parser.add_argument(
         "--jobs",
@@ -2195,6 +2322,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             if shard is None:
                 print(f"error: {SHARD_USAGE}", file=sys.stderr)
                 return 2
+        if args.save_baseline is not None:
+            # A saved baseline is for every slice and runs no mutant, so a flag that picks a slice,
+            # loads another file, resumes mutant verdicts or writes a report of them has nothing to
+            # act on. Refused rather than ignored, since each one asks for something this run will
+            # not do.
+            clashing = [
+                flag
+                for flag, value in (
+                    ("--shard", args.shard),
+                    ("--load-baseline", args.load_baseline),
+                    ("--resume", args.resume),
+                    ("--json", args.json_path),
+                    ("--html", args.html_path),
+                    ("--report", args.report),
+                )
+                if value is not None
+            ]
+            if clashing:
+                print(
+                    "error: --save-baseline runs no mutant, so it cannot be combined with "
+                    f"{', '.join(clashing)}",
+                    file=sys.stderr,
+                )
+                return 2
         # Excludes are additive: any .gdmutant.toml `exclude` list plus every --exclude on the CLI
         # (both narrow a directory target; neither can drop an explicitly named file).
         config_exclude = config.get("exclude")
@@ -2234,18 +2385,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not files:
             print("error: no parseable .gd files in the given path(s)", file=sys.stderr)
             return 2
-        if shard is not None:
+        # The first flag that needs every machine to name each file the same way, if any.
+        shared = next(
+            (
+                flag
+                for flag, value in (
+                    ("--shard", shard),
+                    ("--save-baseline", args.save_baseline),
+                    ("--load-baseline", args.load_baseline),
+                )
+                if value is not None
+            ),
+            None,
+        )
+        if shared is not None:
             # A source outside the project is named by its full path on this machine, which can
-            # sort differently on another, so the slices could overlap or leave a mutant out.
-            # Refuse it, as `--jobs` above 1 does.
+            # sort differently on another, so the slices could overlap or leave a mutant out, and
+            # a saved coverage map could not find it. Refuse it, as `--jobs` above 1 does.
             shard_project = args.project or _default_project_dir(args.source, files)
             for shard_file in files:
                 try:
                     _project_relative(
                         shard_file,
                         shard_project,
-                        why="--shard cannot name it the same way on every machine",
-                        fix="drop --shard",
+                        why=f"{shared} cannot name it the same way on every machine",
+                        fix=f"drop {shared}",
                     )
                 except SourceOutsideProject as error:
                     print(f"error: {error}", file=sys.stderr)
@@ -2297,6 +2461,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ("--coverage-self-check", args.coverage_self_check, str(SELF_CHECK_SAMPLE)),
                     ("--exclude-tests", exclude_tests, []),
                     ("--resume", args.resume, None),
+                    ("--save-baseline", args.save_baseline, None),
+                    ("--load-baseline", args.load_baseline, None),
                 )
                 if value != default
             ]
@@ -2426,6 +2592,56 @@ def main(argv: Sequence[str] | None = None) -> int:
                         f"{args.tests}, so it leaves nothing out",
                         file=sys.stderr,
                     )
+        progress_style = _resolve_progress_style(args.progress_style)
+        coverage = CoverageAnalysis(args.coverage_analysis)
+        # Coverage analysis runs Godot once to register its recorder in the marked copy, with
+        # every runner, so it takes the executable from --godot even under --runner command.
+        marker = GDScriptMarker(godot=args.godot)
+        # Whatever can change a verdict, so a journal is resumed only under the same.
+        resume_settings = {
+            "runner": args.runner,
+            "tests": args.tests,
+            "godot": args.godot,
+            # Only when Godot runs at all: `--runner command` users may not have one.
+            "godot-version": _godot_version(args.godot, project_dir)
+            if (args.resume, args.save_baseline, args.load_baseline) != (None, None, None)
+            and (args.runner != "command" or args.coverage_analysis != "off")
+            else "not used",
+            "command": args.test_command or "",
+            "timeout": str(args.timeout),
+            # One journal per slice: another slice's verdicts are not this run's mutants.
+            "shard": "none" if shard is None else str(shard),
+            "coverage-analysis": args.coverage_analysis,
+            "coverage-self-check": args.coverage_self_check,
+            "exclude-tests": json.dumps(exclude_tests),
+            "since": json.dumps(
+                None
+                if changed is None
+                else {source_key(f, project_dir): sorted(ls) for f, ls in changed.items()},
+                sort_keys=True,
+            ),
+        }
+        # What a saved baseline must match: the journal's settings, less the three a slice may set
+        # for itself. Which slice it is, `--timeout` (each slice measures its own budget from its
+        # own baseline) and the self-check sample (each slice samples its own mutants).
+        baseline_settings = {
+            name: value
+            for name, value in resume_settings.items()
+            if name not in ("shard", "timeout", "coverage-self-check")
+        }
+        if args.save_baseline is not None:
+            return save_baseline(
+                files,
+                project_dir,
+                runner,
+                args.save_baseline,
+                changed=changed,
+                progress_style=progress_style,
+                coverage=coverage,
+                marker=marker,
+                godot_file_logging=args.godot_file_logging,
+                baseline_settings=baseline_settings,
+            )
         common = {
             "timeout": args.timeout,
             "json_path": args.json_path,
@@ -2436,38 +2652,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "jobs_auto": args.jobs_auto,
             "godot_file_logging": args.godot_file_logging,
             "step_summary": _wants_step_summary(args.report),
-            "progress_style": _resolve_progress_style(args.progress_style),
-            "coverage": CoverageAnalysis(args.coverage_analysis),
+            "progress_style": progress_style,
+            "coverage": coverage,
             "self_check": self_check,
-            # Coverage analysis runs Godot once to register its recorder in the marked copy, with
-            # every runner, so it takes the executable from --godot even under --runner command.
-            "marker": GDScriptMarker(godot=args.godot),
+            "marker": marker,
             "resume": args.resume,
             "shard": shard,
-            # Whatever can change a verdict, so a journal is resumed only under the same.
-            "resume_settings": {
-                "runner": args.runner,
-                "tests": args.tests,
-                "godot": args.godot,
-                # Only when Godot runs at all: `--runner command` users may not have one.
-                "godot-version": _godot_version(args.godot, project_dir)
-                if args.resume is not None
-                and (args.runner != "command" or args.coverage_analysis != "off")
-                else "not used",
-                "command": args.test_command or "",
-                "timeout": str(args.timeout),
-                # One journal per slice: another slice's verdicts are not this run's mutants.
-                "shard": "none" if shard is None else str(shard),
-                "coverage-analysis": args.coverage_analysis,
-                "coverage-self-check": args.coverage_self_check,
-                "exclude-tests": json.dumps(exclude_tests),
-                "since": json.dumps(
-                    None
-                    if changed is None
-                    else {source_key(f, project_dir): sorted(ls) for f, ls in changed.items()},
-                    sort_keys=True,
-                ),
-            },
+            "resume_settings": resume_settings,
+            "load_baseline": args.load_baseline,
+            "baseline_settings": baseline_settings,
         }
         if len(files) == 1:
             return run_mutation(files[0], project_dir, runner, **common)

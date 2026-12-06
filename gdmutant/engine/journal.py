@@ -48,6 +48,62 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def run_identity(
+    project_dir: str,
+    sources: Mapping[str, str],
+    settings: Mapping[str, str],
+    scripts: Iterable[str],
+) -> dict[str, Any]:
+    """What a run's verdicts depend on, as the ``sources``, ``scripts`` and ``settings`` of a
+    header: a hash of each source to mutate, a hash of every other script in `scripts` (tests
+    included), and the settings that can change a verdict.
+
+    A journal and a saved baseline (`engine.saved_baseline`) both record this, and both compare it
+    with `identity_differences`, so the two refuse a changed project for the same reasons."""
+    keys = {source_key(p, project_dir) for p in sources}
+    return {
+        "sources": {source_key(p, project_dir): _digest(t.encode()) for p, t in sources.items()},
+        "scripts": {
+            key: _file_digest(file)
+            for file in scripts
+            if (key := source_key(file, project_dir)) not in keys
+        },
+        "settings": dict(settings),
+    }
+
+
+def identity_differences(
+    found: Mapping[str, Any], expected: Mapping[str, Any]
+) -> tuple[list[str], bool]:
+    """Every way the `run_identity` recorded in `found` differs from `expected`, in words, and
+    whether a source to mutate is among them (only that can be a mutant a killed run left behind).
+    """
+    sources = found.get("sources")
+    recorded: dict[str, str] = sources if isinstance(sources, dict) else {}
+    differences = []
+    changed: list[str] = []
+    if sorted(recorded) != sorted(expected["sources"]):
+        differences.append(
+            f"it mutated {', '.join(sorted(recorded))}, and this run mutates "
+            f"{', '.join(sorted(expected['sources']))}"
+        )
+    else:
+        changed = _file_differences(recorded, expected["sources"])
+    scripts = found.get("scripts")
+    differences += (
+        changed
+        + _file_differences(scripts if isinstance(scripts, dict) else {}, expected["scripts"])
+        + _setting_differences(found.get("settings"), expected["settings"])
+    )
+    return differences, bool(changed)
+
+
+def mutant_key(project_dir: str, mutant: Mutant) -> str:
+    """`mutant` as a journal or a saved baseline names it: its file relative to `project_dir`, its
+    span, and what it does. Nothing in it depends on where the project sits on disk."""
+    return _mutant_key(source_key(mutant.path, project_dir), mutant)
+
+
 def _mutant_key(source: str, mutant: Mutant) -> str:
     span = mutant.span
     return json.dumps(
@@ -107,20 +163,11 @@ class Journal:
         for anything else, or is not a gdmutant journal, and then leaves that file as it was.
         `scripts` lists the project's scripts, tests included, which must be unchanged too.
         """
-        keys = {source_key(p, project_dir) for p in sources}
         header = {
             "journal": _KIND,
             "format": FORMAT,
             "gdmutant": version,
-            "sources": {
-                source_key(p, project_dir): _digest(t.encode()) for p, t in sources.items()
-            },
-            "scripts": {
-                key: _file_digest(file)
-                for file in scripts
-                if (key := source_key(file, project_dir)) not in keys
-            },
-            "settings": dict(settings),
+            **run_identity(project_dir, sources, settings, scripts),
         }
         target = Path(path)
         lines, cut = _lines(target)
@@ -166,7 +213,7 @@ class Journal:
             self._handle.close()
 
     def _key(self, mutant: Mutant) -> str:
-        return _mutant_key(source_key(mutant.path, self._project_dir), mutant)
+        return mutant_key(self._project_dir, mutant)
 
     def _append(self, entry: dict[str, Any]) -> None:
         # Once a write fails, no later one may follow it, or a half line ends up mid-file.
@@ -238,23 +285,7 @@ def _check_header(path: str, line: str, expected: dict[str, Any]) -> None:
             f"{expected['gdmutant']}. Its verdicts may not match this version's. Delete it, or "
             "name a new journal, to start over."
         )
-    sources = found.get("sources")
-    recorded: dict[str, str] = sources if isinstance(sources, dict) else {}
-    differences = []
-    changed: list[str] = []
-    if sorted(recorded) != sorted(expected["sources"]):
-        differences.append(
-            f"it mutated {', '.join(sorted(recorded))}, and this run mutates "
-            f"{', '.join(sorted(expected['sources']))}"
-        )
-    else:
-        changed = _file_differences(recorded, expected["sources"])
-    scripts = found.get("scripts")
-    differences += (
-        changed
-        + _file_differences(scripts if isinstance(scripts, dict) else {}, expected["scripts"])
-        + _setting_differences(found.get("settings"), expected["settings"])
-    )
+    differences, changed = identity_differences(found, expected)
     if differences:
         # Only a changed source can be a mutant a killed run left behind.
         restore = (

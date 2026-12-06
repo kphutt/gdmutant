@@ -637,9 +637,9 @@ _SHARD_HELP = (
     "run only the k-th of n slices of the mutants (1 <= k <= n, for example 2/4), so n machines "
     "can split one run with nothing passed between them. Mutants are sorted and dealt out "
     "round-robin, after --since and every other filter, so each one is in exactly one slice, and "
-    "slices differ in size by at most one. Each machine runs its own baseline (and coverage "
-    "analysis), writes its own report, and its score and counts cover only its slice. A --resume "
-    "journal belongs to one slice"
+    "slices differ in size by at most one. Each machine runs its own baseline, and its own "
+    "coverage analysis unless it is given --load-baseline, writes its own report, and its score "
+    "and counts cover only its slice. A --resume journal belongs to one slice"
 )
 
 

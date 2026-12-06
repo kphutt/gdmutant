@@ -37,7 +37,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from gdmutant.engine.adapter import Adapter
 from gdmutant.engine.coverage import (
@@ -54,7 +54,7 @@ from gdmutant.engine.coverage import (
     uncovered,
     window_problems,
 )
-from gdmutant.engine.journal import Journal, JournalRefused
+from gdmutant.engine.journal import Journal, JournalRefused, mutant_key
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
 from gdmutant.engine.runner import (
@@ -68,6 +68,12 @@ from gdmutant.engine.runner import (
     allow_commands,
     commands_stopping,
     stop_running_commands,
+)
+from gdmutant.engine.saved_baseline import (
+    MutantCoverage,
+    SavedBaseline,
+    SavedBaselineRefused,
+    SavedCoverage,
 )
 
 # Per-mutant time budget, derived from the baseline run so a hanging mutant is cut off in seconds
@@ -778,6 +784,7 @@ def run(
     marker: Marker | None = None,
     self_check: int | None = SELF_CHECK_SAMPLE,
     journal: Journal | None = None,
+    saved: SavedBaseline | None = None,
 ) -> MutationRun:
     """Run the full mutation pass over `source` (the contents of `path`) using `runner`.
 
@@ -831,16 +838,24 @@ def run(
 
     `journal`, when given, records each verdict as it lands, and supplies the verdicts an earlier
     run of the same sources already recorded, which are not run again. The baseline always runs.
+
+    `saved` (``--load-baseline``) is a coverage map `measure` worked out for a run of the same
+    project: with it, the marker run does not run, and what it would find is taken from the map
+    instead (docs/decisions/0029). The unmutated suite still runs here, and must be green. Raises
+    `SavedBaselineRefused` when that suite ran a different number of tests than the one the map was
+    saved with, or the map was made under another mode or has no entry for one of this run's
+    mutants.
     """
     if _runs_in_parallel(path, project_dir, jobs, jobs_auto):
         _project_relative(path, project_dir)  # refuse a source with no place in the copies, now
-    budget, baseline_tests = _run_baseline(
+    budget, baseline = _baseline(
         project_dir,
         (path,),
         runner,
         timeout,
         progress,
         adapter,
+        saved,
         isolated=_baseline_needs_isolation(project_dir, (path,), jobs, jobs_auto),
     )
     mutants, plans = _coverage_plans(
@@ -852,8 +867,9 @@ def run(
         coverage,
         marker,
         self_check,
-        baseline_tests,
+        baseline.tests,
         progress,
+        saved,
     )
     _budget_note(budget, plans, progress)
     clock = _Progress(emit=progress, style=progress_style)
@@ -1031,19 +1047,84 @@ def _baseline_project(
             adapter.release_copy(token)
 
 
-def _run_baseline(
+def _baseline(
     project_dir: str,
     sources: tuple[str, ...],
     runner: Runner,
     timeout: float | None,
     progress: Callable[[str], None] | None,
     adapter: Adapter,
+    saved: SavedBaseline | None,
     *,
     isolated: bool,
-) -> tuple[TimeBudget, int]:
-    """Run the unmutated suite once. Returns ``(budget, baseline_tests)``: the per-mutant time
-    budget (derived from this run unless `timeout` overrides) and the number of tests the baseline
-    ran, which the coverage marker run must match.
+) -> tuple[TimeBudget, Baseline]:
+    """Run the unmutated suite, and return the run's per-mutant time budget and its `Baseline`.
+
+    Shared by `run` and `run_paths`, so the one-file and many-file runs hold a loaded map to the
+    same rule. With `saved` (``--load-baseline``) the suite still runs here, with every check
+    `_run_baseline` makes, because a green suite on the machine that saved the map says nothing
+    about this one: an addon, an import cache or an environment variable can differ, and a red
+    suite here would score every mutant killed (FG-3.3). It must also run as many tests as the
+    suite the map was made from, or the map does not describe this suite, and `SavedBaselineRefused`
+    is raised. Only the marker run is skipped.
+    """
+    found = _run_baseline(project_dir, sources, runner, progress, adapter, isolated=isolated)
+    if saved is not None and saved.tests != found.tests:
+        raise SavedBaselineRefused(
+            f"the unmutated suite ran {found.tests} tests here, and {saved.tests} where the saved "
+            "baseline was made, so its coverage map does not describe this suite. Check that both "
+            "machines are set up the same way, then save it again with --save-baseline."
+        )
+    return _baseline_budget(found, found.wall, timeout), found
+
+
+def _prepare_runner(
+    runner: Runner, project_dir: str, progress: Callable[[str], None] | None
+) -> None:
+    """Run the runner's one-time setup, if it has one. A runner with nothing to prepare simply isn't
+    `Preparable`, so the engine stays language-neutral.
+
+    Raises `BaselineFailed` if it fails: a runner that cannot even prepare is a setup error."""
+    if not isinstance(runner, Preparable):
+        return
+    if progress is not None:
+        # Name the wait. This step is a cold-checkout asset import for the Godot runners, which
+        # on a real game runs for minutes with nothing on screen — the shape a first-time user
+        # reads as a hung tool. The engine stays language-neutral by describing the *cost*, not
+        # what the setup is.
+        progress("preparing the project (one-time; on a fresh checkout this can take minutes)")
+    try:
+        runner.prepare(project_dir)
+    except Exception as error:  # a runner that can't even prepare is a setup error
+        raise BaselineFailed(f"could not prepare {project_dir!r}: {error}") from error
+
+
+def _warn_uncompiled(others: Sequence[str]) -> None:
+    """Warn that `others`, files that are not being mutated, did not compile in the baseline.
+
+    Not refused: a broken addon may be one nobody can fix. Printed even under --progress none."""
+    if not others:
+        return
+    with suppress(OSError, ValueError):  # stderr gone or closed (ValueError)
+        print(
+            f"warning: in the unmutated project, these files did not compile: "
+            f"{', '.join(others)}. The tests that load them did not run, so a mutant only "
+            "they would catch is reported as surviving.",
+            file=sys.stderr,
+        )
+
+
+def _run_baseline(
+    project_dir: str,
+    sources: tuple[str, ...],
+    runner: Runner,
+    progress: Callable[[str], None] | None,
+    adapter: Adapter,
+    *,
+    isolated: bool,
+) -> Baseline:
+    """Run the unmutated suite once, and return what it measured: the test count the coverage
+    marker run must match, and the times the per-mutant budget is derived from (`_baseline_budget`).
     Raises `BaselineFailed` if the suite can't run or is red (FG-3.3), or if one of `sources`, the
     files to mutate, did not compile. Any other file that did not compile is only warned about.
 
@@ -1053,19 +1134,8 @@ def _run_baseline(
     engine never has to know what the isolation consists of (NF-3). The run is otherwise identical
     either way, deliberately: one baseline, one set of guards below, one message per failure."""
     # One-time setup (e.g. a Godot import scan) runs BEFORE the clock starts, so its cost never
-    # inflates the baseline wall-clock that derives per-mutant timeouts and the ETA. A
-    # runner with nothing to prepare simply isn't Preparable — the engine stays language-neutral.
-    if isinstance(runner, Preparable):
-        if progress is not None:
-            # Name the wait. This step is a cold-checkout asset import for the Godot runners, which
-            # on a real game runs for minutes with nothing on screen — the shape a first-time user
-            # reads as a hung tool. The engine stays language-neutral by describing the *cost*, not
-            # what the setup is.
-            progress("preparing the project (one-time; on a fresh checkout this can take minutes)")
-        try:
-            runner.prepare(project_dir)
-        except Exception as error:  # a runner that can't even prepare is a setup error
-            raise BaselineFailed(f"could not prepare {project_dir!r}: {error}") from error
+    # inflates the baseline wall-clock that derives per-mutant timeouts and the ETA.
+    _prepare_runner(runner, project_dir, progress)
     if progress is not None:
         progress("running the unmutated (baseline) suite ...")
     # The note names the isolated copy in every failure below. Built once here so no branch can
@@ -1123,19 +1193,42 @@ def _run_baseline(
             "check that the runner is pointed at your tests (--tests, or --command for a "
             f"custom harness) and that the suite runs on its own.{where}"
         )
-    if others := [file for file in uncompiled if file not in mutated]:
-        # Not refused: a broken addon may be one nobody can fix. Printed even under --progress none.
-        with suppress(OSError, ValueError):  # stderr gone or closed (ValueError)
-            print(
-                f"warning: in the unmutated project, these files did not compile: "
-                f"{', '.join(others)}. The tests that load them did not run, so a mutant only "
-                "they would catch is reported as surviving.",
-                file=sys.stderr,
-            )
-    return _baseline_budget(baseline, baseline_secs, timeout), baseline.tests
+    _warn_uncompiled([file for file in uncompiled if file not in mutated])
+    return Baseline(
+        tests=baseline.tests,
+        wall=baseline_secs,
+        reported_time=baseline.reported_time,
+        file_times=baseline.file_times,
+    )
 
 
-def _baseline_budget(baseline: SuiteResult, wall: float, timeout: float | None) -> TimeBudget:
+@dataclass(frozen=True)
+class Baseline:
+    """What the unmutated baseline measured, which is everything a run needs from it.
+
+    `wall` is its wall-clock, `reported_time` the test time its own report gave, and `file_times`
+    that report's time per test file: the per-mutant time budget is worked out from these three.
+    `tests` is how many tests it ran, which the coverage marker run must match, and so must a
+    loaded map's.
+    """
+
+    tests: int
+    wall: float
+    reported_time: float
+    file_times: Mapping[str, float]
+
+
+class _Timed(Protocol):
+    """What `_baseline_budget` reads: the `Baseline` the unmutated suite measured."""
+
+    @property
+    def reported_time(self) -> float: ...
+
+    @property
+    def file_times(self) -> Mapping[str, float]: ...
+
+
+def _baseline_budget(baseline: _Timed, wall: float, timeout: float | None) -> TimeBudget:
     """The run's `TimeBudget`, read off the baseline that just finished.
 
     This is the whole measurement the budget rests on, and it costs nothing extra: the baseline had
@@ -1268,6 +1361,7 @@ def _coverage_plans(
     self_check: int | None,
     baseline_tests: int,
     progress: Callable[[str], None] | None,
+    saved: SavedBaseline | None = None,
 ) -> tuple[dict[str, list[Mutant]] | None, _RunCoverage | None]:
     """With coverage analysis on, every file's mutants and the run's `_RunCoverage`. With it off,
     ``(None, None)``, and the run is exactly what it always was.
@@ -1275,10 +1369,33 @@ def _coverage_plans(
     Shared by `run` and `run_paths`, so the one-file and many-file runs cannot differ in what they
     check. The mutants are generated here, once, before any runs, because the marker run needs all
     of them up front, and they are handed on so no file's mutants are generated twice.
+
+    With `saved` (``--load-baseline``), what the marker run would find is read from its coverage
+    map instead, and no marker run happens. Either way the self-check sample is taken here, over
+    this run's own mutants, so a slice that loaded the map samples exactly what one that ran the
+    marker run itself would.
     """
     if coverage is CoverageAnalysis.OFF:
         return None, None
-    if marker is None or not isinstance(runner, MarkerRunnable):
+    _coverage_refusals(runner, marker, coverage, saved)
+    mutants = {
+        path: adapter.generate_mutants(path, source, catalog) for path, source in sources.items()
+    }
+    files = {path: (sources[path], mutants[path]) for path in sources}
+    rel, classified = _classification(
+        project_dir, files, runner, marker, coverage, baseline_tests, progress, saved
+    )
+    return mutants, _plans(files, rel, classified, self_check, progress)
+
+
+def _coverage_refusals(
+    runner: Runner, marker: Marker | None, coverage: CoverageAnalysis, saved: SavedBaseline | None
+) -> None:
+    """Refuse coverage analysis this run cannot do, before any mutant is generated.
+
+    The same for a marker run and a saved map, except that a saved map needs no marker: a run that
+    cannot select is refused whether or not the map it would select from was saved elsewhere."""
+    if saved is None and (marker is None or not isinstance(runner, MarkerRunnable)):
         # Both are wiring, not user input, so this is not expected to happen. It is still loud:
         # quietly running without markers would report no "no coverage" mutants and look fine.
         raise CoverageRunFailed(
@@ -1295,18 +1412,87 @@ def _coverage_plans(
             "--coverage-analysis per-file needs a runner that can run a named list of test files, "
             "and this one cannot. Use --coverage-analysis all for the no coverage verdict, or off."
         )
-    mutants = {
-        path: adapter.generate_mutants(path, source, catalog) for path, source in sources.items()
+
+
+def _classification(
+    project_dir: str,
+    files: dict[str, tuple[str, list[Mutant]]],
+    runner: Runner,
+    marker: Marker | None,
+    coverage: CoverageAnalysis,
+    baseline_tests: int,
+    progress: Callable[[str], None] | None,
+    saved: SavedBaseline | None,
+) -> tuple[dict[str, str], _Classified]:
+    """Each file's path relative to the project, and what coverage analysis found for every one of
+    `files`' mutants: from a marker run, or from `saved`'s coverage map when it is given.
+    `_coverage_refusals` must have passed first."""
+    rel = {
+        path: _project_relative(
+            path,
+            project_dir,
+            why="coverage analysis cannot mark it in a copy of the project",
+            fix="turn coverage analysis off (--coverage-analysis off)",
+        )
+        for path in files
     }
-    return mutants, _coverage_pass(
+    if saved is not None:
+        classified = _saved_classification(project_dir, files, saved, coverage)
+        if progress is not None:
+            progress("using the saved coverage map, so the marker run does not run again ...")
+        return rel, classified
+    assert marker is not None and isinstance(runner, MarkerRunnable)  # `_coverage_refusals`
+    return rel, _coverage_pass(
         project_dir,
-        {path: (sources[path], mutants[path]) for path in sources},
+        rel,
+        files,
         runner,
         marker,
-        self_check,
         baseline_tests,
         progress,
         per_file=coverage is CoverageAnalysis.PER_FILE,
+    )
+
+
+def _saved_classification(
+    project_dir: str,
+    files: dict[str, tuple[str, list[Mutant]]],
+    saved: SavedBaseline,
+    coverage: CoverageAnalysis,
+) -> _Classified:
+    """What `saved`'s coverage map says about each of `files`' mutants, as a `_Classified`.
+
+    Refused (`SavedBaselineRefused`) when the map was made under another coverage mode, or holds no
+    entry for one of these mutants. Neither may quietly read as "run the whole suite": that would
+    look exactly like a run that worked."""
+    found = saved.coverage
+    if found is None or found.mode != coverage.value:
+        raise SavedBaselineRefused(
+            "the saved baseline was made with --coverage-analysis "
+            f"{'off' if found is None else found.mode}, and this run asks for {coverage.value}. "
+            "Save it again with the same setting."
+        )
+    entries: dict[str, list[MutantCoverage]] = {
+        path: [found.find(project_dir, mutant) for mutant in mutants]
+        for path, (_, mutants) in files.items()
+    }
+    return _Classified(
+        spots={path: tuple(entry.spot for entry in found_) for path, found_ in entries.items()},
+        missed={
+            path: frozenset(index for index, entry in enumerate(found_) if not entry.reached)
+            for path, found_ in entries.items()
+        },
+        selected={
+            path: {
+                index: entry.files
+                for index, entry in enumerate(found_)
+                if found.selecting and entry.reached and entry.files is not None
+            }
+            for path, found_ in entries.items()
+        },
+        selecting=found.selecting,
+        test_files=found.test_files,
+        order_dependent=found.order_dependent,
     )
 
 
@@ -1371,6 +1557,29 @@ class _RunCoverage:
     files: dict[str, _FileCoverage]
     test_files: int = 0
     order_dependent: int = 0
+
+
+@dataclass(frozen=True)
+class _Classified:
+    """What coverage analysis found for every mutant of a run, before any is sampled.
+
+    Keyed by source path, then by index into that file's mutants: `spots` is the marker spot of
+    each (``None`` when none could be placed), `missed` the mutants no test reaches, and `selected`
+    the test files that reach a mutant, for each mutant whose files can be trusted. `selecting` is
+    whether a per-file map was built at all, `test_files` how many test files the suite has, and
+    `order_dependent` the spots the two marker passes disagreed about. Without a per-file map those
+    two are 0 and empty. Every field is given each time, so neither source can leave one out.
+
+    One shape for both sources of the answer, a marker run (`_coverage_pass`) and a saved map
+    (`_saved_classification`), so everything after it (`_plans`) cannot tell them apart.
+    """
+
+    spots: dict[str, tuple[int | None, ...]]
+    missed: dict[str, frozenset[int]]
+    selected: dict[str, dict[int, tuple[str, ...]]]
+    selecting: bool
+    test_files: int
+    order_dependent: frozenset[int]
 
 
 def _reverse_pass(
@@ -1450,15 +1659,16 @@ def _reverse_pass(
 
 def _coverage_pass(
     project_dir: str,
+    rel: dict[str, str],
     files: dict[str, tuple[str, list[Mutant]]],
     runner: MarkerRunnable,
     marker: Marker,
-    self_check: int | None,
     baseline_tests: int,
     progress: Callable[[str], None] | None,
     per_file: bool,
-) -> _RunCoverage:
-    """The marker run: mark a throwaway copy, run the suite there, and decide what each mutant does.
+) -> _Classified:
+    """The marker run: mark a throwaway copy, run the suite there, and say what it found about each
+    mutant. `rel` names each file the way the copy holds it.
 
     With `per_file` off this is step 2 of docs/decisions/0017: one forward pass, and a mutant whose
     spot no test reached gets `Verdict.NO_COVERAGE`. With it on, a second pass runs the same files
@@ -1470,15 +1680,6 @@ def _coverage_pass(
     listing each one that failed. The copy is deleted before this returns unless something still
     holds a file in it (`_scratch_dir`), and the project itself is never touched.
     """
-    rel = {
-        path: _project_relative(
-            path,
-            project_dir,
-            why="coverage analysis cannot mark it in a copy of the project",
-            fix="turn coverage analysis off (--coverage-analysis off)",
-        )
-        for path in files
-    }
     forward_label = _FORWARD if per_file else _ONE_PASS
     if progress is not None:
         progress("running the suite once with coverage markers ...")
@@ -1491,7 +1692,7 @@ def _coverage_pass(
                 # The adapter owns the recorder; the runner owns how its framework announces that a
                 # test file started. Installing the hook here, once the copy is marked, is what
                 # keeps those two halves from having to know about each other.
-                assert isinstance(runner, FileSelecting)  # checked in `_coverage_plans`
+                assert isinstance(runner, FileSelecting)  # checked in `_coverage_refusals`
                 runner.install_windows(str(copy), marked.recorder_dir)
         except Exception as error:
             raise CoverageRunFailed(
@@ -1514,34 +1715,24 @@ def _coverage_pass(
         assert not isinstance(hits, HitsUnreadable)  # _require_clean raises on that
         reverse = None
         if per_file:
-            assert isinstance(runner, FileSelecting)  # checked in `_coverage_plans`
+            assert isinstance(runner, FileSelecting)  # checked in `_coverage_refusals`
             reverse = _reverse_pass(copy, hits_path, runner, hits, baseline_tests, progress)
     coverage_map = build_map(hits, reverse) if reverse is not None else None
-    return _plans_from_map(
-        files, rel, hits.spots, marked.placements, coverage_map, self_check, progress
-    )
+    return _classify(files, rel, hits.spots, marked.placements, coverage_map)
 
 
-def _plans_from_map(
+def _classify(
     files: dict[str, tuple[str, list[Mutant]]],
     rel: dict[str, str],
     reached: frozenset[int],
     placements: Mapping[str, tuple[int | None, ...]],
     coverage_map: CoverageMap | None,
-    self_check: int | None,
-    progress: Callable[[str], None] | None,
-) -> _RunCoverage:
-    """Turn the marker run's map into one `MutantPlan` per mutant that needs one.
+) -> _Classified:
+    """Turn the marker run's map into a `_Classified`.
 
-    Three kinds of mutant come out of this, and the order they are decided in matters. A mutant
-    whose spot no pass reached is "no coverage" and runs nothing. A mutant whose spot has a
-    trustworthy set of test files runs only those. Every other mutant runs the whole suite, which
-    is also the entire answer when `coverage_map` is ``None`` (selection off, or refused).
-
-    The self-check samples both of the first two kinds, by the same stable hash, so the same
-    project re-checks the same mutants every run. Each sample keeps at least one mutant whenever
-    there is one to keep, because a check that quietly compared nothing is the failure it exists to
-    prevent.
+    A mutant whose spot no pass reached is missed. A mutant whose spot has a trustworthy set of
+    test files is selected, with those files. Every other mutant runs the whole suite, which is
+    also the entire answer when `coverage_map` is ``None`` (selection off, or refused).
     """
     missed = {path: uncovered(placements[rel[path]], reached) for path in files}
     selected: dict[str, dict[int, tuple[str, ...]]] = {path: {} for path in files}
@@ -1554,6 +1745,39 @@ def _plans_from_map(
                 reaching = coverage_map.select(spots[index])
                 if reaching is not None:
                     selected[path][index] = tuple(sorted(reaching))
+    return _Classified(
+        spots={path: tuple(placements[rel[path]]) for path in files},
+        missed=missed,
+        selected=selected,
+        selecting=coverage_map is not None,
+        test_files=len(coverage_map.test_files) if coverage_map is not None else 0,
+        order_dependent=coverage_map.order_dependent if coverage_map is not None else frozenset(),
+    )
+
+
+def _plans(
+    files: dict[str, tuple[str, list[Mutant]]],
+    rel: dict[str, str],
+    classified: _Classified,
+    self_check: int | None,
+    progress: Callable[[str], None] | None,
+) -> _RunCoverage:
+    """Turn what coverage analysis found into one `MutantPlan` per mutant that needs one.
+
+    Three kinds of mutant come out of this, and the order they are decided in matters. A mutant
+    whose spot no pass reached is "no coverage" and runs nothing. A mutant whose spot has a
+    trustworthy set of test files runs only those. Every other mutant runs the whole suite.
+
+    The self-check samples both of the first two kinds, by the same stable hash, so the same
+    project re-checks the same mutants every run. Each sample keeps at least one mutant whenever
+    there is one to keep, because a check that quietly compared nothing is the failure it exists to
+    prevent.
+
+    The order-dependent count is of this run's own spots, so a ``--shard`` slice that loaded a map
+    made for the whole run counts what one that ran its own marker run would.
+    """
+    missed = classified.missed
+    selected = classified.selected
     uncovered_candidates = [
         (rel[path], index, files[path][1][index])
         for path in files
@@ -1578,6 +1802,8 @@ def _plans_from_map(
         for index, chosen in selected[path].items():
             one[index] = MutantPlan(files=chosen, self_check=(rel[path], index) in selected_sample)
         plans[path] = _FileCoverage(plans=one)
+    own_spots = {spot for path in files for spot in classified.spots[path] if spot is not None}
+    order_dependent = len(classified.order_dependent & own_spots)
     if progress is not None:
         total = sum(len(mutants) for _, mutants in files.values())
         checked = len(uncovered_sample) + len(selected_sample)
@@ -1585,20 +1811,20 @@ def _plans_from_map(
             f"coverage: {len(uncovered_candidates)} of {total} mutants sit where no test reaches, "
             "so they need no run."
         ]
-        if coverage_map is not None:
+        if classified.selecting:
             everything = total - len(uncovered_candidates) - len(selected_candidates)
             lines.append(
                 f"{len(selected_candidates)} run only the test files that reach them, out of "
-                f"{len(coverage_map.test_files)}, and {everything} run the whole suite "
-                f"({len(coverage_map.order_dependent)} marked lines were reached differently in "
+                f"{classified.test_files}, and {everything} run the whole suite "
+                f"({order_dependent} marked lines were reached differently in "
                 "the two passes)."
             )
         lines.append(f"The self-check runs {checked} of them against the whole suite anyway.")
         progress(" ".join(lines))
     return _RunCoverage(
         files=plans,
-        test_files=len(coverage_map.test_files) if coverage_map is not None else 0,
-        order_dependent=len(coverage_map.order_dependent) if coverage_map is not None else 0,
+        test_files=classified.test_files,
+        order_dependent=order_dependent,
     )
 
 
@@ -2584,6 +2810,7 @@ def run_paths(
     marker: Marker | None = None,
     self_check: int | None = SELF_CHECK_SAMPLE,
     journal: Journal | None = None,
+    saved: SavedBaseline | None = None,
 ) -> dict[str, MutationRun]:
     """Mutate several files against one project — the baseline runs **once**, then each file's
     mutants run in turn. `sources` maps each file path to its contents (each held on entry,
@@ -2592,19 +2819,20 @@ def run_paths(
     (`_mutate_pooled`), and `coverage`, `marker` and `self_check` turn on coverage analysis exactly
     as they do for `run`,
     with one marker run covering every file, and `journal` records and resumes verdicts as it
-    does for `run`. Returns ``{path: MutationRun}`` in `sources` order.
+    does for `run`, and so does `saved`. Returns ``{path: MutationRun}`` in `sources` order.
     Raises `BaselineFailed` (like `run`) if the baseline can't run or is red.
     """
     parallel = [path for path in sources if _runs_in_parallel(path, project_dir, jobs, jobs_auto)]
     for path in parallel:
         _project_relative(path, project_dir)  # refuse a source with no place in the copies, now
-    budget, baseline_tests = _run_baseline(
+    budget, baseline = _baseline(
         project_dir,
         tuple(sources),
         runner,
         timeout,
         progress,
         adapter,
+        saved,
         isolated=_baseline_needs_isolation(project_dir, sources, jobs, jobs_auto),
     )
     mutants, plans = _coverage_plans(
@@ -2616,8 +2844,9 @@ def run_paths(
         coverage,
         marker,
         self_check,
-        baseline_tests,
+        baseline.tests,
         progress,
+        saved,
     )
     _budget_note(budget, plans, progress)
     clock = _Progress(emit=progress, style=progress_style)
@@ -2676,6 +2905,69 @@ def run_paths(
     # "how long did that take", and every file's mutants are part of the same wait.
     clock.finish()
     return {path: runs[path] for path in sources}
+
+
+def measure(
+    project_dir: str,
+    sources: dict[str, str],
+    runner: Runner,
+    adapter: Adapter,
+    catalog: tuple[Operator, ...] = CATALOG,
+    *,
+    progress: Callable[[str], None] | None = None,
+    coverage: CoverageAnalysis = CoverageAnalysis.OFF,
+    marker: Marker | None = None,
+) -> SavedBaseline:
+    """Run the baseline, and the marker run when `coverage` is on, and return what they found, for
+    ``--save-baseline``: the baseline's test count and the coverage map. No mutant runs.
+
+    This is the start of `run_paths` and nothing else: the same `_run_baseline`, refusals and
+    `_coverage_pass`, so a slice that loads the map gets what a slice that ran the marker run would
+    (docs/decisions/0029). Each slice still runs its own baseline, and refuses the map when that
+    baseline's test count differs. Two things differ here, both because the answer is for every
+    slice. The baseline always runs in an isolated copy, the stricter of the two places a baseline
+    can run, since a slice may run with any ``--jobs``. And the coverage map covers every mutant of
+    the run, keyed by `journal.mutant_key`, so each slice finds its own in it. The self-check is not
+    sampled here: each slice samples its own mutants when it loads the map.
+
+    Raises `BaselineFailed` (`CoverageRunFailed` included) exactly as `run_paths` does.
+    """
+    for path in sources:
+        _project_relative(
+            path,
+            project_dir,
+            why="--save-baseline cannot name its mutants the same way on every machine",
+            fix="drop --save-baseline",
+        )
+    baseline = _run_baseline(project_dir, tuple(sources), runner, progress, adapter, isolated=True)
+    if coverage is CoverageAnalysis.OFF:
+        return SavedBaseline(baseline.tests)
+    _coverage_refusals(runner, marker, coverage, None)
+    files = {
+        path: (source, adapter.generate_mutants(path, source, catalog))
+        for path, source in sources.items()
+    }
+    _, found = _classification(
+        project_dir, files, runner, marker, coverage, baseline.tests, progress, None
+    )
+    return SavedBaseline(
+        baseline.tests,
+        SavedCoverage(
+            mode=coverage.value,
+            selecting=found.selecting,
+            test_files=found.test_files,
+            order_dependent=found.order_dependent,
+            mutants={
+                mutant_key(project_dir, mutant): MutantCoverage(
+                    spot=found.spots[path][index],
+                    reached=index not in found.missed[path],
+                    files=found.selected[path].get(index),
+                )
+                for path, (_, mutants) in files.items()
+                for index, mutant in enumerate(mutants)
+            },
+        ),
+    )
 
 
 def _detect_eol(target: Path) -> str:
