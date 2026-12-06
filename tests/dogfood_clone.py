@@ -36,7 +36,11 @@ class TagNotInClone(AssertionError):
 
 
 def extract_addon_src(clone: Path, tag: str, dest: Path) -> Path:
-    """Write ``addons/gdUnit4/src`` as it was at ``tag`` into ``dest``; return that folder.
+    """Write ``addons/gdUnit4/src`` from ``tag`` into ``dest``; return that folder.
+
+    This is ``git archive``'s output, so the clone's ``.gitattributes`` ``export-ignore`` rules
+    apply: a file they name (v6.2.3 drops ``src/asserts/CLAUDE.md``) is not written. The ``.gd``
+    files the dogfood reads are all there, but the folder is not every file at the tag.
 
     Raises ``TagNotInClone`` (an assertion failure, never a skip) when the clone lacks the tag or
     the path, because a gate must not pass by skipping when its input is present but wrong.

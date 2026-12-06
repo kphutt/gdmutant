@@ -8,6 +8,7 @@ leave the clone's working tree alone, and fail (not skip) when a tag is missing.
 
 from __future__ import annotations
 
+import importlib
 import os
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 from dogfood_clone import (
     ADDON_SRC,
+    GDUNIT4_VERSIONS,
     TagNotInClone,
     extract_addon_src,
     git_env,
@@ -138,3 +140,16 @@ def test_the_odd_file_decision_uses_the_files_the_cli_keeps(tmp_path: Path) -> N
         "binary.gd",
         "broken.gd",
     ]
+
+
+def test_the_newest_dogfood_version_is_the_one_the_install_script_pins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`GDUNIT4_VERSIONS` repeats the release `scripts/install_gdunit4.py` pins, because the
+    dogfood must cover the pin. When the pin moves, this fails until the list follows it."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent.parent / "scripts"))
+    pin = importlib.import_module("install_gdunit4").PIN_VERSION
+    assert GDUNIT4_VERSIONS[-1] == pin, (
+        f"scripts/install_gdunit4.py pins {pin}, but the newest version the dogfood covers is "
+        f"{GDUNIT4_VERSIONS[-1]}: update GDUNIT4_VERSIONS in tests/dogfood_clone.py"
+    )
