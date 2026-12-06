@@ -68,12 +68,13 @@ def _sort_key(file: str, mutant: Mutant) -> tuple[str, int, int, int, int, str, 
     )
 
 
-def select(shard: Shard, mutants: Mapping[str, Sequence[Mutant]]) -> dict[str, list[Mutant]]:
-    """`shard`'s mutants of every file, each file's in the order it was given.
+def positions(shard: Shard, mutants: Mapping[str, Sequence[Mutant]]) -> dict[str, list[int]]:
+    """Where `shard`'s mutants sit in each file's own list: the indexes, in ascending order.
 
     `mutants` maps each file, named the way every machine names it (relative to the project), to
     all of that file's mutants. Every file is in the answer, with an empty list if none of its
-    mutants fall in this shard.
+    mutants fall in this shard. An index is the mutant's place in the whole run's list for its
+    file, so it is also the id an unsharded run's report gives that mutant.
     """
     order = sorted(
         ((file, index) for file, found in mutants.items() for index in range(len(found))),
@@ -81,6 +82,14 @@ def select(shard: Shard, mutants: Mapping[str, Sequence[Mutant]]) -> dict[str, l
     )
     chosen = {entry for position, entry in enumerate(order) if shard.keeps(position)}
     return {
-        file: [m for index, m in enumerate(found) if (file, index) in chosen]
+        file: [index for index in range(len(found)) if (file, index) in chosen]
         for file, found in mutants.items()
+    }
+
+
+def select(shard: Shard, mutants: Mapping[str, Sequence[Mutant]]) -> dict[str, list[Mutant]]:
+    """`shard`'s mutants of every file, each file's in the order it was given (`positions`)."""
+    return {
+        file: [mutants[file][index] for index in kept]
+        for file, kept in positions(shard, mutants).items()
     }
