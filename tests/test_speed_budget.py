@@ -101,6 +101,15 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "command, so it no longer reaches the command runner's process handling, which it does "
         "not check.",
     ),
+    (
+        "2026-12-05",
+        {"posix": (300, 0, 41), "nt": (300, 0, 41)},
+        "GM-39: 24 more real git calls by tests. One test, run for three of the user's diff "
+        "settings (none, mnemonicPrefix, noprefix), builds a throwaway origin and clone (4 calls) "
+        "and reads the changed lines of an edited file through the hook's own four git calls, "
+        "because only a real git shows how those settings change the diff header the hook "
+        "parses. It reads the clone through git's environment, so no test changes directory.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

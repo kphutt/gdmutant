@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -116,6 +117,15 @@ def test_an_added_line_that_reads_like_a_file_header_is_not_one() -> None:
     # move the following ranges to a file that was never changed.
     text = _diff("a.py", "@@ -1 +1 @@") + "+++ b/other.py\n@@ -9 +9 @@\n-x\n+y\n"
     assert baseline.parse_added_lines(text) == {"a.py": [[1, 1], [9, 9]]}
+
+
+def test_a_name_with_a_space_is_read_up_to_the_tab_git_adds_after_it() -> None:
+    # git ends the `+++` name with a tab when the name holds a space, so the tab (not the space)
+    # is where the name stops.
+    text = _diff("gdmutant/my file.py", "@@ -2 +2 @@").replace(
+        "+++ b/gdmutant/my file.py", "+++ b/gdmutant/my file.py" + chr(9)
+    )
+    assert baseline.parse_added_lines(text) == {"gdmutant/my file.py": [[2, 2]]}
 
 
 def test_a_quoted_file_name_makes_the_whole_diff_unreadable() -> None:
@@ -528,3 +538,51 @@ def test_the_script_run_with_no_arguments_runs_the_hook_itself(
         pytest.raises(_Reached),
     ):
         runpy.run_path(str(_SCRIPT), run_name="__main__")
+
+
+# --- real git: the user's own diff settings must not change what the hook reads ------------------
+
+
+def _real_git(*args: str, cwd: Path) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.mark.parametrize(
+    "diff_config",
+    [{}, {"diff.mnemonicPrefix": "true"}, {"diff.noprefix": "true"}],
+    ids=["no-config", "mnemonicPrefix", "noprefix"],
+)
+def test_real_git_reports_the_edited_line_whatever_the_users_diff_prefix_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, diff_config: dict[str, str]
+) -> None:
+    """`diff.mnemonicPrefix` and `diff.noprefix` rewrite the `+++ b/` header the parser reads.
+
+    Without explicit prefixes every file then reads as having no changed line, and the hook fails
+    with a message that names the wrong cause. This is the real git, in a throwaway clone of a
+    throwaway origin, with the user's own git settings kept out of the setup."""
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        monkeypatch.setenv(name, os.devnull)
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    (origin / "gdmutant").mkdir(parents=True)
+    (origin / "gdmutant" / "m.py").write_text("".join(f"x{n} = {n}\n" for n in range(10)), "utf-8")
+    _real_git("init", "-q", "-b", "main", cwd=origin)
+    _real_git("add", ".", cwd=origin)
+    _real_git("commit", "-q", "-m", "base", cwd=origin)
+    _real_git("clone", "-q", str(origin), str(clone), cwd=tmp_path)
+    edited = clone / "gdmutant" / "m.py"
+    lines = edited.read_text("utf-8").splitlines(keepends=True)
+    lines[4] = "x4 = 'edited'\n"
+    edited.write_text("".join(lines), "utf-8")
+
+    # Read from the clone through git's own environment, so this process never changes directory.
+    monkeypatch.setenv("GIT_DIR", str(clone / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(clone))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(diff_config)))
+    for n, (key, value) in enumerate(diff_config.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{n}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{n}", value)
+
+    assert baseline.changed_line_ranges(["gdmutant/m.py"]) == {"gdmutant/m.py": [[5, 5]]}

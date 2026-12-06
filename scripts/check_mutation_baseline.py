@@ -202,7 +202,7 @@ def parse_added_lines(diff_text: str) -> dict[str, list[list[int]]] | None:
             in_header = True
             current = None
         elif in_header and line.startswith("+++ "):
-            name = line[4:].split("	")[0]
+            name = line[4:].split("\t")[0]
             if name.startswith('"'):
                 return None
             current = name[2:] if name.startswith("b/") else None  # "/dev/null": a deleted file
@@ -246,6 +246,7 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
                 diffed = parse_added_lines(
                     _git_text(
                         ["-c", "core.quotepath=off", "diff", "-U0", "--no-color", "--no-ext-diff"]
+                        + ["--src-prefix=a/", "--dst-prefix=b/"]
                         + ["-M", merge_base, "--", "gdmutant"]
                     )
                 )
