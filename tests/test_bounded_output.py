@@ -529,21 +529,7 @@ def test_a_timed_out_commands_children_are_stopped_too(
         "    time.sleep(0.05)\n"
     ) + ("time.sleep(60)\n" if parent == "waits" else "")
     beating = threading.Event()
-    start = process_tree.start
-
-    def start_the_clock_at_the_first_beat(command: list[str], cwd: str) -> process_tree.ProcessTree:
-        tree = start(command, cwd)
-        timed_wait = tree.process.wait
-
-        def wait(timeout: float | None = None) -> int:
-            if timeout is not None:  # the run's timed wait, not the one after its kill
-                assert beating.wait(20), "the command's child never started"
-            return timed_wait(timeout)
-
-        monkeypatch.setattr(tree.process, "wait", wait)
-        return tree
-
-    monkeypatch.setattr(process_tree, "start", start_the_clock_at_the_first_beat)
+    _start_the_clock_at(beating, _runs(script), monkeypatch)
     begun = time.monotonic()
     try:
         with pytest.raises(subprocess.TimeoutExpired):
@@ -562,6 +548,49 @@ def test_a_timed_out_commands_children_are_stopped_too(
         assert beats.stat().st_size == before, "the command's child is still running"
     finally:
         _stop_if_still_beating(beats, pid_file)
+
+
+def _start_the_clock_at(
+    beating: threading.Event, own: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make the timed wait of `own`, and of no other command, start only once `beating` is set.
+    Other threads may run commands meanwhile (the live tests' workers), and keep their own waits."""
+    start = process_tree.start
+
+    def start_the_clock_at_the_first_beat(command: list[str], cwd: str) -> process_tree.ProcessTree:
+        tree = start(command, cwd)
+        if command != own:  # another thread's run: leave its wait alone
+            return tree
+        timed_wait = tree.process.wait
+
+        def wait(timeout: float | None = None) -> int:
+            if timeout is not None:  # the run's timed wait, not the one after its kill
+                assert beating.wait(20), "the command's child never started"
+            return timed_wait(timeout)
+
+        monkeypatch.setattr(tree.process, "wait", wait)
+        return tree
+
+    monkeypatch.setattr(process_tree, "start", start_the_clock_at_the_first_beat)
+
+
+def test_the_first_beat_clock_holds_only_its_own_commands_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No process starts: a stand-in `start` hands back trees whose `wait` can be told apart.
+    def original_wait(timeout: float | None = None) -> int:
+        return 0
+
+    monkeypatch.setattr(
+        process_tree,
+        "start",
+        lambda command, cwd: SimpleNamespace(process=SimpleNamespace(wait=original_wait)),
+    )
+    own = _runs("print('own')")
+    _start_the_clock_at(threading.Event(), own, monkeypatch)
+    other = process_tree.start(_runs("print('other')"), ".")
+    assert other.process.wait is original_wait
+    assert process_tree.start(list(own), ".").process.wait is not original_wait
 
 
 def _stop_if_still_beating(beats: Path, pid_file: Path) -> None:
