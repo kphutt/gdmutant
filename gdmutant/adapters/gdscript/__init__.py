@@ -39,13 +39,17 @@ def make_grammar_cache_folder() -> None:
     create it crashes with `FileExistsError`. Making it here first, idempotently, means gdtoolkit
     always finds it and never reaches its own create. The path is the one the parser itself
     computed when gdtoolkit was imported (its cache root, then the gdtoolkit version), so it
-    follows wherever gdtoolkit puts its cache. A folder that cannot be made is left to gdtoolkit:
+    follows wherever gdtoolkit puts its cache. That path is a private attribute, so a gdtoolkit
+    release without it (a string) gets nothing done here, never an error at import: it only brings
+    back gdtoolkit's own race. A folder that cannot be made is left to gdtoolkit:
     a command that never parses is not stopped by it, and one that parses gets gdtoolkit's own
     error, as before.
     """
-    folder = os.path.join(_gdparser._cache_dirpath, version("gdtoolkit"))
+    cache_root = getattr(_gdparser, "_cache_dirpath", None)
+    if not isinstance(cache_root, str):
+        return  # a gdtoolkit that keeps its cache elsewhere: leave the folder to it
     with contextlib.suppress(OSError):
-        os.makedirs(folder, exist_ok=True)
+        os.makedirs(os.path.join(cache_root, version("gdtoolkit")), exist_ok=True)
 
 
 # Before anything in this process can parse: every gdmutant parse goes through this module, and

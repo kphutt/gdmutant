@@ -29,6 +29,10 @@ REPO = Path(__file__).resolve().parent.parent
 #: worst order the race can take. A child that waits 20 seconds at a meeting point without the
 #: other arriving leaves a note, and the test fails on it, so a run where the two never met cannot
 #: pass. The wrap touches only gdtoolkit's parser module, never gdmutant's own call.
+#: Neither the 20 s meeting deadline here nor the test's 60 s `communicate` bound is seen by the
+#: suite's `WORK_LOG` wait measures: they read only literal `wait` and `wait_for` calls in parsed
+#: test code, and this string is never parsed. Both are bounds a passing run never reaches (the
+#: two children meet within a second or two of starting), and the PR that added them says so.
 _SITECUSTOMIZE = """\
 import os
 import sys
@@ -163,3 +167,20 @@ def test_a_cache_folder_that_cannot_be_made_is_left_to_gdtoolkit(
     monkeypatch.setattr(gdparser, "_cache_dirpath", str(blocker / "gdtoolkit"))
     adapter.make_grammar_cache_folder()  # must not raise
     assert blocker.is_file()
+
+
+@pytest.mark.parametrize("change", ["missing", "not a string"])
+def test_a_gdtoolkit_without_the_cache_path_gets_nothing_done_and_no_error(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cache path is a private gdtoolkit attribute, read when the adapter is imported, which
+    every command does, `--version` and `--help` included. A later gdtoolkit 4.x that drops or
+    changes it must cost only the early create, never an error at import."""
+    if change == "missing":
+        monkeypatch.delattr(gdparser, "_cache_dirpath")
+    else:
+        monkeypatch.setattr(gdparser, "_cache_dirpath", 42)
+    made: list[object] = []
+    monkeypatch.setattr(os, "makedirs", lambda *args, **kwargs: made.append(args))
+    adapter.make_grammar_cache_folder()  # must not raise
+    assert made == []
