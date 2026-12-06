@@ -184,3 +184,20 @@ def test_a_gdtoolkit_without_the_cache_path_gets_nothing_done_and_no_error(
     monkeypatch.setattr(os, "makedirs", lambda *args, **kwargs: made.append(args))
     adapter.make_grammar_cache_folder()  # must not raise
     assert made == []
+
+
+@pytest.mark.parametrize("cache_root", ["gdtoolkit", os.path.join("%LOCALAPPDATA%", "gdtoolkit")])
+def test_a_relative_cache_root_leaves_no_folder_where_the_command_ran(
+    cache_root: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """gdtoolkit's cache root is relative on a platform it does not name (``""``) and on Windows
+    with ``LOCALAPPDATA`` unset (the literal ``%LOCALAPPDATA%``). Every command imports the
+    adapter, so the early create must not leave a folder in whatever directory it ran from, which
+    may be the user's project. Only a run that parses gets gdtoolkit's own folder there, as before.
+    Recorded rather than checked on disk, since no test may change the working directory.
+    """
+    monkeypatch.setattr(gdparser, "_cache_dirpath", cache_root)
+    made: list[object] = []
+    monkeypatch.setattr(os, "makedirs", lambda *args, **kwargs: made.append(args))
+    adapter.make_grammar_cache_folder()
+    assert made == []

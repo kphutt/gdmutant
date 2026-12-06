@@ -41,13 +41,16 @@ def make_grammar_cache_folder() -> None:
     computed when gdtoolkit was imported (its cache root, then the gdtoolkit version), so it
     follows wherever gdtoolkit puts its cache. That path is a private attribute, so a gdtoolkit
     release without it (a string) gets nothing done here, never an error at import: it only brings
-    back gdtoolkit's own race. A folder that cannot be made is left to gdtoolkit:
+    back gdtoolkit's own race. So does a relative cache root (gdtoolkit's ``""`` on a platform it
+    does not name, or ``%LOCALAPPDATA%`` left unexpanded when that variable is unset), which would
+    otherwise leave a folder in whatever directory any command ran from. A folder that cannot be
+    made is left to gdtoolkit:
     a command that never parses is not stopped by it, and one that parses gets gdtoolkit's own
     error, as before.
     """
     cache_root = getattr(_gdparser, "_cache_dirpath", None)
-    if not isinstance(cache_root, str):
-        return  # a gdtoolkit that keeps its cache elsewhere: leave the folder to it
+    if not isinstance(cache_root, str) or not os.path.isabs(cache_root):
+        return  # elsewhere, or relative to wherever this runs: leave the folder to gdtoolkit
     with contextlib.suppress(OSError):
         os.makedirs(os.path.join(cache_root, version("gdtoolkit")), exist_ok=True)
 
