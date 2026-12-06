@@ -398,7 +398,9 @@ job's 4 cores. The re-test's verdicts mean:
   reach a faster test first that hangs or brings the run down.
 - **Survived:** the sweep scored a kill that a fresh cold run did not repeat. It fails the job, by
   the same rule as the drift check (2026-11-30, option (c)). Whether such a mutant is quarantined
-  instead of failing every sweep is GM-74's open decision, and this follows whatever GM-74 decides.
+  instead of failing every sweep is decided: it fails, until the test is deterministic. See the
+  rule in [Running it](../mutation-testing.md#running-it) that begins "A kill that only happens
+  under load fails every sweep".
 
 ### What a push costs
 Measured in step 3 (see [Step 3's measurement](#step-3s-measurement-no-go)). Before that, what the
@@ -618,8 +620,9 @@ and step 3 is measured: it was a no-go, so steps 4 and 5 are not built.
 - **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. This
   happened too: step 3 measured 11 to 23 s of start per shard, out of a saving of 10 to 37 s.
 - **Flaky or order-dependent witnesses.** Both give false kills, the same way they do in a cold
-  sweep. The controls, the audit and the daily cold sweep are the checks, and GM-74 decides what a
-  failed one does.
+  sweep. The controls, the audit and the daily cold sweep are the checks. A failed control voids
+  its shard's pass (next item), and a kill the audit or the cold sweep does not repeat fails the
+  sweep (see the audit paragraph).
 - **A control is killed for a real reason.** A new test can kill a last-sweep survivor, which voids
   that shard's pass. Correct, but slow; the summary names the control so it is easy to see.
 - **mutmut changes.** An upgrade can rename mutants, change the test order or record killing tests
