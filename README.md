@@ -216,7 +216,7 @@ Every input and output, and how to pin a version, is in
 
 | | Verified at every release | Expected to work |
 |---|---|---|
-| Godot | 4.7.2 | 4.3+ |
+| Godot | 4.7.2 (gdUnit4 and GUT), 4.3 (gdUnit4) | 4.3+ |
 | Runner | GUT 9.7.1, gdUnit4 6.2.3 | GUT 9.x, gdUnit4 6.x, any headless command |
 
 ## How changes are made

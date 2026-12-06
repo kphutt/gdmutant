@@ -314,30 +314,56 @@ jobs:
   # skipped rather than cascading to skip too. If you restore the trigger, restore this to required
   # checks too — the two-job split (a shim that always reports + a filtered worker) is what makes a
   # path-filtered job compatible with being required at all; see the note on `selftest-godot-run`.
+  #
+  # This is also the matrix's finalize gate. The worker runs one cell per Godot version, and GitHub
+  # reports each cell under its own name ("... [worker] (4.7.2)"), so no cell can be a required
+  # check on its own: a version bump would rename it and leave every PR waiting on a check that never
+  # reports. This job's name does not change with the matrix. `needs.<job>.result` for a matrix job
+  # is "success" only when every cell succeeded, so one gate covers every version.
   selftest-godot:
     name: Self-test (real Godot)
-    needs: [selftest-godot-run]
+    needs: [secret-scan, selftest-godot-run]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Report worker result
-        # "skipped" (docs-only PR, path filter didn't match) passes the gate same as "success"; only
-        # a genuine "failure"/"cancelled" from the worker fails it. The result goes through env:, not
-        # directly into the script, so the expansion isn't a template-injection sink (zizmor).
+        # A skip passes only when the path filter said "false" (a docs-only PR). The values go
+        # through env:, not directly into the script, so the expansion isn't a template-injection
+        # sink (zizmor). The GUT gate below runs the identical script; a test pins that they match.
         env:
           RESULT: ${{ needs.selftest-godot-run.result }}
+          GODOT_CHANGED: ${{ needs.secret-scan.outputs.godot }}
         run: |
-          echo "selftest-godot-run result: $RESULT"
-          if [ "$RESULT" = "failure" ] || [ "$RESULT" = "cancelled" ]; then
-            exit 1
-          fi
+          python3 - <<'PY'
+          import os
+          import sys
+
+          # Fail closed. Pass only when every worker cell succeeded, or when the path filter
+          # reported, explicitly, that nothing Godot-relevant changed. Any other result fails:
+          # a failed or cancelled cell, a skip while the filter said "true", and a missing or
+          # empty filter answer (the secret-scan job failed before it wrote one).
+          result = os.environ.get("RESULT", "")
+          changed = os.environ.get("GODOT_CHANGED", "")
+          print(f"worker result: {result!r}; Godot-relevant change: {changed!r}")
+          if result == "success":
+              sys.exit(0)
+          if result == "skipped" and changed == "false":
+              print("no Godot-relevant file changed, so the worker had nothing to check")
+              sys.exit(0)
+          print(f"::error::the self-test worker did not pass (result {result!r}, filter {changed!r})")
+          sys.exit(1)
+          PY
 
   # --- Live self-test: real Godot, end-to-end ----------------
   # Drives the shipped gdmutant CLI (via subprocess) against a real godot binary + the corpus,
   # pinning EXACT per-mutant outcomes. This is the only check that proves the godot --headless path
-  # works against real Godot rather than a mock. One plain job (no matrix): a 2nd supported Godot
-  # version later adds a matrix + a finalize gate together — neither earns its keep for one version.
+  # works against real Godot rather than a mock. A matrix over two Godot versions, per the support
+  # policy (verify the latest, claim 4.3+ as best effort, no full Godot-by-runner grid): the latest
+  # stable, which mise.toml pins too, and the oldest release the README claims, 4.3. The `selftest-godot`
+  # gate above is its finalize gate. Only GdUnit4 runs on both: the pinned GUT supports 4.7.x only,
+  # so `selftest-gut-run` stays on the latest. publish.yml's release-time job runs this same list,
+  # and README's Compatibility table names it; `tests/test_godot_versions.py` keeps all of them in step.
   # Godot is pinned to an exact patch (semver resolution is an API-rate-limit + silent-drift vector);
   # the mutation outcomes are Godot-version-independent for this pure-logic fixture.
   #
@@ -349,6 +375,11 @@ jobs:
     # this depends on it for the filter output only.
     needs: secret-scan
     if: needs.secret-scan.outputs.godot == 'true'
+    strategy:
+      # Every cell runs to the end, so one red version never hides whether the other passed.
+      fail-fast: false
+      matrix:
+        godot: ["4.7.2", "4.3.0"]
     runs-on: ubuntu-24.04
     # 15 while this job ran one live suite. The parallel-determinism step added below runs the
     # probe fixture five more times, a Godot boot per mutant each: one serial and three at
@@ -377,7 +408,7 @@ jobs:
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
         with:
-          version: 4.7.2
+          version: ${{ matrix.godot }}
           use-dotnet: false
           # The action caches the Godot download itself (keyed on version + platform). Kept explicit
           # so it can't silently regress to a re-download; verified restoring from cache in CI.
@@ -385,7 +416,18 @@ jobs:
 
       # Fail loudly here if the binary/PATH isn't what we expect — not as a confusing skip at step N.
       - name: Godot smoke check
-        run: godot --version
+        # Fails unless the binary on PATH is the version asked for, so a cell can never pass having
+        # tested a different Godot. Godot prints "4.3.stable..." for 4.3.0 and "4.7.2.stable..."
+        # for 4.7.2, so a ".0" patch is dropped before the compare.
+        env:
+          WANT: ${{ matrix.godot }}
+        run: |
+          got="$(godot --version)"
+          echo "godot --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
+          esac
 
       - name: Install GdUnit4 addon (pinned commit + tree-hash verified)
         run: python scripts/install_gdunit4.py
@@ -442,7 +484,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corpus-mutation-report
+          name: corpus-mutation-report-godot-${{ matrix.godot }}
           path: report.json
           if-no-files-found: warn
 
@@ -452,7 +494,7 @@ jobs:
   # it (ADR-0012). The real work is in the path-filtered `selftest-gut-run` below.
   selftest-gut:
     name: Self-test (real Godot + GUT)
-    needs: [selftest-gut-run]
+    needs: [secret-scan, selftest-gut-run]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -460,17 +502,35 @@ jobs:
       - name: Report worker result
         env:
           RESULT: ${{ needs.selftest-gut-run.result }}
+          GODOT_CHANGED: ${{ needs.secret-scan.outputs.godot }}
         run: |
-          echo "selftest-gut-run result: $RESULT"
-          if [ "$RESULT" = "failure" ] || [ "$RESULT" = "cancelled" ]; then
-            exit 1
-          fi
+          python3 - <<'PY'
+          import os
+          import sys
+
+          # Fail closed. Pass only when every worker cell succeeded, or when the path filter
+          # reported, explicitly, that nothing Godot-relevant changed. Any other result fails:
+          # a failed or cancelled cell, a skip while the filter said "true", and a missing or
+          # empty filter answer (the secret-scan job failed before it wrote one).
+          result = os.environ.get("RESULT", "")
+          changed = os.environ.get("GODOT_CHANGED", "")
+          print(f"worker result: {result!r}; Godot-relevant change: {changed!r}")
+          if result == "success":
+              sys.exit(0)
+          if result == "skipped" and changed == "false":
+              print("no Godot-relevant file changed, so the worker had nothing to check")
+              sys.exit(0)
+          print(f"::error::the self-test worker did not pass (result {result!r}, filter {changed!r})")
+          sys.exit(1)
+          PY
 
   # --- Live self-test: real Godot + GUT, end-to-end ----------------
   # The peer of selftest-godot-run for the GUT adapter (ADR-0011): installs the pinned GUT addon and
   # drives the shipped CLI (--runner gut) against real Godot on the same corpus, pinning the SAME
   # 18/11/7 per-mutant outcome as GdUnit4 — mutant-for-mutant agreement across the two frameworks is
-  # the proof the runner seam is genuinely framework-agnostic. Same Godot pin/rationale as above.
+  # the proof the runner seam is genuinely framework-agnostic. Same Godot pin/rationale as above, but
+  # the latest version only: GUT 9.7.1 supports Godot 4.7.x and nothing older (its README's version
+  # table), so an older cell here would test an unsupported pairing.
   #
   # NOT a required check itself — path-filtered, gated behind `selftest-gut` above.
   selftest-gut-run:
@@ -505,7 +565,18 @@ jobs:
           cache: true
 
       - name: Godot smoke check
-        run: godot --version
+        # Fails unless the binary on PATH is the version asked for, so a cell can never pass having
+        # tested a different Godot. Godot prints "4.3.stable..." for 4.3.0 and "4.7.2.stable..."
+        # for 4.7.2, so a ".0" patch is dropped before the compare.
+        env:
+          WANT: 4.7.2
+        run: |
+          got="$(godot --version)"
+          echo "godot --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
+          esac
 
       - name: Install GUT addon (pinned commit + tree-hash verified)
         run: python scripts/install_gut.py

@@ -50,7 +50,11 @@ UNTIL = "2026-11-30T13:00:00Z"
 MAIN_LEGS = {
     "suite-linux": ("CI", "Verify (ubuntu-24.04)", "Tests + coverage"),
     "suite-windows": ("CI", "Verify (windows-2025)", "Tests + coverage"),
-    "selftest-gdunit4": ("CI", "Self-test (real Godot) [worker]", "Live self-test (real Godot)"),
+    "selftest-gdunit4": (
+        "CI",
+        "Self-test (real Godot) [worker] (4.7.2)",
+        "Live self-test (real Godot)",
+    ),
     "selftest-gut": (
         "CI",
         "Self-test (real Godot + GUT) [worker]",
@@ -119,6 +123,20 @@ def runs(**query: str) -> list[dict[str, Any]]:
 
 def jobs(run_id: int) -> list[dict[str, Any]]:
     return gh(f"{API}/actions/runs/{run_id}/jobs?per_page=100&filter=latest")["jobs"]
+
+
+#: Earlier names of a leg's job, so runs from before a rename still count. The GdUnit4 worker
+#: became a matrix over Godot versions, and GitHub adds a matrix job's values to its name; the
+#: leg times the latest version's cell, which before the matrix was the whole job.
+FORMER_JOB_NAMES = {
+    "Self-test (real Godot) [worker] (4.7.2)": ("Self-test (real Godot) [worker]",),
+}
+
+
+def find_job(jobs: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+    """The job called `name`, or by one of its `FORMER_JOB_NAMES`, or None."""
+    names = (name, *FORMER_JOB_NAMES.get(name, ()))
+    return next((j for j in jobs if j["name"] in names), None)
 
 
 def step_seconds(job: dict[str, Any], step: str) -> int | None:
@@ -193,7 +211,7 @@ def collect() -> dict[str, list[dict[str, Any]]]:
         run_jobs = jobs(run["id"])
         if run["name"] == "CI":
             for leg, (_, job_name, step) in MAIN_LEGS.items():
-                job = next((j for j in run_jobs if j["name"] == job_name), None)
+                job = find_job(run_jobs, job_name)
                 seconds = step_seconds(job, step) if job else None
                 if seconds is not None:
                     tables[leg].append({**_base(run), "seconds": seconds})
