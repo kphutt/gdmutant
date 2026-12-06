@@ -2373,17 +2373,24 @@ def _verdict_settings(
     changed: dict[str, set[int]] | None,
     project_dir: str,
     exclude_tests: list[str],
+    *,
+    measure_godot: bool,
 ) -> dict[str, str]:
     """Whatever can change a verdict, so a journal is resumed only under the same, a saved
     baseline is loaded only under the same (less three, see `main`), and slices are merged only
-    when they ran under the same (less the slice itself, see `_shard_report_parts`)."""
+    when they ran under the same (less the slice itself, see `_shard_report_parts`).
+
+    Asking Godot its version starts a process. `measure_godot=False` skips that, for a caller
+    that drops the answer anyway (a slice's report leaves the version out), so a run that boots
+    nothing else boots nothing at all. Required, not defaulted: each caller has to decide."""
     return {
         "runner": args.runner,
         "tests": args.tests,
         "godot": args.godot,
         # Only when Godot runs at all: `--runner command` users may not have one.
         "godot-version": _godot_version(args.godot, project_dir)
-        if (args.resume, args.save_baseline, args.load_baseline) != (None, None, None)
+        if measure_godot
+        and (args.resume, args.save_baseline, args.load_baseline) != (None, None, None)
         and (args.runner != "command" or args.coverage_analysis != "off")
         else "not used",
         "command": args.test_command or "",
@@ -2590,7 +2597,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     # so its slices still merge. A whole run's report has no such details.
                     settings=None
                     if shard is None
-                    else _verdict_settings(args, shard, changed, no_changes_project, exclude_tests),
+                    else _verdict_settings(
+                        args,
+                        shard,
+                        changed,
+                        no_changes_project,
+                        exclude_tests,
+                        # The report drops the version, and this path must boot nothing.
+                        measure_godot=False,
+                    ),
                 )
         if args.dry_run:
             ignored = [
@@ -2752,7 +2767,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Coverage analysis runs Godot once to register its recorder in the marked copy, with
         # every runner, so it takes the executable from --godot even under --runner command.
         marker = GDScriptMarker(godot=args.godot)
-        resume_settings = _verdict_settings(args, shard, changed, project_dir, exclude_tests)
+        resume_settings = _verdict_settings(
+            args, shard, changed, project_dir, exclude_tests, measure_godot=True
+        )
         # What a saved baseline must match: the journal's settings, less the three a slice may set
         # for itself. Which slice it is, `--timeout` (each slice measures its own budget from its
         # own baseline) and the self-check sample (each slice samples its own mutants).

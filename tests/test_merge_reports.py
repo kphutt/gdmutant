@@ -2,7 +2,10 @@
 
 The row's promise first, through the real command line with fakes (no Godot): merging the n slice
 reports of a run whose slices shared one saved baseline gives, byte for byte, the report an
-unsharded run of the same mutants writes, for several n, with each slice in its own checkout.
+unsharded run of the same mutants writes, for several n, with coverage analysis on, under
+``--jobs 2``, and with a ``--since`` diff that keeps only some mutants. Every slice runs from the
+one project path, as a CI matrix's runners each check out to the same path. Slices checked out in
+different folders are not tested: their reports name their files differently, and do not merge.
 Then every way a set of reports is refused, each named, and the command line around it.
 """
 
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +33,9 @@ from gdmutant.engine.merge import KEY, MergeRefused, merge, shard_config, summar
 from gdmutant.engine.report import stryker_report
 from gdmutant.engine.runner import SuiteResult
 from gdmutant.engine.shard import Shard
+
+# Kept before the `fakes` fixture swaps it out, for the test that needs the real one.
+_REAL_GODOT_VERSION = cli._godot_version
 
 # --- a fake suite the command line runs in-process ----------------------------------------------
 
@@ -90,6 +97,14 @@ def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(cli, "CommandRunner", runner)
     monkeypatch.setattr(cli, "_godot_version", lambda godot, project: "Godot 9")
+    # No git either: a `--since` diff touched lines 2 and 4 of f.gd (of its 5) and all of g.gd.
+    monkeypatch.setattr(
+        cli,
+        "_changed_lines",
+        lambda since, files: {
+            str(Path(f).resolve()): {2, 4} if Path(f).name == "f.gd" else {1, 2} for f in files
+        },
+    )
     # No git in a fake project: the uncommitted-change warning has nothing to say here.
     monkeypatch.setattr(cli, "_unbacked_source_problem", lambda path, require_clean: None)
 
@@ -97,6 +112,10 @@ def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 _CASES: dict[str, tuple[Callable[[Path], list[str]], list[str]]] = {
     "two files, coverage off": (_two_files, []),
     "coverage analysis on": (_one_lab_file, ["--coverage-analysis", "all"]),
+    # Workers finish in any order, so this is where a slice's outcomes could land out of order.
+    "two files, --jobs 2": (_two_files, ["--jobs", "2"]),
+    # A diff keeps some mutants, so ids are positions in the kept list, not in the whole file.
+    "two files, a --since diff": (_two_files, ["--since", "HEAD"]),
 }
 
 
@@ -142,6 +161,15 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
     assert {"Killed", "Survived"} <= statuses  # a merge that mixed them up would show
     if case == "coverage analysis on":
         assert "NoCoverage" in statuses  # decided from the saved map, not by each slice
+    if case == "two files, a --since diff":
+        files = json.loads(whole)["files"]
+        kept = {
+            m["location"]["start"]["line"]
+            for k, f in files.items()
+            if k.endswith("f.gd")
+            for m in f["mutants"]
+        }
+        assert kept == {2, 4}  # some of f.gd's mutants, not all of them
     reports = _slices(tmp_path, n, case)
     sizes = [
         sum(len(f["mutants"]) for f in json.loads(r.read_text(encoding="utf-8"))["files"].values())
@@ -297,6 +325,30 @@ def test_slices_of_a_run_whose_diff_touched_nothing_merge_into_its_empty_report(
     assert "Merged 2 shard reports: 0 mutants. Mutation score: n/a (0 detected / 0)" in (
         capsys.readouterr().out
     )
+
+
+# `--save-baseline` is not here: it is refused with `--shard`, before any of this.
+@pytest.mark.parametrize("flag", ["--resume", "--load-baseline"])
+@pytest.mark.usefixtures("fakes")
+def test_a_slice_of_a_run_whose_diff_touched_nothing_starts_no_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    # Either flag, with coverage analysis on, is what makes a run that has mutants ask
+    # Godot its version. A slice with none must not: its report leaves the version out anyway.
+    _since_nothing(monkeypatch)
+    monkeypatch.setattr(cli, "_godot_version", _REAL_GODOT_VERSION)
+    started: list[object] = []
+
+    def no_process(*args: object, **kwargs: object) -> object:
+        started.append(args)
+        raise AssertionError("a process was started")
+
+    monkeypatch.setattr(subprocess, "Popen", no_process)
+    argv = [*_argv(tmp_path, "coverage analysis on"), "--since", "HEAD", "--shard", "1/2"]
+    report = tmp_path / "s1.json"
+    assert main([*argv, flag, str(tmp_path / "state.json"), "--json", str(report)]) == 0
+    assert started == []
+    assert _read(report)["config"][KEY]["mutants"] == 0
 
 
 # --- refusals ------------------------------------------------------------------------------------
