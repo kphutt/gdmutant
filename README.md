@@ -40,7 +40,8 @@ and its detail card: what it means, why it's risky, and how to close it.
 
 ## Prerequisites
 
-- [Godot](https://godotengine.org/) 4.3+ (see [Compatibility](#compatibility) for exact versions),
+- [Godot](https://godotengine.org/) 4.3+ with GUT or the command runner, or 4.5+ with gdUnit4 6.x,
+  which refuses older Godot (see [Compatibility](#compatibility) for exact versions). It must be
   on your PATH so a plain `godot --version` works, or pass `--godot <full-path>` on every gdmutant
   command instead.
 - [GUT](https://github.com/bitwes/Gut) or [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4),
@@ -216,7 +217,7 @@ Every input and output, and how to pin a version, is in
 
 | | Verified at every release | Expected to work |
 |---|---|---|
-| Godot | 4.7.2 (gdUnit4 and GUT), 4.5.2 (gdUnit4) | 4.3+ |
+| Godot | 4.7.2 (gdUnit4 and GUT), 4.5.2 (gdUnit4) | 4.3+ (4.5+ with gdUnit4 6.x) |
 | Runner | GUT 9.7.1, gdUnit4 6.2.3 | GUT 9.x, gdUnit4 6.x, any headless command |
 
 ## How changes are made
