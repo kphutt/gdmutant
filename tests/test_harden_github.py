@@ -39,9 +39,10 @@ _spec.loader.exec_module(harden_github)
 # files. Written out in full so a workflow rename that changes a context has to be reflected here
 # deliberately, not absorbed silently.
 #
-# Six entries: `zizmor.yml` kept its unfiltered `pull_request` trigger throughout, so it stayed
+# Seven entries: `zizmor.yml` kept its unfiltered `pull_request` trigger throughout, so it stayed
 # the one cloud check gating a merge while ADR-0012 had `ci.yml` on `workflow_dispatch` only. The
-# other five came back 2026-08-04 when `ci.yml`'s `pull_request`/`push` triggers were restored
+# other five came back 2026-08-04 (and `license-check` was added after them, being a job that
+# reports on every pull request too) when `ci.yml`'s `pull_request`/`push` triggers were restored
 # ahead of gdmutant going public (ADR-0012's Correction section) — `verify`'s two-platform matrix
 # and the `secret-scan`/`selftest-godot`/`selftest-gut` gate jobs can report on every pull request
 # again. This is also what branch protection requires on `main` today, so the derivation and the
@@ -52,6 +53,7 @@ EXPECTED_CONTEXTS = [
     "Verify (ubuntu-24.04)",
     "Verify (windows-2025)",
     "Secret scan (gitleaks)",
+    "License compliance",
     "Self-test (real Godot)",
     "Self-test (real Godot + GUT)",
 ]
@@ -801,16 +803,16 @@ def test_write_proceeds_onto_a_branch_that_requires_nothing_when_the_checks_are_
 
 
 def test_codeowners_stated_check_count_matches_the_derived_list() -> None:
-    # CODEOWNERS' "eight status checks" prose has no code tying it to REQUIRED_JOBS/
+    # CODEOWNERS' "nine status checks" prose has no code tying it to REQUIRED_JOBS/
     # REQUIRED_APP_CHECKS -- the automated review caught exactly this drifting once already (six ->
     # eight, when Socket Security was added) before anything here would have noticed. Pin the
     # number so a future edit to either constant fails loud instead of leaving stale prose behind.
     codeowners = (_REPO_ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
-    assert "eight status checks" in codeowners, (
+    assert "nine status checks" in codeowners, (
         "CODEOWNERS' stated count has changed -- update this test's expected number too, "
         "not just the one in that comment"
     )
-    assert len(harden_github.all_required_contexts()) == 8
+    assert len(harden_github.all_required_contexts()) == 9
 
 
 # --------------------------------------------------------------------------------------------

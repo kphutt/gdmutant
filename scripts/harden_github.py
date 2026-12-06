@@ -82,7 +82,14 @@ def _workflows_dir(workflows: pathlib.Path | None) -> pathlib.Path:
 # `selftest-godot` and `selftest-gut` can report on every pull request again, so they're back here
 # too. `zizmor.yml` was the one cloud check left gating a merge while `ci.yml` was
 # `workflow_dispatch`-only; it stays required alongside the restored four, not in place of them.
-REQUIRED_JOBS = ("zizmor", "verify", "secret-scan", "selftest-godot", "selftest-gut")
+REQUIRED_JOBS = (
+    "zizmor",
+    "verify",
+    "secret-scan",
+    "license-check",
+    "selftest-godot",
+    "selftest-gut",
+)
 
 # Status checks posted by a GitHub App rather than a workflow job. An App calls the Checks API
 # directly, so its context string appears in no `.github/workflows/*.yml` file, and
