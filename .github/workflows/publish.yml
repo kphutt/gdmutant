@@ -479,10 +479,19 @@ jobs:
   # Mirrors ci.yml's selftest-godot-run / selftest-gut-run steps, minus the path filter (release
   # time always runs the full suite — there is no "docs-only tag" worth optimizing for) and minus
   # the report-upload artifact (nothing downstream reads it here; pass/fail is all that matters).
+  # The GdUnit4 job runs the same Godot matrix as ci.yml's worker, so every version the README lists
+  # under "Verified at every release" is verified at every release; GUT stays on the latest, as in
+  # ci.yml (the pinned GUT supports 4.7.x only). `publish-pypi` needs this job, and a matrix job in
+  # `needs:` counts as passed only when every cell passed. `tests/test_godot_versions.py` pins both
+  # lists to ci.yml's.
   selftest-godot:
     name: Self-test (real Godot, release-time)
     needs: provenance
     if: github.event_name == 'release'
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.7.2", "4.5.2"]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -506,12 +515,21 @@ jobs:
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
         with:
-          version: 4.7.2
+          version: ${{ matrix.godot }}
           use-dotnet: false
           cache: true
 
       - name: Godot smoke check
-        run: godot --version
+        # Same check as ci.yml's: fails unless the binary on PATH is the version asked for.
+        env:
+          WANT: ${{ matrix.godot }}
+        run: |
+          got="$(godot --version)"
+          echo "godot --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
+          esac
 
       - name: Live self-test (real Godot)
         run: python scripts/run_selftest.py
@@ -548,7 +566,16 @@ jobs:
           cache: true
 
       - name: Godot smoke check
-        run: godot --version
+        # Same check as ci.yml's: fails unless the binary on PATH is the version asked for.
+        env:
+          WANT: 4.7.2
+        run: |
+          got="$(godot --version)"
+          echo "godot --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
+          esac
 
       - name: Live self-test (real Godot + GUT)
         run: python scripts/run_selftest_gut.py

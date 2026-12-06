@@ -52,6 +52,9 @@ and a slow run only warns.
 
 Notes on this table:
 
+- Since the GdUnit4 self-test became a matrix over two Godot versions (the latest and 4.5.2), its
+  leg times the latest version's cell, which is the job this table measured before the matrix.
+  The 4.5.2 cell runs in parallel on its own runner and has no budget of its own.
 - The Linux suite's 11 runs on `main` since [#420](https://github.com/kphutt/gdmutant/pull/420)
   took 33 to 59 s. The first five, which give the now figure, took 58, 54, 40, 33 and 42 s, so the
   first two were above the pull request's 33 s median and close to the 60 s budget.

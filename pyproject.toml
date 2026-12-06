@@ -240,5 +240,6 @@ also_copy = [
     "gdmutant-archive.md",
     "gdmutant-notes.md",
     "CLAUDE.md",
+    "mise.toml",
 ]
 pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider"]

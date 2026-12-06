@@ -58,7 +58,15 @@ REPO = SCRIPTS.parent
 if str(SCRIPTS) not in sys.path:  # the two sibling scripts below, also when loaded by a test
     sys.path.insert(0, str(SCRIPTS))
 
-from fetch_speed_history import API, MAIN_LEGS, PLAN_JOB, _secs, _when, step_seconds  # noqa: E402
+from fetch_speed_history import (  # noqa: E402
+    API,
+    MAIN_LEGS,
+    PLAN_JOB,
+    _secs,
+    _when,
+    find_job,
+    step_seconds,
+)
 
 NOTES = REPO / "gdmutant-notes.md"
 RUNS = 3  # the median of at least 3 runs, the rule every budget is judged by
@@ -298,7 +306,7 @@ def ci_samples(get: Callable[[str], Any]) -> dict[str, list[float]]:
         for leg, (_, job_name, step) in MAIN_LEGS.items():
             if len(samples[leg]) >= RUNS:
                 continue
-            job = next((j for j in jobs if j["name"] == job_name), None)
+            job = find_job(jobs, job_name)
             seconds = step_seconds(job, step) if job else None
             if seconds is not None:
                 samples[leg].append(float(seconds))
