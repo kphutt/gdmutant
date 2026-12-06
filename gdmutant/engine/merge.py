@@ -105,6 +105,11 @@ def _shape_problem(data: object) -> str | None:
         and _is_str_map(meta.get("settings"))
     ):
         return "its shard details are not in the form gdmutant writes"
+    # The merged report copies these two from the first slice, so each slice must have them.
+    if not isinstance(data.get("schemaVersion"), str):
+        return "it has no schemaVersion"
+    if not isinstance(data.get("thresholds"), dict):
+        return "it has no thresholds"
     files = data.get("files")
     if not isinstance(files, dict):
         return "it has no files"
@@ -122,7 +127,24 @@ def _shape_problem(data: object) -> str | None:
             mutant_id = mutant.get("id")
             if not isinstance(mutant_id, str) or _ID.fullmatch(mutant_id) is None:
                 return f"a mutant of {name} has no whole-number id"
+            # `--html` draws every mutant from these, so a merged report must hold them too.
+            if not isinstance(mutant.get("mutatorName"), str):
+                return f"a mutant of {name} has no mutatorName"
+            if not _is_location(mutant.get("location")):
+                return f"a mutant of {name} has no location in the form gdmutant writes"
     return None
+
+
+def _is_location(value: object) -> bool:
+    """Whether `value` is a location as gdmutant writes it: a start and an end, each a whole-number
+    line and column."""
+    if not isinstance(value, dict):
+        return False
+    ends = (value.get("start"), value.get("end"))
+    return all(
+        isinstance(end, dict) and type(end.get("line")) is int and type(end.get("column")) is int
+        for end in ends
+    )
 
 
 def _read(path: str) -> _Slice:

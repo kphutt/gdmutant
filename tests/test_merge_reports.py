@@ -423,6 +423,7 @@ def _set(path: list[str], value: object) -> Callable[[dict[str, Any]], None]:
 
 
 _DETAILS = "its shard details are not in the form gdmutant writes"
+_LOCATION = "a mutant of f.gd has no location in the form gdmutant writes"
 
 
 @pytest.mark.parametrize(
@@ -463,6 +464,18 @@ _DETAILS = "its shard details are not in the form gdmutant writes"
         (["files", "f.gd", "mutants", "0", "id"], "-1", "a mutant of f.gd has no whole-number id"),
         (["files", "f.gd", "mutants", "0", "id"], "1 ", "a mutant of f.gd has no whole-number id"),
         (["files", "f.gd", "mutants", "0", "id"], "١", "a mutant of f.gd has no whole-number id"),
+        (["schemaVersion"], 2, "it has no schemaVersion"),
+        (["thresholds"], [80, 60], "it has no thresholds"),
+        (
+            ["files", "f.gd", "mutants", "0", "mutatorName"],
+            None,
+            "a mutant of f.gd has no mutatorName",
+        ),
+        (["files", "f.gd", "mutants", "0", "location"], None, _LOCATION),
+        (["files", "f.gd", "mutants", "0", "location", "start"], 4, _LOCATION),
+        (["files", "f.gd", "mutants", "0", "location", "end"], None, _LOCATION),
+        (["files", "f.gd", "mutants", "0", "location", "start", "line"], "2", _LOCATION),
+        (["files", "f.gd", "mutants", "0", "location", "end", "column"], 1.5, _LOCATION),
     ],
 )
 def test_a_report_not_in_the_form_a_slice_writes_is_refused(
@@ -695,6 +708,26 @@ def test_a_refused_merge_names_every_problem_and_writes_nothing(
         "error: the reports cannot be merged:\n  shard 2/3 is missing\n  shard 3/3 is missing\n"
     )
     assert not merged.exists()
+
+
+@pytest.mark.parametrize("key", ["schemaVersion", "thresholds"])
+def test_slices_that_all_lack_a_top_level_key_are_refused_by_name_and_nothing_is_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], three: list[Path], key: str
+) -> None:
+    # Missing from every slice, the slices still agree with each other, so only the shape check
+    # stands between them and a merged report that has to copy the key from the first one.
+    for report in three:
+        _edit(report, lambda data: data.pop(key))
+    capsys.readouterr()
+    merged, page = tmp_path / "m.json", tmp_path / "m.html"
+    argv = ["merge-reports", *map(str, three), "--json", str(merged), "--html", str(page)]
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: the reports cannot be merged:\n" + "".join(
+        f"  {report} is not a gdmutant --shard report: it has no {key}\n" for report in three
+    )
+    assert not merged.exists() and not page.exists()
 
 
 def test_a_merge_with_nowhere_to_write_is_refused_before_reading_anything(
