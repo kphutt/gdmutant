@@ -775,6 +775,21 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "2 s to 1 s, and the process-tree test's timeout from 1 s to 0.3 s. Sleeps fall from "
         "3.86 s to 3.06 s and runner timeouts from 703.7 s to 702.0 s.",
     ),
+    (
+        "2026-12-06",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.06,
+            "seconds of runner timeouts set by tests (literal timeout values)": 702.0,
+            "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": 320.8,
+        },
+        "GM-90: the timed-out-children test starts its 1 s timeout only once the child has said "
+        "it is beating, and waits up to 20 s for that line. The 20 s is a guard that ends only "
+        "when the child never starts, so wait bounds rise from 300.8 s to 320.8 s.",
+    ),
 )
 
 _WAIT_BOUNDS = "seconds of wait bounds set by tests (literal wait and wait_for timeouts)"
