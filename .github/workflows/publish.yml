@@ -491,7 +491,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        godot: ["4.7.2", "4.3.0"]
+        godot: ["4.7.2", "4.5.2"]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
