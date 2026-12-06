@@ -155,8 +155,8 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   slice is a run of its own: it runs its own baseline (and its own coverage analysis), exits as any
   run does, and writes a report and a score that cover only its mutants, and the summary says so. A
   `--resume` journal belongs to one slice. The slices' counts add up to the whole run's; their
-  scores do not average. Balancing slices by time waits on per-mutant times, and merging the slices'
-  reports into one waits on its own command.
+  scores do not average, and `gdmutant merge-reports` (FG-6.5) merges their reports instead.
+  Balancing slices by time waits on per-mutant times.
 - FG-6.4: `--save-baseline FILE` runs the baseline, and with coverage analysis on the marker runs,
   once over every mutant of a run, saves what they found, and runs no mutant. `--load-baseline FILE`
   hands the coverage map to a `--shard` slice, which then runs no marker run, so n machines pay for
@@ -166,6 +166,15 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   included), a verdict setting or the Godot version differs from the run loading it, the same checks as a `--resume`
   journal, and when its map lacks one of the slice's mutants
   ([ADR-0029](../decisions/0029-one-saved-baseline-for-every-slice.md)).
+- FG-6.5: `gdmutant merge-reports` merges the n `--shard` slices' JSON reports into exactly the
+  report an unsharded run of the same mutants writes, key for key, and prints the whole run's
+  score. A slice's report carries what the merge needs in the schema's free-form top-level `config`
+  object (its gdmutant version, `k/n`, the whole run's mutant count and its verdict settings, less
+  the Godot version, which `--load-baseline` already holds each slice to), and
+  gives each mutant the id the whole run gives it. The merge refuses (exit 2, every problem named,
+  nothing written) a set that is not every k of one n exactly once, mixes versions, sources or
+  settings, puts a mutant in two slices or leaves one out
+  ([ADR-0030](../decisions/0030-merging-the-slices-reports.md)).
 
 ---
 

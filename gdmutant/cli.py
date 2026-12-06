@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from importlib import resources
 from pathlib import Path
@@ -50,6 +50,7 @@ from gdmutant.engine.loop import (
     run,
     run_paths,
 )
+from gdmutant.engine.merge import MergeRefused, merge, shard_config, summary
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
 from gdmutant.engine.report import (
@@ -71,7 +72,7 @@ from gdmutant.engine.saved_baseline import SavedBaseline, SavedBaselineRefused
 from gdmutant.engine.saved_baseline import load as load_saved_baseline
 from gdmutant.engine.saved_baseline import save as write_saved_baseline
 from gdmutant.engine.shard import USAGE as SHARD_USAGE
-from gdmutant.engine.shard import Shard, parse_shard, select
+from gdmutant.engine.shard import Shard, parse_shard, positions, select
 
 #: Where the Godot editor's own binary lives inside the macOS app bundle — the path a macOS user
 #: needs, whichever flag they end up putting it in.
@@ -750,6 +751,11 @@ class _ShardCount:
     shard: Shard
     kept: int = 0
     total: int = 0
+    #: Each file's kept mutants, as their indexes in the whole run's list for that file
+    #: (`engine.shard.positions`), keyed by the file's name relative to the project. The report
+    #: uses them as the mutants' ids, so a merge of every slice's report gives each mutant the id
+    #: an unsharded run's report does.
+    positions: dict[str, list[int]] = field(default_factory=dict)
 
     def note(self) -> str:
         """The line that says a result covers one shard and not the run."""
@@ -779,11 +785,37 @@ def _shard_scoped(
                 for file, text in sources.items()
             }
             chosen.update(select(shard, every))
+            count.positions.update(positions(shard, every))
             count.total = sum(len(found) for found in every.values())
             count.kept = sum(len(found) for found in chosen.values())
         return list(chosen[source_key(path, project_dir)])
 
     return replace(base, generate_mutants=generate), count
+
+
+def _shard_report_parts(
+    count: _ShardCount | None,
+    paths: Sequence[str],
+    project_dir: str,
+    settings: Mapping[str, str] | None,
+) -> tuple[dict[str, list[int]] | None, dict[str, object] | None]:
+    """The ids and ``config`` a ``--shard`` run's report carries, so `merge-reports` can merge it
+    with the other slices' (`engine.merge`), or two ``None`` for a run that is not a slice.
+
+    `paths` are the files as the report names them. `settings` are the run's ``--resume``
+    settings, less two. The slice is what differs between the slices, and the config names it on
+    its own. The Godot version is measured only when ``--resume``, ``--save-baseline`` or
+    ``--load-baseline`` is given, so two slices of one run could disagree on it for no reason, and
+    ``--load-baseline`` already holds every slice that shares a saved baseline to the same one."""
+    if count is None:
+        return None, None
+    ids = {path: count.positions.get(source_key(path, project_dir), []) for path in paths}
+    others = {
+        name: value
+        for name, value in (settings or {}).items()
+        if name not in ("shard", "godot-version")
+    }
+    return ids, shard_config(count.shard, count.total, others, __version__)
 
 
 def _drop_unparseable(files: list[str]) -> tuple[list[str], list[str]]:
@@ -1343,7 +1375,15 @@ def run_mutation(
     _emit_runner_warning(runner)
     if step_summary:
         _emit_step_summary(result, note)
-    stryker = stryker_report(result, str(path), source, "gdscript")
+    ids, config = _shard_report_parts(count, [str(path)], project_dir, resume_settings)
+    stryker = stryker_report(
+        result,
+        str(path),
+        source,
+        "gdscript",
+        ids=None if ids is None else ids[str(path)],
+        config=config,
+    )
     return _write_reports(stryker, json_path, html_path, project_dir)
 
 
@@ -1440,6 +1480,8 @@ def _no_changes_report(
     html_path: str | None,
     *,
     step_summary: bool,
+    shard: Shard | None,
+    settings: Mapping[str, str] | None,
 ) -> int:
     """Emit the report for a ``--since`` run whose diff touched nothing: every given file present,
     each with an empty mutant list. Returns 0, or 2 if a file can't be read, ``--project`` isn't a
@@ -1476,9 +1518,13 @@ def _no_changes_report(
     No mutants are generated, so no test suite runs and no Godot boots: this stays the fast no-op
     it always was.
 
-    `step_summary` is required rather than defaulted. There is one caller, so a default would only
-    ever be the value nothing passes — and a silent default is how this path came to enforce less
-    than the real ones. A future second caller now has to decide.
+    Under ``--shard`` the report carries the slice's details, as `run_mutation`'s and
+    `run_mutation_paths`'s do, so `merge-reports` takes it like any other slice's: every slice of
+    a run whose diff touched nothing is this same empty report, and so is their merge.
+
+    `step_summary`, `shard` and `settings` are required rather than defaulted. There is one
+    caller, so a default would only ever be the value nothing passes — and a silent default is how
+    this path came to enforce less than the real ones. A future second caller now has to decide.
     """
     empty: dict[str, tuple[MutationRun, str]] = {}
     for source_path in files:
@@ -1496,7 +1542,10 @@ def _no_changes_report(
         # should say "nothing to mutate" in the place reviewers look, rather than leaving the
         # section blank and indistinguishable from a step that never ran.
         _emit_step_summary(MutationRun(()))
-    stryker = stryker_report_multi(empty, "gdscript")
+    ids, config = _shard_report_parts(
+        None if shard is None else _ShardCount(shard), list(empty), project_dir, settings
+    )
+    stryker = stryker_report_multi(empty, "gdscript", ids=ids, config=config)
     return _write_reports(stryker, json_path, html_path, project_dir)
 
 
@@ -1631,7 +1680,10 @@ def run_mutation_paths(
     _emit_runner_warning(runner)
     if step_summary:
         _emit_step_summary(aggregate, note)
-    stryker = stryker_report_multi({p: (r, sources[p]) for p, r in runs.items()}, "gdscript")
+    ids, config = _shard_report_parts(count, list(runs), project_dir, resume_settings)
+    stryker = stryker_report_multi(
+        {p: (r, sources[p]) for p, r in runs.items()}, "gdscript", ids=ids, config=config
+    )
     return _write_reports(stryker, json_path, html_path, project_dir)
 
 
@@ -2191,6 +2243,31 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         help=f"where to write it: a file path, or a directory to write {_EXAMPLE_NAME} into "
         f"(default: ./{_EXAMPLE_NAME})",
     )
+    merge_parser = sub.add_parser(
+        "merge-reports",
+        help="merge the JSON reports of every --shard k/n slice into the report of the whole run",
+        description="Merge the --json reports of the n slices of one --shard run into the report "
+        "an unsharded run of the same mutants gives, and print the whole run's score. The reports "
+        "are refused (exit 2), with every problem named, unless there is exactly one for each k "
+        "from 1 to n, all written by this gdmutant version, of the same sources, under the same "
+        "settings (--shard aside), with no mutant in two of them and none missing.",
+    )
+    merge_parser.add_argument(
+        "reports",
+        nargs="+",
+        metavar="report",
+        help="the JSON report each slice's --shard run wrote with --json",
+    )
+    merge_parser.add_argument(
+        "--json",
+        dest="json_path",
+        help="write the merged mutation-testing-elements JSON report here (use - for stdout)",
+    )
+    merge_parser.add_argument(
+        "--html",
+        dest="html_path",
+        help="write the merged report as one self-contained HTML file here",
+    )
     init_parser = sub.add_parser(
         "init",
         help=f"scaffold a starter {_CONFIG_FILENAME} in the current directory",
@@ -2257,6 +2334,69 @@ def _normalize_windows_token(token: str) -> str:
     return token
 
 
+def merge_reports(paths: Sequence[str], json_path: str | None, html_path: str | None) -> int:
+    """Merge the ``--shard`` slices' reports at `paths` (`engine.merge`) and write the result.
+
+    Returns 0 once written, or 2 when there is nowhere to write it, a target cannot be written, or
+    the reports are refused, in which case every problem is printed. Nothing is written then: a
+    merged report of a partial set would carry a score for a run that never happened. The HTML
+    page shows paths relative to the current directory, which is where a merge job runs."""
+    if json_path is None and html_path is None:
+        print("error: merge-reports needs --json or --html, or both", file=sys.stderr)
+        return 2
+    for problem in (
+        _report_path_problem(json_path, "--json", stdout_ok=True),
+        _report_path_problem(html_path, "--html", stdout_ok=False),
+    ):
+        if problem is not None:
+            print(f"error: {problem}", file=sys.stderr)
+            return 2
+    try:
+        merged = merge(paths, __version__)
+    except MergeRefused as refused:
+        print("error: the reports cannot be merged:", file=sys.stderr)
+        for problem in refused.problems:
+            print(f"  {problem}", file=sys.stderr)
+        return 2
+    print(summary(merged, len(paths)), file=sys.stderr if json_path == "-" else sys.stdout)
+    return _write_reports(merged, json_path, html_path, ".")
+
+
+def _verdict_settings(
+    args: argparse.Namespace,
+    shard: Shard | None,
+    changed: dict[str, set[int]] | None,
+    project_dir: str,
+    exclude_tests: list[str],
+) -> dict[str, str]:
+    """Whatever can change a verdict, so a journal is resumed only under the same, a saved
+    baseline is loaded only under the same (less three, see `main`), and slices are merged only
+    when they ran under the same (less the slice itself, see `_shard_report_parts`)."""
+    return {
+        "runner": args.runner,
+        "tests": args.tests,
+        "godot": args.godot,
+        # Only when Godot runs at all: `--runner command` users may not have one.
+        "godot-version": _godot_version(args.godot, project_dir)
+        if (args.resume, args.save_baseline, args.load_baseline) != (None, None, None)
+        and (args.runner != "command" or args.coverage_analysis != "off")
+        else "not used",
+        "command": args.test_command or "",
+        "timeout": str(args.timeout),
+        # One journal per slice: another slice's verdicts are not this run's mutants.
+        "shard": "none" if shard is None else str(shard),
+        "coverage-analysis": args.coverage_analysis,
+        "coverage-self-check": args.coverage_self_check,
+        "exclude-tests": json.dumps(exclude_tests),
+        "since": json.dumps(
+            None
+            if changed is None
+            else {source_key(f, project_dir): sorted(ls) for f, ls in changed.items()},
+            sort_keys=True,
+        ),
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI end to end (config, argument parsing, dispatch to the `run`/`example`/`init`
     subcommand) and return the process exit code.
@@ -2280,6 +2420,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     peek_args = build_parser(None).parse_args(argv)
     if peek_args.command == "init":
         return _write_init_config(force=peek_args.force)
+    if peek_args.command == "merge-reports":
+        # Reads only the reports it is given, so a project's config has nothing to say to it.
+        return merge_reports(peek_args.reports, peek_args.json_path, peek_args.html_path)
 
     config = _load_config()
     if config is None:
@@ -2430,12 +2573,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 if args.dry_run:
                     return 0  # --dry-run ignores --json/--html, and has no mutants to list
+                no_changes_project = args.project or _default_project_dir(args.source, files)
                 return _no_changes_report(
                     files,
-                    args.project or _default_project_dir(args.source, files),
+                    no_changes_project,
                     args.json_path,
                     args.html_path,
                     step_summary=_wants_step_summary(args.report),
+                    shard=shard,
+                    # A slice's report says what it ran under, as a slice that ran mutants does,
+                    # so its slices still merge. A whole run's report has no such details.
+                    settings=None
+                    if shard is None
+                    else _verdict_settings(args, shard, changed, no_changes_project, exclude_tests),
                 )
         if args.dry_run:
             ignored = [
@@ -2597,30 +2747,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Coverage analysis runs Godot once to register its recorder in the marked copy, with
         # every runner, so it takes the executable from --godot even under --runner command.
         marker = GDScriptMarker(godot=args.godot)
-        # Whatever can change a verdict, so a journal is resumed only under the same.
-        resume_settings = {
-            "runner": args.runner,
-            "tests": args.tests,
-            "godot": args.godot,
-            # Only when Godot runs at all: `--runner command` users may not have one.
-            "godot-version": _godot_version(args.godot, project_dir)
-            if (args.resume, args.save_baseline, args.load_baseline) != (None, None, None)
-            and (args.runner != "command" or args.coverage_analysis != "off")
-            else "not used",
-            "command": args.test_command or "",
-            "timeout": str(args.timeout),
-            # One journal per slice: another slice's verdicts are not this run's mutants.
-            "shard": "none" if shard is None else str(shard),
-            "coverage-analysis": args.coverage_analysis,
-            "coverage-self-check": args.coverage_self_check,
-            "exclude-tests": json.dumps(exclude_tests),
-            "since": json.dumps(
-                None
-                if changed is None
-                else {source_key(f, project_dir): sorted(ls) for f, ls in changed.items()},
-                sort_keys=True,
-            ),
-        }
+        resume_settings = _verdict_settings(args, shard, changed, project_dir, exclude_tests)
         # What a saved baseline must match: the journal's settings, less the three a slice may set
         # for itself. Which slice it is, `--timeout` (each slice measures its own budget from its
         # own baseline) and the self-check sample (each slice samples its own mutants).

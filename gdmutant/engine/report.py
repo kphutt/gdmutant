@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -99,20 +100,29 @@ def _mutant_json(index: int, outcome: MutantOutcome, source_lines: list[str]) ->
     return mutant
 
 
-def _file_entry(run: MutationRun, source: str, language: str) -> dict[str, Any]:
-    """One file's entry in the report's `files` map."""
+def _file_entry(
+    run: MutationRun, source: str, language: str, ids: Sequence[int] | None
+) -> dict[str, Any]:
+    """One file's entry in the report's `files` map. `ids` gives each outcome its id, in order.
+    Without it the ids are 0, 1, 2 and so on, which is what a run of every mutant gives."""
     source_lines = source.split("\n")
+    places = range(len(run.outcomes)) if ids is None else ids
     return {
         "language": language,
         "source": source,
         "mutants": [
-            _mutant_json(index, outcome, source_lines) for index, outcome in enumerate(run.outcomes)
+            _mutant_json(index, outcome, source_lines)
+            for index, outcome in zip(places, run.outcomes, strict=True)
         ],
     }
 
 
 def stryker_report_multi(
-    files: dict[str, tuple[MutationRun, str]], language: str
+    files: dict[str, tuple[MutationRun, str]],
+    language: str,
+    *,
+    ids: Mapping[str, Sequence[int]] | None = None,
+    config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a merged mutation-testing-elements report for one or more files. `files` maps
     each file path to its ``(run, source)``. The schema keys `files` by path, so a whole-directory
@@ -128,20 +138,44 @@ def stryker_report_multi(
 
     `language` is supplied by the caller (the adapter/CLI knows it) — the reporter stays
     language-neutral and carries no default.
+
+    A ``--shard`` run passes `ids` and `config`. `ids` maps each path in `files` to its mutants'
+    places in the whole run's list for that file, so each mutant keeps the id an unsharded run
+    gives it (the schema's id exists to correlate a mutant across reports). `config` becomes the
+    schema's free-form top-level ``config`` object: which slice this is, and what it has to agree
+    on with the other slices before `engine.merge` will merge them.
     """
-    return {
+    report: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
         "thresholds": {"high": 80, "low": 60},
         "files": {
-            Path(path).as_posix(): _file_entry(run, source, language)
+            Path(path).as_posix(): _file_entry(
+                run, source, language, None if ids is None else ids[path]
+            )
             for path, (run, source) in files.items()
         },
     }
+    if config is not None:
+        report["config"] = dict(config)
+    return report
 
 
-def stryker_report(run: MutationRun, path: str, source: str, language: str) -> dict[str, Any]:
+def stryker_report(
+    run: MutationRun,
+    path: str,
+    source: str,
+    language: str,
+    *,
+    ids: Sequence[int] | None = None,
+    config: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build the mutation-testing-elements report dict for a single-file `run`."""
-    return stryker_report_multi({path: (run, source)}, language)
+    return stryker_report_multi(
+        {path: (run, source)},
+        language,
+        ids=None if ids is None else {path: ids},
+        config=config,
+    )
 
 
 def html_report(report: dict[str, Any], project_dir: str | None = None) -> str:

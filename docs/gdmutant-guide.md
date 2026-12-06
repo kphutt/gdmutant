@@ -88,7 +88,9 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--progress {auto,plain,none}` | `auto` | How much the run narrates itself while it works. |
 | `--dry-run` | off | List the mutants without running any tests. |
 
-The table above is the full flag set (`gdmutant run --help` shows the same list). The rest of this
+The table above is the full flag set (`gdmutant run --help` shows the same list). One more
+command joins the reports of a `--shard` run's slices: `gdmutant merge-reports <report>...
+--json <path>`, see [Merging the slices' reports](#merging-the-slices-reports). The rest of this
 section is the nuance behind the flags that have edge cases, grouped by topic.
 
 #### Runner selection
@@ -151,10 +153,9 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
   Shard 1/3: 3 of 8 mutants. Its score covers only this shard.
   ```
 
-  To combine slices by hand, add up each count over the slices and compute
-  detected / (detected + survived + no coverage) from the sums, where detected is killed plus
-  timeout. Do not average the slices' scores, since slices differ in how many scored mutants they
-  hold. Merging the slices' JSON reports into one is planned (GM-43).
+  Do not average the slices' scores, since slices differ in how many scored mutants they hold.
+  Merge their `--json` reports instead, which gives the whole run's report and score. See
+  [Merging the slices' reports](#merging-the-slices-reports).
 - `--dry-run` lists the slice's mutants, with the same closing line:
 
   ```text
@@ -177,7 +178,8 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --shard 1/3 --json shard-
   under `--coverage-analysis per-file`), so splitting a run saves the mutants' time and not that
   fixed cost. The next section pays for the marker runs once.
 - A `--since` run with no changed lines runs no tests and writes the same empty report whatever the
-  slice, so there is nothing to split and no slice line is printed.
+  slice, apart from the slice details below, so there is nothing to split and no slice line is
+  printed. The slices' reports still merge, into that same empty report.
 
 #### Sharing one coverage map between slices
 
@@ -216,6 +218,46 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --coverage-analysis per-f
   it and which test files do. It holds no source code and no times.
 - A `--since` run with no changed lines runs nothing, so `--save-baseline` writes no file then, and
   each slice, which has nothing to run either, never reads one.
+
+#### Merging the slices' reports
+
+A slice's score covers only its own mutants. To get the whole run's report and score, collect each
+slice's `--json` report on one machine and merge them:
+
+```sh
+gdmutant merge-reports shard-1.json shard-2.json shard-3.json --json report.json --html report.html
+```
+
+- The merged report is the one an unsharded run of the same mutants writes, the same JSON key for
+  key: the same files in the same order, each file's mutants in the order the run made them, with
+  the same `id`s. The report holds no timings, so nothing in it is allowed to differ. It prints the
+  whole run's score, counted as a run counts it:
+
+  ```text
+  Merged 3 shard reports: 37 mutants. Mutation score: 62.5% (20 detected / 32)
+  ```
+
+- Give the reports in any order. `--json -` writes the merged report to stdout and the score line
+  to stderr. `--html` writes the merged page, showing paths relative to the folder you merge in.
+  At least one of the two is needed.
+- Every slice's report says which slice it is and what it ran under (see
+  [Output schema](#output-schema-mutation-testing-elements-v2)). The merge is refused, with exit
+  `2`, every problem listed and nothing written, unless:
+  - every file can be read and is a report a `--shard` run wrote. A whole run's report is refused;
+  - every slice was written by this gdmutant version;
+  - the slices are `k/n` of one `n`, with each `k` from 1 to `n` given exactly once;
+  - every slice ran the same sources, named the same way, under the same settings: the runner,
+    `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--coverage-analysis`,
+    `--coverage-self-check` and `--exclude-tests`. Flags that change no verdict, such as `--jobs`,
+    `--progress`, `--resume` and `--load-baseline`, may differ. The Godot version is not compared
+    here: `--load-baseline` already refuses a file saved under another one, so slices that share a
+    saved baseline ran the same Godot;
+  - no mutant is in two slices, and together they hold every mutant the run has.
+- Files are named in a report the way you named them on the command line. So run each slice from
+  the same place in its checkout with the same paths, such as `gdmutant run corpus/ --project
+  corpus` from the checkout's root, and the slices name their files the same way in any folder. A
+  path that names the checkout's own folder (an absolute one) differs between machines that check
+  out to different folders, and the merge refuses it.
 
 #### Parallelism
 
@@ -575,6 +617,7 @@ leads anywhere else. `command` and `godot` always need it.
   report at all, says so on stderr, and prints its mutant list to stdout instead.
   `--save-baseline` runs no mutant and refuses the report flags; its exit `0` means its file was
   written.
+  `gdmutant merge-reports` exits `0` once the merged report is written.
 - `1`: the unmutated *baseline* suite failed. Fix your tests first. Mutation-testing a red
   suite is meaningless. With `--coverage-analysis all` or `per-file`, also: a marker run was not
   clean, or the self-check found a mutant a real run does not agree with.
@@ -603,6 +646,8 @@ leads anywhere else. `command` and `godot` always need it.
   - `--json -` and `--report step-summary` together with `$GITHUB_STEP_SUMMARY` unset: two
     documents, one stdout
   - a report file could not be written, or the source file could not be rewritten or put back
+  - `gdmutant merge-reports` was given neither `--json` nor `--html`, or reports that cannot be
+    merged (see [Merging the slices' reports](#merging-the-slices-reports))
 
 ### How long a mutant gets
 
@@ -727,6 +772,11 @@ two comes back entirely CRLF.
   on, `"status": "NoCoverage"` too. Those are the gaps a test should close.
 - Mutant order is deterministic (fixed generation order), so `id`s and the survivor list are
   stable across runs and safe to diff between attempts.
+- A `--shard` run's report adds a top-level `config` object, the schema's free-form record of how
+  a run was made: `{"gdmutant": {"version": ..., "shard": "2/3", "mutants": <the whole run's
+  count>, "settings": {...}}}`. Its mutant `id`s are the ones the whole run gives those mutants, so
+  they skip numbers in a single slice. A run without `--shard` writes no `config`.
+  `gdmutant merge-reports` reads both, and drops `config` from the merged report.
 - `--html` is also machine-readable: the page embeds this same report in a
   `<script type="application/json" id="mutation-test-report">` block, so a report someone sent you as
   HTML can be parsed with no second file and no re-run. The embedded bytes differ from `--json`'s
