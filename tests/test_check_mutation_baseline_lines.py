@@ -604,6 +604,11 @@ def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
     for n, (key, value) in enumerate(diff_config.items()):
         monkeypatch.setenv(f"GIT_CONFIG_KEY_{n}", key)
         monkeypatch.setenv(f"GIT_CONFIG_VALUE_{n}", value)
+    if diff_config is _EVERYTHING:
+        # The two environment variables that change the diff text, which beat `-U0` or name
+        # another program. The hook leaves them out of the environment it gives git.
+        monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+        monkeypatch.setenv("GIT_EXTERNAL_DIFF", "no-such-diff-program")
 
     got = baseline.changed_line_ranges(["gdmutant/m.py"])
     assert got == {"gdmutant/m.py": [[5, 5], [9, 9]]}
@@ -630,3 +635,30 @@ def test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads(
         "-M",
     ):
         assert flag in call
+
+
+def test_the_hook_gives_git_an_environment_without_the_variables_that_change_the_diff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+    monkeypatch.setenv("GIT_EXTERNAL_DIFF", "some-program")
+    monkeypatch.setenv("GIT_DIR", "kept")
+    env = baseline._git_env()
+    assert "GIT_DIFF_OPTS" not in env
+    assert "GIT_EXTERNAL_DIFF" not in env
+    assert env["GIT_DIR"] == "kept"
+
+
+def test_both_git_helpers_run_git_with_that_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+    seen: list[dict[str, str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        seen.append(kwargs["env"])
+        return SimpleNamespace(returncode=0, stdout="x")
+
+    with mock.patch.object(baseline.subprocess, "run", side_effect=fake_run):
+        baseline._git_lines(["status"])
+        baseline._git_text(["diff"])
+    assert len(seen) == 2
+    assert all("GIT_DIFF_OPTS" not in env for env in seen)

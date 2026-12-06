@@ -147,9 +147,27 @@ def _poodle_run_main(poodle_args: list[str]) -> int:
     return 0  # pragma: no cover
 
 
+#: Environment variables that change the diff text git prints, which the hook strips from every git
+#: call it makes. `GIT_DIFF_OPTS` beats `-U0` (a value like `--unified=3` widens every hunk) and
+#: `GIT_EXTERNAL_DIFF` names another program to print the diff (`--no-ext-diff` overrides it too,
+#: so this is a second guard). git's other variables for diffs, `GIT_DIFF_PATH_COUNTER` and
+#: `GIT_DIFF_PATH_TOTAL`, are set by git for an external diff program and change nothing here.
+_DIFF_ENV_VARS = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
+
+
+def _git_env() -> dict[str, str]:
+    """This process's environment without the variables in `_DIFF_ENV_VARS`."""
+    return {k: v for k, v in os.environ.items() if k not in _DIFF_ENV_VARS}
+
+
 def _git_lines(args: list[str]) -> list[str]:
     result = subprocess.run(
-        ["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True
+        ["git", *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        env=_git_env(),
     )
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
@@ -192,6 +210,9 @@ def changed_gdmutant_files(base_ref: str = "origin/main") -> list[str]:
 #: * `diff.relative`: `--no-relative` (paths relative to the current folder, not the repository).
 #: * `diff.context`: `-U0` in the call. `diff.renames`: `-M` in the call.
 #:
+#: The environment variables `GIT_DIFF_OPTS` and `GIT_EXTERNAL_DIFF` are removed from the call's
+#: environment instead (see `_DIFF_ENV_VARS`).
+#:
 #: Not pinned, with the reason: `diff.suppressBlankEmpty` (only changes context lines, and there are
 #: none at `-U0`), `diff.algorithm` and `diff.indentHeuristic` (a different but valid alignment of
 #: the same change), `diff.orderFile` (file order, which the parser ignores), `diff.renameLimit`
@@ -213,7 +234,12 @@ _DIFF_PINS = [
 
 def _git_text(args: list[str]) -> str:
     result = subprocess.run(
-        ["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True
+        ["git", *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        env=_git_env(),
     )
     return result.stdout
 
