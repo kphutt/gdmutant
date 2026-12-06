@@ -989,6 +989,96 @@ def test_main_hands_save_baseline_what_it_needs_and_stops(
     assert {"shard", "timeout", "coverage-self-check"}.isdisjoint(settings)
 
 
+def test_main_saves_the_exact_settings_a_slice_will_be_held_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = tmp_path / "b.gd", tmp_path / "a.gd"
+    for path in (first, second):
+        path.write_text(_LONGER, encoding="utf-8")
+    got: dict[str, Any] = {}
+    asked: list[tuple[str, str]] = []
+    # Out of order on purpose, both the files and their lines, so the saved form has to sort them.
+    changed = {str(first.resolve()): {3, 1}, str(second.resolve()): {2}}
+
+    def fake_save(*args: Any, **kwargs: Any) -> int:
+        got["args"] = args
+        got.update(kwargs)
+        return 0
+
+    def fake_version(godot: str, project: str) -> str:
+        asked.append((godot, project))
+        return "Godot 9"
+
+    monkeypatch.setattr(cli, "save_baseline", fake_save)
+    monkeypatch.setattr(cli, "_godot_version", fake_version)
+    monkeypatch.setattr(cli, "_changed_lines", lambda since, files: changed)
+    argv = ["run", str(first), str(second), "--project", str(tmp_path), "--runner", "gdunit4"]
+    argv += ["--godot", "gd", "--command", "c", "--exclude-tests", "s:t", "--since", "main"]
+    assert main([*argv, "--save-baseline", "b.json"]) == 0
+    assert asked == [("gd", got["args"][1])]
+    assert got["args"][2] is not None
+    assert got["changed"] is changed
+    assert got["baseline_settings"] == {
+        "runner": "gdunit4",
+        "tests": got["baseline_settings"]["tests"],
+        "godot": "gd",
+        "godot-version": "Godot 9",
+        "command": "c",
+        "coverage-analysis": "off",
+        "exclude-tests": '["s:t"]',
+        "since": '{"a.gd": [2], "b.gd": [1, 3]}',
+    }
+    assert main([*argv[:-6], "--save-baseline", "b.json"]) == 0
+    assert got["baseline_settings"]["command"] == ""
+
+
+def test_save_baseline_hands_on_its_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    source, _ = _script_project(root)
+    adapters: list[tuple[Any, bool]] = []
+    real_adapter = cli._adapter
+
+    def spy_adapter(changed: Any, godot_file_logging: bool) -> Any:
+        adapters.append((changed, godot_file_logging))
+        return real_adapter(changed, godot_file_logging)
+
+    monkeypatch.setattr(cli, "_adapter", spy_adapter)
+    assert _cli_save(root, tmp_path / "b.json", progress_style=cli.ProgressStyle.NONE) == 0
+    assert capsys.readouterr().err == ""  # no progress at all under --progress none
+    assert _cli_save(root, tmp_path / "c.json", godot_file_logging=True) == 0
+    assert "running the unmutated (baseline) suite" in capsys.readouterr().err
+    assert adapters == [(None, False), (None, True)]
+
+
+def test_save_baseline_hands_a_failed_baseline_its_project_and_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "p"
+    source, _ = _script_project(root)
+    runner = MarkerRunner(str(source), "func")
+    got: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        cli,
+        "_report_baseline_failure",
+        lambda *a: got.append(a) or 5,  # type: ignore[func-returns-value]
+    )
+    assert save_baseline([str(source)], str(root), runner, str(tmp_path / "b.json")) == 5
+    assert got[0][1:] == (str(root), runner)
+
+
+def test_save_baseline_names_a_missing_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = tmp_path / "f.gd"
+    good.write_text(_LONGER, encoding="utf-8")
+    missing = tmp_path / "missing"
+    runner = MarkerRunner(str(good), "x")
+    assert save_baseline([str(good)], str(missing), runner, str(tmp_path / "b.json")) == 2
+    assert capsys.readouterr().err == f"error: project directory not found: {missing}\n"
+
+
 def test_main_hands_a_slice_the_file_and_the_settings_it_must_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
