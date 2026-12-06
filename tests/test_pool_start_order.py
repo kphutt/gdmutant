@@ -171,10 +171,16 @@ def test_every_mutant_is_in_the_order_exactly_once() -> None:
 @dataclass
 class _Gated(TimedLab):
     """A `TimedLab` whose first two runs wait for each other, so with two workers both have taken
-    their mutant before either goes on, and the first two taken are the first two fed."""
+    their mutant before either goes on, and the first two taken are the first two fed.
+
+    `first_two` is what those two runs were given, written down before the gate opens. Read that,
+    not `selections[:2]`: `selections` is written after the gate, when the two released workers
+    race, and one of them can finish its mutant and start the next before the other writes its
+    first. That is how a run fed `b.gd` then `a.gd` once showed `a.gd` twice."""
 
     times: dict[str, float] = field(default_factory=lambda: dict(_TIMES))
     gate: threading.Barrier = field(default_factory=lambda: threading.Barrier(2, timeout=30))
+    first_two: list[tuple[str, ...]] = field(default_factory=list)
     _seen: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -184,6 +190,8 @@ class _Gated(TimedLab):
         with self._lock:
             self._seen += 1
             first_two = self._seen <= 2
+            if first_two:
+                self.first_two.append(tuple(files))
         if first_two:
             self.gate.wait()
         return super().run_selected(project_dir, files, timeout)
@@ -210,7 +218,7 @@ def _per_file(lab: Lab, root: Path, **kwargs: object) -> MutationRun:
 def test_two_workers_start_the_costliest_mutants_first(tmp_path: Path) -> None:
     lab = _Gated()
     _per_file(lab, tmp_path / "p", jobs=2)
-    assert lab.selections[:2] == [(B,), (B,)]  # generation order starts with `a.gd`'s
+    assert lab.first_two == [(B,), (B,)]  # generation order starts with `a.gd`'s
 
 
 def _facts(result: MutationRun) -> list[tuple[object, ...]]:
@@ -287,7 +295,7 @@ def test_a_resumed_mutant_is_not_run_and_the_rest_start_costliest_first(tmp_path
     result = _per_file(lab, root, jobs=2, journal=journal)
     journal.close()
     assert result.outcomes[3].elapsed_secs is None  # taken from the journal, not run
-    assert lab.selections[:2] == [(B,), (B,)]  # the other two of `b.gd`, before `a.gd`'s
+    assert lab.first_two == [(B,), (B,)]  # the other two of `b.gd`, before `a.gd`'s
 
 
 def test_a_shard_orders_its_own_slice(tmp_path: Path) -> None:
@@ -316,7 +324,7 @@ def test_a_shard_orders_its_own_slice(tmp_path: Path) -> None:
     assert 0 < slow < 3  # this slice holds both kinds, so the order has something to decide
     # The two workers take their first mutants together, so the pair has no order of its own.
     expected = [(B,)] * min(slow, 2) + [(A,)] * (2 - min(slow, 2))
-    assert sorted(lab.selections[:2], key=str) == sorted(expected, key=str)
+    assert sorted(lab.first_two, key=str) == sorted(expected, key=str)
 
 
 def test_several_files_share_one_pool_costliest_first(tmp_path: Path) -> None:
@@ -338,5 +346,5 @@ def test_several_files_share_one_pool_costliest_first(tmp_path: Path) -> None:
         self_check=0,
         jobs=2,
     )
-    assert lab.selections[:2] == [(B,), (B,)]
+    assert lab.first_two == [(B,), (B,)]
     assert [len(run.outcomes) for run in runs.values()] == [6, 6]
