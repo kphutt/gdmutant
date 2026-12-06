@@ -23,6 +23,7 @@ from test_selection import _SOURCE as _LAB_SOURCE
 import gdmutant.cli as cli
 from gdmutant import __version__
 from gdmutant.cli import main
+from gdmutant.engine.coverage import SELF_CHECK_SAMPLE
 from gdmutant.engine.merge import KEY, MergeRefused, merge, shard_config, summary
 from gdmutant.engine.runner import SuiteResult
 from gdmutant.engine.shard import Shard
@@ -45,35 +46,42 @@ class _Catches:
 
 
 _KILLS = {"f.gd": ">=", "g.gd": "a - 1"}
-_COMMAND = ["--runner", "command", "--command", "my-suite", "--project", "."]
+_COMMAND = ["--runner", "command", "--command", "my-suite", "--progress", "none"]
 
 
 def _two_files(root: Path) -> list[str]:
     """A project of two sources and one test script; the sources, as the command line names them."""
-    root.mkdir(parents=True)
     (root / "f.gd").write_text(_LONGER, encoding="utf-8")
     (root / "g.gd").write_text(_OTHER, encoding="utf-8")
-    (root / "tests").mkdir()
+    (root / "tests").mkdir(exist_ok=True)
     (root / "tests" / "test_f.gd").write_text("extends GdUnitTestSuite\n", encoding="utf-8")
-    return ["f.gd", "g.gd"]
+    return [str(root / "f.gd"), str(root / "g.gd")]
 
 
 def _one_lab_file(root: Path) -> list[str]:
-    root.mkdir(parents=True)
     (root / "t.gd").write_text(_LAB_SOURCE, encoding="utf-8")
-    return ["t.gd"]
+    return [str(root / "t.gd")]
+
+
+def _project(tmp_path: Path) -> Path:
+    """The one project every run of a test uses. The slices' machines check it out at the same
+    path, as a CI matrix's runners do, so every report names its files the same way."""
+    root = tmp_path / "project"
+    root.mkdir(exist_ok=True)
+    return root
 
 
 @pytest.fixture
-def fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The command line's runner and marker, swapped for in-process fakes. Which suite runs is
-    picked by what the project holds, so each checkout gets a fake of its own."""
+    picked by what the project holds."""
+    target = _project(tmp_path) / "t.gd"
 
     def runner(command: list[str], timeout: float) -> Any:
-        if Path("t.gd").exists():
+        if target.exists():
             # One test file reaches line 5 and catches its change, and nothing reaches line 9.
             lab = Lab(forward={A: {0}, B: set()}, killers={_KILL_5: A})
-            lab.target = Path("t.gd").resolve()
+            lab.target = target
             monkeypatch.setattr(cli, "GDScriptMarker", lambda godot: lab)
             return lab
         return _Catches(_KILLS)
@@ -84,48 +92,38 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_unbacked_source_problem", lambda path, require_clean: None)
 
 
-def _in(folder: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> int:
-    """`gdmutant <argv>` run from `folder`, as a machine that checked the project out there."""
-    monkeypatch.chdir(folder)
-    return main(argv)
-
-
 _CASES: dict[str, tuple[Callable[[Path], list[str]], list[str]]] = {
     "two files, coverage off": (_two_files, []),
     "coverage analysis on": (_one_lab_file, ["--coverage-analysis", "all"]),
 }
 
 
-def _slices(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int, case: str = "two files, coverage off"
-) -> list[Path]:
-    """Save one baseline, then run each of the n slices in its own checkout loading it, each
-    writing its --json report. The reports, in slice order."""
+def _argv(tmp_path: Path, case: str) -> list[str]:
     make, extra = _CASES[case]
-    save = tmp_path / f"save-{n}"
-    sources = make(save)
+    root = _project(tmp_path)
+    return ["run", *make(root), "--project", str(root), *_COMMAND, *extra]
+
+
+def _slices(tmp_path: Path, n: int, case: str = "two files, coverage off") -> list[Path]:
+    """Save one baseline, then run each of the n slices loading it, each writing its --json
+    report. The reports, in slice order."""
+    argv = _argv(tmp_path, case)
     baseline = tmp_path / f"baseline-{n}.json"
-    argv = ["run", *sources, *_COMMAND, *extra, "--progress", "none"]
-    assert _in(save, monkeypatch, [*argv, "--save-baseline", str(baseline)]) == 0
+    assert main([*argv, "--save-baseline", str(baseline)]) == 0
     reports = []
     for k in range(1, n + 1):
-        checkout = tmp_path / f"machine-{n}-{k}"
-        make(checkout)
         report = tmp_path / f"shard-{n}-{k}.json"
         slice_argv = [*argv, "--shard", f"{k}/{n}", "--load-baseline", str(baseline)]
-        assert _in(checkout, monkeypatch, [*slice_argv, "--json", str(report)]) == 0
+        assert main([*slice_argv, "--json", str(report)]) == 0
         reports.append(report)
     return reports
 
 
-def _whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> str:
-    """The report text of an unsharded run of the same mutants, in a checkout of its own."""
-    make, extra = _CASES[case]
-    whole = tmp_path / "whole"
-    sources = make(whole)
-    argv = ["run", *sources, *_COMMAND, *extra, "--progress", "none", "--json", "whole.json"]
-    assert _in(whole, monkeypatch, argv) == 0
-    return (whole / "whole.json").read_text(encoding="utf-8")
+def _whole(tmp_path: Path, case: str) -> str:
+    """The report text of an unsharded run of the same mutants."""
+    whole = tmp_path / "whole.json"
+    assert main([*_argv(tmp_path, case), "--json", str(whole)]) == 0
+    return whole.read_text(encoding="utf-8")
 
 
 # --- the row's promise ---------------------------------------------------------------------------
@@ -137,12 +135,12 @@ def _whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> str:
 def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int, case: str
 ) -> None:
-    whole = _whole(tmp_path, monkeypatch, case)
+    whole = _whole(tmp_path, case)
     statuses = {m["status"] for f in json.loads(whole)["files"].values() for m in f["mutants"]}
     assert {"Killed", "Survived"} <= statuses  # a merge that mixed them up would show
     if case == "coverage analysis on":
         assert "NoCoverage" in statuses  # decided from the saved map, not by each slice
-    reports = _slices(tmp_path, monkeypatch, n, case)
+    reports = _slices(tmp_path, n, case)
     sizes = [
         sum(len(f["mutants"]) for f in json.loads(r.read_text(encoding="utf-8"))["files"].values())
         for r in reports
@@ -152,7 +150,7 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
         assert 0 in sizes  # more slices than mutants: an empty slice is still a slice
     merged = tmp_path / "merged.json"
     argv = ["merge-reports", *map(str, reports), "--json", str(merged)]
-    assert _in(tmp_path, monkeypatch, argv) == 0
+    assert main(argv) == 0
     assert merged.read_text(encoding="utf-8") == whole
 
 
@@ -160,11 +158,11 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
 def test_the_order_the_reports_are_given_in_does_not_matter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    whole = _whole(tmp_path, monkeypatch, "two files, coverage off")
-    reports = _slices(tmp_path, monkeypatch, 3)
+    whole = _whole(tmp_path, "two files, coverage off")
+    reports = _slices(tmp_path, 3)
     merged = tmp_path / "merged.json"
     argv = ["merge-reports", *map(str, reversed(reports)), "--json", str(merged)]
-    assert _in(tmp_path, monkeypatch, argv) == 0
+    assert main(argv) == 0
     assert merged.read_text(encoding="utf-8") == whole
 
 
@@ -180,7 +178,7 @@ def _read(path: Path) -> dict[str, Any]:
 def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first, second = (_read(r) for r in _slices(tmp_path, monkeypatch, 2))
+    first, second = (_read(r) for r in _slices(tmp_path, 2))
     assert first["config"] == {
         KEY: {
             "version": __version__,
@@ -189,7 +187,7 @@ def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not
             "settings": {
                 "command": "my-suite",
                 "coverage-analysis": "off",
-                "coverage-self-check": str(cli.SELF_CHECK_SAMPLE),
+                "coverage-self-check": str(SELF_CHECK_SAMPLE),
                 "exclude-tests": "[]",
                 "godot": "godot",
                 "runner": "command",
@@ -202,15 +200,15 @@ def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not
     assert second["config"][KEY]["shard"] == "2/2"
     held = [m for r in (first, second) for f in r["files"].values() for m in f["mutants"]]
     assert first["config"][KEY]["mutants"] == len(held)
-    assert "config" not in json.loads(_whole(tmp_path, monkeypatch, "two files, coverage off"))
+    assert "config" not in json.loads(_whole(tmp_path, "two files, coverage off"))
 
 
 @pytest.mark.usefixtures("fakes")
 def test_a_slices_mutant_keeps_the_id_the_whole_run_gives_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    whole = json.loads(_whole(tmp_path, monkeypatch, "two files, coverage off"))
-    for report in _slices(tmp_path, monkeypatch, 3):
+    whole = json.loads(_whole(tmp_path, "two files, coverage off"))
+    for report in _slices(tmp_path, 3):
         for name, entry in _read(report)["files"].items():
             ids = [m["id"] for m in entry["mutants"]]
             by_id = {m["id"]: m for m in whole["files"][name]["mutants"]}
@@ -268,17 +266,16 @@ def test_slices_of_a_run_whose_diff_touched_nothing_merge_into_its_empty_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _since_nothing(monkeypatch)
-    sources = _two_files(tmp_path / "p")
-    argv = ["run", *sources, *_COMMAND, "--since", "HEAD", "--json"]
+    argv = [*_argv(tmp_path, "two files, coverage off"), "--since", "HEAD", "--json"]
     reports = [tmp_path / f"s{k}.json" for k in (1, 2)]
     for k, report in enumerate(reports, start=1):
-        assert _in(tmp_path / "p", monkeypatch, [*argv, str(report), "--shard", f"{k}/2"]) == 0
+        assert main([*argv, str(report), "--shard", f"{k}/2"]) == 0
     assert _read(reports[0])["config"][KEY]["mutants"] == 0
     whole = tmp_path / "whole.json"
-    assert _in(tmp_path / "p", monkeypatch, [*argv, str(whole)]) == 0
+    assert main([*argv, str(whole)]) == 0
     merged = tmp_path / "merged.json"
     capsys.readouterr()
-    rc = _in(tmp_path, monkeypatch, ["merge-reports", *map(str, reports), "--json", str(merged)])
+    rc = main(["merge-reports", *map(str, reports), "--json", str(merged)])
     assert rc == 0
     assert merged.read_text(encoding="utf-8") == whole.read_text(encoding="utf-8")
     assert "Merged 2 shard reports: 0 mutants. Mutation score: n/a (0 detected / 0)" in (
@@ -290,9 +287,15 @@ def test_slices_of_a_run_whose_diff_touched_nothing_merge_into_its_empty_report(
 
 
 @pytest.fixture
-def three(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fakes: None) -> list[Path]:
-    """The three slice reports of one run, to break in the tests below."""
-    return _slices(tmp_path, monkeypatch, 3)
+def three(tmp_path: Path, fakes: None) -> list[Path]:
+    """The three slice reports of one run, to break in the tests below. Each report names its files
+    by full path, so the files are renamed to their short names in all three alike, which leaves a
+    set that still merges and messages short enough to read."""
+    return [_short_names(report) for report in _slices(tmp_path, 3)]
+
+
+def _short_names(report: Path) -> Path:
+    return _edit(report, lambda d: d.update(files={Path(k).name: v for k, v in d["files"].items()}))
 
 
 def _refused(paths: list[Path]) -> list[str]:
@@ -344,9 +347,9 @@ def _set(path: list[str], value: object) -> Callable[[dict[str, Any]], None]:
     def change(data: dict[str, Any]) -> None:
         target = data
         for key in path[:-1]:
-            target = target[key] if not key.isdigit() else target[int(key)]  # type: ignore[index]
+            target = target[int(key)] if isinstance(target, list) else target[key]
         last = path[-1]
-        target[int(last) if isinstance(target, list) else last] = value  # type: ignore[index]
+        target[int(last) if isinstance(target, list) else last] = value
 
     return change
 
@@ -412,16 +415,16 @@ def test_a_slice_from_another_version_is_refused(three: list[Path]) -> None:
 
 
 def test_slices_of_different_splits_are_refused_and_each_is_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, three: list[Path]
+    tmp_path: Path, three: list[Path]
 ) -> None:
-    two = _slices(tmp_path, monkeypatch, 2)
+    two = [_short_names(report) for report in _slices(tmp_path, 2)]
     problems = _refused([three[0], two[1]])
     assert problems[0] == (
         "the reports split the run into different numbers of shards: "
         f"{three[0]} is 1/3, {two[1]} is 2/2"
     )
     # Two different splits deal the mutants out differently, so they also share some.
-    assert all(p.startswith("mutant ") for p in problems[1:])
+    assert len(problems) > 1 and all(p.startswith("mutant ") for p in problems[1:])
 
 
 def test_a_missing_or_repeated_slice_is_refused(three: list[Path], tmp_path: Path) -> None:
@@ -586,7 +589,7 @@ def test_the_command_prints_the_score_and_writes_both_reports(
     capsys.readouterr()
     merged, page = tmp_path / "m.json", tmp_path / "m.html"
     argv = ["merge-reports", *map(str, three), "--json", str(merged), "--html", str(page)]
-    assert _in(tmp_path, monkeypatch, argv) == 0
+    assert main(argv) == 0
     out = capsys.readouterr().out
     report = _read(merged)
     assert out.startswith(summary(report, 3) + "\n")
@@ -602,7 +605,7 @@ def test_json_on_stdout_keeps_the_summary_on_stderr(
     three: list[Path],
 ) -> None:
     capsys.readouterr()
-    assert _in(tmp_path, monkeypatch, ["merge-reports", *map(str, three), "--json", "-"]) == 0
+    assert main(["merge-reports", *map(str, three), "--json", "-"]) == 0
     captured = capsys.readouterr()
     report = json.loads(captured.out)
     assert captured.err == summary(report, 3) + "\n"
@@ -617,7 +620,7 @@ def test_a_refused_merge_names_every_problem_and_writes_nothing(
     capsys.readouterr()
     merged = tmp_path / "m.json"
     argv = ["merge-reports", str(three[0]), "--json", str(merged)]
-    assert _in(tmp_path, monkeypatch, argv) == 2
+    assert main(argv) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
@@ -630,12 +633,12 @@ def test_a_merge_with_nowhere_to_write_is_refused_before_reading_anything(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "merge", lambda *a: pytest.fail("read the reports"))
-    assert _in(tmp_path, monkeypatch, ["merge-reports", "a.json"]) == 2
+    assert main(["merge-reports", "a.json"]) == 2
     assert capsys.readouterr().err == "error: merge-reports needs --json or --html, or both\n"
     argv = ["merge-reports", "a.json", "--json", str(tmp_path / "no" / "m.json")]
-    assert _in(tmp_path, monkeypatch, argv) == 2
+    assert main(argv) == 2
     assert capsys.readouterr().err == f"error: --json directory does not exist: {tmp_path / 'no'}\n"
-    assert _in(tmp_path, monkeypatch, ["merge-reports", "a.json", "--html", "-"]) == 2
+    assert main(["merge-reports", "a.json", "--html", "-"]) == 2
     assert capsys.readouterr().err == (
         "error: --html needs a file path: stdout ('-') isn't supported\n"
     )
@@ -647,15 +650,18 @@ def test_an_unwritable_target_exits_two(
     target = tmp_path / "taken"
     target.mkdir()  # a folder where the file should go
     argv = ["merge-reports", *map(str, three), "--json", str(target)]
-    assert _in(tmp_path, monkeypatch, argv) == 2
+    assert main(argv) == 2
 
 
 def test_a_broken_config_does_not_stop_a_merge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, three: list[Path]
 ) -> None:
-    (tmp_path / ".gdmutant.toml").write_text("not = [toml", encoding="utf-8")
+    broken = tmp_path / "broken.toml"
+    broken.write_text("not = [toml", encoding="utf-8")
+    monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(broken))
+    assert main(["run", "x.gd", "--dry-run"]) == 2  # the config does stop a run
     argv = ["merge-reports", *map(str, three), "--json", str(tmp_path / "m.json")]
-    assert _in(tmp_path, monkeypatch, argv) == 0
+    assert main(argv) == 0
 
 
 def test_the_help_says_what_the_command_needs(capsys: pytest.CaptureFixture[str]) -> None:
