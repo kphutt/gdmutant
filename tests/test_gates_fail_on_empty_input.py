@@ -76,6 +76,7 @@ def test_baseline_gate_fails_when_counting_mutants_errors() -> None:
     boom = subprocess.CalledProcessError(1, ["poodle"], output="", stderr="boom")
     with (
         mock.patch.object(baseline, "changed_gdmutant_files", return_value=["gdmutant/x.py"]),
+        mock.patch.object(baseline, "changed_line_ranges", return_value={"gdmutant/x.py": None}),
         mock.patch.object(baseline, "count_mutants_per_file", side_effect=boom),
     ):
         assert baseline.main([]) != 0

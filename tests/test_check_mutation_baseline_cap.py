@@ -27,6 +27,19 @@ check_mutation_baseline = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_mutation_baseline)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_line_lookup() -> object:
+    """These tests name files git has never heard of, or ones the working tree leaves alone, and
+    ask what `main` does with a given count. Which lines changed is tests/test_check_mutation_
+    baseline_lines.py's subject; here every file is "cannot tell", which keeps it whole."""
+    with mock.patch.object(
+        check_mutation_baseline,
+        "changed_line_ranges",
+        side_effect=lambda files, **kw: dict.fromkeys(files),
+    ):
+        yield
+
+
 # --- resolve_max_mutants -----------------------------------------------------------------------
 
 
@@ -303,3 +316,29 @@ def test_the_poodle_run_forces_utf8_so_the_report_can_be_written(
     assert env.get("GIT_CONFIG_COUNT") == "1"
     assert env.get("GIT_CONFIG_KEY_0") == "core.hooksPath"
     assert env.get("GIT_CONFIG_VALUE_0") == ""
+
+
+def test_the_poodle_run_goes_through_uv_run_so_its_pytest_comes_from_the_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Poodle's trials run `pytest` by name from PATH. A bare interpreter (`.venv/bin/python`,
+    no activated venv) would find some other pytest, so the run step always starts `uv run`,
+    even where this interpreter could already import poodle."""
+    captured: dict[str, list[str]] = {}
+
+    def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+        captured["cmd"] = cmd
+        return mock.Mock(returncode=0, stdout="")
+
+    src = tmp_path / "one.py"
+    src.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(check_mutation_baseline, "changed_gdmutant_files", lambda: [str(src)])
+    monkeypatch.setattr(
+        check_mutation_baseline, "count_mutants_per_file", lambda files, **kw: {str(src): 1}
+    )
+    monkeypatch.setattr(check_mutation_baseline, "_python_with_poodle", lambda: [sys.executable])
+    monkeypatch.setattr(check_mutation_baseline.subprocess, "run", fake_run)
+
+    check_mutation_baseline.main([])
+
+    assert captured["cmd"][:3] == ["uv", "run", "python"]
