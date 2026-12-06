@@ -620,7 +620,8 @@ and step 3 is measured: it was a no-go, so steps 4 and 5 are not built.
 - **The second pass eats the saving.** A second mutmut start per shard has a fixed cost. This
   happened too: step 3 measured 11 to 23 s of start per shard, out of a saving of 10 to 37 s.
 - **Flaky or order-dependent witnesses.** Both give false kills, the same way they do in a cold
-  sweep. The controls, the audit and the daily cold sweep are the checks, and a failed one fails the
+  sweep. The controls, the audit and the daily cold sweep are the checks. A failed control voids
+  its shard's pass (next item), and a kill the audit or the cold sweep does not repeat fails the
   sweep (see the audit paragraph).
 - **A control is killed for a real reason.** A new test can kill a last-sweep survivor, which voids
   that shard's pass. Correct, but slow; the summary names the control so it is easy to see.

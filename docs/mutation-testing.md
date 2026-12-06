@@ -131,14 +131,18 @@ kill's witness in the costs file for the next plan. Nothing uses a witness to ju
 [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md) planned a witness pass, and its
 measurement stopped it ([step 3](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go)).
 
-A kill that only happens under load fails every sweep until its test is deterministic. A test
-that catches a mutant only by timing kills it when a shard is busy and lets it survive on a quiet
-run, so the sweep and a cold re-test disagree and the job fails. There is no automatic quarantine,
-because one that hid the mutant would hide a real gap in the tests. Fix the test so it kills the
-mutant by what the code does, not by how long it takes. The worked example is mutant 48 of
-`_run_pool` (the queue bound `2 * worker_count` changed to `3 * worker_count`): its test caught the
-change only by timing, and #431 rewrote it to hold the workers until the feeder waits on a full
-queue and then count exactly. A second instance reopens the question of whether to quarantine.
+A kill that only happens under load fails every sweep until its test is deterministic, once the
+mutant has survived a sweep. A test that catches a mutant only by timing kills it when a shard is
+busy and lets it survive on a quiet run. When a sweep kills a mutant that survived the last one,
+the drift re-test above runs it again in a fresh process, the two disagree, and the job fails. A
+red sweep saves no costs, so the next sweep compares it again. A load-only kill of a mutant that
+was new or killed last time is never re-tested, since the planned audit of kills was not built.
+There is no automatic quarantine, because one that hid the mutant would hide a real gap in the
+tests. Fix the test so it kills the mutant by what the code does, not by how long it takes. The
+worked example is mutant 48 of `_run_pool` (the queue bound `2 * worker_count` changed to `3 *
+worker_count`): its test caught the change only by timing, and #431 rewrote it to hold the workers
+until the feeder waits on a full queue and then count exactly. A second instance reopens the
+question of whether to quarantine.
 
 A second, narrower mutation run happens locally: the manual pre-commit hook (`gdmutant-mutation`)
 runs [poodle](https://github.com/WiredNerd/poodle), diff-scoped to files changed vs `origin/main`.
