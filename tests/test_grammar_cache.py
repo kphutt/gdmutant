@@ -14,6 +14,7 @@ import subprocess
 import sys
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import pytest
 from gdtoolkit.parser import parser as gdparser
@@ -150,9 +151,24 @@ def test_the_grammar_cache_folder_is_the_one_gdtoolkit_checks(
 def test_making_the_grammar_cache_folder_twice_is_fine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The second call finds the folder there and makes it without any error at all, not one that
+    the suppress then swallows: every process after the first on a machine takes this path, and
+    the suppress is only for a folder that cannot be made."""
     monkeypatch.setattr(gdparser, "_cache_dirpath", str(tmp_path / "a" / "b"))
     adapter.make_grammar_cache_folder()
+    raised: list[OSError] = []
+    real_makedirs = os.makedirs
+
+    def recording_makedirs(*args: Any, **kwargs: Any) -> None:
+        try:
+            real_makedirs(*args, **kwargs)
+        except OSError as error:
+            raised.append(error)
+            raise
+
+    monkeypatch.setattr(os, "makedirs", recording_makedirs)
     adapter.make_grammar_cache_folder()
+    assert raised == []
     assert (tmp_path / "a" / "b" / version("gdtoolkit")).is_dir()
 
 
