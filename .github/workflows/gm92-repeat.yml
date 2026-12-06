@@ -1,0 +1,69 @@
+name: GM-92 repeat (temporary)
+
+# Temporary: runs the GM-92 test 200 times in a row on ubuntu-24.04, then is reverted in the next
+# commit. Push-only on this one branch, so it never runs on a pull request or on main.
+on:
+  push:
+    branches: [fix/gm-92-shard-order-race]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    name: Repeat the shard-order test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout reads the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: 200 runs in a row
+        run: |
+          set -u
+          for i in $(seq 1 200); do
+            if ! uv run --frozen pytest -q -o addopts= -p no:cacheprovider \
+                "tests/test_pool_start_order.py::test_a_shard_orders_its_own_slice"; then
+              echo "FAILED on run $i of 200"
+              exit 1
+            fi
+          done
+          echo "GM-92: 200 of 200 runs passed in a row"
+
+      - name: 200 more runs, four loops at once
+        run: |
+          set -u
+          pids=()
+          for w in 1 2 3 4; do
+            (
+              for i in $(seq 1 50); do
+                log="/tmp/gm92-$w-$i.log"
+                if ! uv run --frozen pytest tests/test_pool_start_order.py -k "first or orders_its_own_slice" -q -o addopts= -p no:cacheprovider > "$log" 2>&1; then
+                  cat "$log"; echo "loop $w FAILED on run $i"; exit 1
+                fi
+              done
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          [ "$status" -eq 0 ] && echo "GM-92: 4 loops x 50 runs of the gated tests passed"
+          exit "$status"
