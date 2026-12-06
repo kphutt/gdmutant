@@ -27,6 +27,19 @@ check_mutation_baseline = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_mutation_baseline)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_line_lookup() -> object:
+    """These tests name files git has never heard of, or ones the working tree leaves alone, and
+    ask what `main` does with a given count. Which lines changed is tests/test_check_mutation_
+    baseline_lines.py's subject; here every file is "cannot tell", which keeps it whole."""
+    with mock.patch.object(
+        check_mutation_baseline,
+        "changed_line_ranges",
+        side_effect=lambda files, **kw: dict.fromkeys(files),
+    ):
+        yield
+
+
 # --- resolve_max_mutants -----------------------------------------------------------------------
 
 
