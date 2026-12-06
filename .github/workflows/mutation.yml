@@ -59,6 +59,7 @@ on:
       - "gdmutant-archive.md" # a test reads it (also_copy in pyproject.toml)
       - "gdmutant-notes.md" # a test reads it (also_copy in pyproject.toml)
       - "CLAUDE.md" # a test reads it (also_copy in pyproject.toml)
+      - "mise.toml" # a test reads its Godot pin (also_copy in pyproject.toml)
       - "scripts/**" # verify_local.py, read by tests (also_copy in pyproject.toml)
       - ".pre-commit-config.yaml" # read by a test (also_copy in pyproject.toml)
       - "poodle.toml" # read by a test (also_copy in pyproject.toml)
