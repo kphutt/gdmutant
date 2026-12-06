@@ -67,7 +67,8 @@ and the next one could never compare again. The re-test guards a shard only thro
 survivors it compares there, so the merge summary names every normal shard that compared none,
 and warns when a restored costs file is in use yet some normal shard compared none. A first sweep,
 or the first after the costs cache is lost, warns that it has no drift guard at all. Each of these
-only warns, never fails: a shard can hold no survivor for a real reason. One the sweep called
+only warns, never fails: a shard can hold no survivor only when there are fewer last-run
+survivors than normal shards. One the sweep called
 killed that survives there fails the job. One it called a timeout, suspicious or a crash that
 survives is listed in the job summary as unconfirmed and scored survived, so it cannot raise the
 score; the `_run_pool` mutants that still time out are recorded under GM-38. A kill that only happens under a shard's load and not

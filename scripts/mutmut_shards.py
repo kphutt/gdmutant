@@ -1103,8 +1103,10 @@ def cmd_drift(plan_dir: Path, root: Path, out: Path) -> int:
             "they have."
         )
     if info.get("restored") and compared and bare:
-        # A warning, never a failure: survivors are few and land on shards by cost, so a shard
-        # can hold none for a real reason, and a red sweep would save no costs to fix it with.
+        # A warning, never a failure: the planner gives each normal shard a survivor whenever
+        # there are at least as many as shards, so a shard can hold none only when there are
+        # fewer last-run survivors than normal shards, and a red sweep would save no costs to
+        # fix it with.
         print(
             f"::warning::the restored costs file is in use, yet normal shard(s) "
             f"{', '.join(map(str, bare))} compared no last-run survivor, so the drift re-test "
