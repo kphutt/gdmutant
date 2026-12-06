@@ -24,7 +24,9 @@ import gdmutant.cli as cli
 from gdmutant import __version__
 from gdmutant.cli import main
 from gdmutant.engine.coverage import SELF_CHECK_SAMPLE
+from gdmutant.engine.loop import MutationRun
 from gdmutant.engine.merge import KEY, MergeRefused, merge, shard_config, summary
+from gdmutant.engine.report import stryker_report
 from gdmutant.engine.runner import SuiteResult
 from gdmutant.engine.shard import Shard
 
@@ -198,6 +200,7 @@ def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not
         }
     }
     assert second["config"][KEY]["shard"] == "2/2"
+    assert {f["language"] for f in first["files"].values()} == {"gdscript"}
     held = [m for r in (first, second) for f in r["files"].values() for m in f["mutants"]]
     assert first["config"][KEY]["mutants"] == len(held)
     assert "config" not in json.loads(_whole(tmp_path, "two files, coverage off"))
@@ -270,7 +273,20 @@ def test_slices_of_a_run_whose_diff_touched_nothing_merge_into_its_empty_report(
     reports = [tmp_path / f"s{k}.json" for k in (1, 2)]
     for k, report in enumerate(reports, start=1):
         assert main([*argv, str(report), "--shard", f"{k}/2"]) == 0
-    assert _read(reports[0])["config"][KEY]["mutants"] == 0
+    details = _read(reports[0])["config"][KEY]
+    assert details["mutants"] == 0
+    # The same settings a slice that ran mutants records, so the two kinds of slice compare alike.
+    assert details["settings"] == {
+        "command": "my-suite",
+        "coverage-analysis": "off",
+        "coverage-self-check": str(SELF_CHECK_SAMPLE),
+        "exclude-tests": "[]",
+        "godot": "godot",
+        "runner": "command",
+        "since": '{"f.gd": [], "g.gd": []}',
+        "tests": "res://test",
+        "timeout": "None",
+    }
     whole = tmp_path / "whole.json"
     assert main([*argv, str(whole)]) == 0
     merged = tmp_path / "merged.json"
@@ -664,13 +680,38 @@ def test_a_broken_config_does_not_stop_a_merge(
     assert main(argv) == 0
 
 
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
 def test_the_help_says_what_the_command_needs(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["merge-reports", "--help"])
-    text = " ".join(capsys.readouterr().out.split())
-    assert "exactly one for each k from 1 to n" in text
-    assert "written by this gdmutant version" in text
-    assert "--json" in text and "--html" in text
+    text = _words(capsys.readouterr().out)
+    assert "merge-reports [-h] [--json JSON_PATH] [--html HTML_PATH] report [report ...]" in text
+    for line in (
+        "Merge the --json reports of the n slices of one --shard run into the report an unsharded "
+        "run of the same mutants gives, and print the whole run's score. The reports are refused "
+        "(exit 2), with every problem named, unless there is exactly one for each k from 1 to n, "
+        "all written by this gdmutant version, of the same sources, under the same settings "
+        "(--shard aside), with no mutant in two of them and none missing.",
+        "report the JSON report each slice's --shard run wrote with --json",
+        "--json JSON_PATH write the merged mutation-testing-elements JSON report here (use - for "
+        "stdout)",
+        "--html HTML_PATH write the merged report as one self-contained HTML file here",
+    ):
+        assert line in text
     with pytest.raises(SystemExit):
         main(["--help"])
-    assert "merge-reports" in capsys.readouterr().out
+    assert (
+        "merge-reports merge the JSON reports of every --shard k/n slice into the report of the "
+        "whole run" in _words(capsys.readouterr().out)
+    )
+
+
+def test_a_report_with_ids_for_some_other_run_fails_loudly(tmp_path: Path) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(_LONGER, encoding="utf-8")
+    run = MutationRun(())
+    with pytest.raises(ValueError, match="zip"):
+        stryker_report(run, str(path), _LONGER, "gdscript", ids=[0])

@@ -121,7 +121,7 @@ def stryker_report_multi(
     files: dict[str, tuple[MutationRun, str]],
     language: str,
     *,
-    ids: Mapping[str, Sequence[int]] | None = None,
+    ids: Mapping[str, Sequence[int] | None] | None = None,
     config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a merged mutation-testing-elements report for one or more files. `files` maps
@@ -173,7 +173,7 @@ def stryker_report(
     return stryker_report_multi(
         {path: (run, source)},
         language,
-        ids=None if ids is None else {path: ids},
+        ids={path: ids},
         config=config,
     )
 

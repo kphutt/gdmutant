@@ -247,7 +247,7 @@ def merge(paths: Sequence[str], version: str) -> dict[str, Any]:
             problems += refused.problems
     if problems:
         raise MergeRefused(problems)
-    problems += [
+    problems = [
         f"{s.path} was written by gdmutant {s.version}, and this is gdmutant {version}"
         for s in slices
         if s.version != version

@@ -809,7 +809,7 @@ def _shard_report_parts(
     ``--load-baseline`` already holds every slice that shares a saved baseline to the same one."""
     if count is None:
         return None, None
-    ids = {path: count.positions.get(source_key(path, project_dir), []) for path in paths}
+    ids = {path: count.positions[source_key(path, project_dir)] for path in paths}
     others = {
         name: value
         for name, value in (settings or {}).items()
@@ -1543,10 +1543,14 @@ def _no_changes_report(
         # should say "nothing to mutate" in the place reviewers look, rather than leaving the
         # section blank and indistinguishable from a step that never ran.
         _emit_step_summary(MutationRun(()))
-    ids, config = _shard_report_parts(
-        None if shard is None else _ShardCount(shard), list(empty), project_dir, settings
+    # No mutant, so no ids: only the slice's details.
+    _, config = _shard_report_parts(
+        None if shard is None else _ShardCount(shard),
+        [],
+        project_dir,
+        settings,
     )
-    stryker = stryker_report_multi(empty, "gdscript", ids=ids, config=config)
+    stryker = stryker_report_multi(empty, "gdscript", config=config)
     return _write_reports(stryker, json_path, html_path, project_dir)
 
 
