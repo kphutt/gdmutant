@@ -116,7 +116,8 @@ would have been refused as "not a --shard report", the second recurring bug in `
   so.
 - The merged score is the whole run's, computed with the run's own formula: detected (killed plus
   timeout) over detected plus survived plus no coverage.
-- The HTML page shows paths relative to the folder the merge runs in, not to a project.
+- A merge has no project, so the HTML page names each file as the reports do, where a run's page
+  shows paths relative to its project.
 
 ## When to revisit
 

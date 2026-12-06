@@ -1428,15 +1428,16 @@ def _write_reports(
     stryker: dict[str, object],
     json_path: str | None,
     html_path: str | None,
-    project_dir: str,
+    project_dir: str | None,
 ) -> int:
     """Write the ``--json`` / ``--html`` reports (both rendered from the same report dict). Returns
     2 on a write error, else 0. ``--json -`` streams JSON to stdout; the caller has already routed
     the human summary appropriately. Shared by the single- and multi-file run paths.
 
     `project_dir` reaches the HTML page so it can show paths relative to the project instead of
-    absolute ones from the machine that produced the report. The JSON is written unchanged: its
-    keys are the report's identifiers and other tooling resolves them.
+    absolute ones from the machine that produced the report, or is ``None`` for `merge_reports`,
+    which has no project, so the page names each file as the report does. The JSON is written
+    unchanged: its keys are the report's identifiers and other tooling resolves them.
 
     Both confirmation lines print the *resolved absolute* path, not the possibly-relative string
     the caller passed in — `--html report.html` on its own says nothing about which directory the
@@ -2339,8 +2340,8 @@ def merge_reports(paths: Sequence[str], json_path: str | None, html_path: str | 
 
     Returns 0 once written, or 2 when there is nowhere to write it, a target cannot be written, or
     the reports are refused, in which case every problem is printed. Nothing is written then: a
-    merged report of a partial set would carry a score for a run that never happened. The HTML
-    page shows paths relative to the current directory, which is where a merge job runs."""
+    merged report of a partial set would carry a score for a run that never happened. A merge has
+    no project, so the HTML page names each file as the reports do."""
     if json_path is None and html_path is None:
         print("error: merge-reports needs --json or --html, or both", file=sys.stderr)
         return 2
@@ -2359,7 +2360,7 @@ def merge_reports(paths: Sequence[str], json_path: str | None, html_path: str | 
             print(f"  {problem}", file=sys.stderr)
         return 2
     print(summary(merged, len(paths)), file=sys.stderr if json_path == "-" else sys.stdout)
-    return _write_reports(merged, json_path, html_path, ".")
+    return _write_reports(merged, json_path, html_path, None)
 
 
 def _verdict_settings(

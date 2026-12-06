@@ -238,7 +238,7 @@ gdmutant merge-reports shard-1.json shard-2.json shard-3.json --json report.json
   ```
 
 - Give the reports in any order. `--json -` writes the merged report to stdout and the score line
-  to stderr. `--html` writes the merged page, showing paths relative to the folder you merge in.
+  to stderr. `--html` writes the merged page, which names each file as the reports do.
   At least one of the two is needed.
 - Every slice's report says which slice it is and what it ran under (see
   [Output schema](#output-schema-mutation-testing-elements-v2)). The merge is refused, with exit
