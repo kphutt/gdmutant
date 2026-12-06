@@ -1219,7 +1219,7 @@ class Baseline:
 
 
 class _Timed(Protocol):
-    """What `_baseline_budget` reads: a `SuiteResult` that just finished, or a `Baseline`."""
+    """What `_baseline_budget` reads: the `Baseline` the unmutated suite measured."""
 
     @property
     def reported_time(self) -> float: ...

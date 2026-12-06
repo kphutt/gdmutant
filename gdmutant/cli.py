@@ -2622,8 +2622,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         }
         # What a saved baseline must match: the journal's settings, less the three a slice may set
-        # for itself. Which slice it is, `--timeout` (the budget is worked out again from the saved
-        # times) and the self-check sample (each slice samples its own mutants).
+        # for itself. Which slice it is, `--timeout` (each slice measures its own budget from its
+        # own baseline) and the self-check sample (each slice samples its own mutants).
         baseline_settings = {
             name: value
             for name, value in resume_settings.items()
