@@ -604,6 +604,9 @@ def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
     _real_git("clone", "-q", str(origin), str(clone), cwd=tmp_path)
     edited = clone / "gdmutant" / "m.py"
     lines = edited.read_text("utf-8").splitlines(keepends=True)
+    # A lone CR inside an added line: text-mode reading would turn it into a newline, and the
+    # fragment after it, `diff --git ...`, would read as a new file header and drop later hunks.
+    lines[2] = "x2 = '\rdiff --git '\n"
     lines[4] = "x4 = 'edited'\n"
     lines[8] = "x8 = 'edited'\n"  # four lines on: `diff.interHunkContext` would fuse the two
     edited.write_text("".join(lines), "utf-8")
@@ -622,7 +625,7 @@ def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
         monkeypatch.setenv("GIT_EXTERNAL_DIFF", "no-such-diff-program")
 
     got = baseline.changed_line_ranges(["gdmutant/m.py"])
-    assert got == {"gdmutant/m.py": [[5, 5], [9, 9]]}
+    assert got == {"gdmutant/m.py": [[3, 3], [5, 5], [9, 9]]}
 
 
 def test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads(
@@ -666,10 +669,23 @@ def test_both_git_helpers_run_git_with_that_environment(monkeypatch: pytest.Monk
 
     def fake_run(cmd: list[str], **kwargs: Any) -> Any:
         seen.append(kwargs["env"])
-        return SimpleNamespace(returncode=0, stdout="x")
+        return SimpleNamespace(returncode=0, stdout="x" if "encoding" in kwargs else b"x")
 
     with mock.patch.object(baseline.subprocess, "run", side_effect=fake_run):
         baseline._git_lines(["status"])
         baseline._git_text(["diff"])
     assert len(seen) == 2
     assert all("GIT_DIFF_OPTS" not in env for env in seen)
+
+
+def test_git_text_keeps_a_lone_carriage_return_and_survives_bytes_that_are_not_utf8() -> None:
+    # A file holding a stray byte (latin-1 text) must not crash the hook, and a lone CR must reach
+    # the parser untouched, so the call asks for bytes and decodes them itself.
+    raw = b"+a\rb\n+caf\xc3\xa9\n+\xe9\n"
+    with mock.patch.object(
+        baseline.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=raw)
+    ) as run:
+        got = baseline._git_text(["diff"])
+    assert got == "+a\rb\n+caf\u00e9\n+\ufffd\n"
+    assert "encoding" not in run.call_args.kwargs
+    assert "text" not in run.call_args.kwargs

@@ -233,15 +233,10 @@ _DIFF_PINS = [
 
 
 def _git_text(args: list[str]) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-        env=_git_env(),
-    )
-    return result.stdout
+    result = subprocess.run(["git", *args], capture_output=True, check=True, env=_git_env())
+    # Bytes, decoded here: text mode turns a lone CR in an added line into a newline, which
+    # `parse_added_lines` would then read as the end of that line.
+    return result.stdout.decode("utf-8", errors="replace")
 
 
 def parse_added_lines(diff_text: str) -> dict[str, list[list[int]]] | None:
