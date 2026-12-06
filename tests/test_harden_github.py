@@ -39,19 +39,21 @@ _spec.loader.exec_module(harden_github)
 # files. Written out in full so a workflow rename that changes a context has to be reflected here
 # deliberately, not absorbed silently.
 #
-# Six entries: `zizmor.yml` kept its unfiltered `pull_request` trigger throughout, so it stayed
+# Seven entries: `zizmor.yml` kept its unfiltered `pull_request` trigger throughout, so it stayed
 # the one cloud check gating a merge while ADR-0012 had `ci.yml` on `workflow_dispatch` only. The
-# other five came back 2026-08-04 when `ci.yml`'s `pull_request`/`push` triggers were restored
+# other five came back 2026-08-04 (and `license-check` was added after them, being a job that
+# reports on every pull request too) when `ci.yml`'s `pull_request`/`push` triggers were restored
 # ahead of gdmutant going public (ADR-0012's Correction section) — `verify`'s two-platform matrix
 # and the `secret-scan`/`selftest-godot`/`selftest-gut` gate jobs can report on every pull request
-# again. This is also what branch protection requires on `main` today, so the derivation and the
-# live setting agree — but the assertion stays offline (the derivation is the thing under test,
+# again. This is the set `harden_github.py` requires of `main`; `--check` shows whether the live
+# protection matches it. The assertion stays offline (the derivation is the thing under test,
 # and a test that phoned GitHub would fail on a fork).
 EXPECTED_CONTEXTS = [
     "Workflow security (zizmor)",
     "Verify (ubuntu-24.04)",
     "Verify (windows-2025)",
     "Secret scan (gitleaks)",
+    "License compliance",
     "Self-test (real Godot)",
     "Self-test (real Godot + GUT)",
 ]
@@ -800,17 +802,25 @@ def test_write_proceeds_onto_a_branch_that_requires_nothing_when_the_checks_are_
     assert fake.wrote_protection()
 
 
+_NUMBER_WORDS = {6: "six", 7: "seven", 8: "eight"}
+
+
 def test_codeowners_stated_check_count_matches_the_derived_list() -> None:
-    # CODEOWNERS' "eight status checks" prose has no code tying it to REQUIRED_JOBS/
+    # CODEOWNERS' "nine status checks" prose has no code tying it to REQUIRED_JOBS/
     # REQUIRED_APP_CHECKS -- the automated review caught exactly this drifting once already (six ->
     # eight, when Socket Security was added) before anything here would have noticed. Pin the
     # number so a future edit to either constant fails loud instead of leaving stale prose behind.
     codeowners = (_REPO_ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
-    assert "eight status checks" in codeowners, (
+    assert "nine status checks" in codeowners, (
         "CODEOWNERS' stated count has changed -- update this test's expected number too, "
         "not just the one in that comment"
     )
-    assert len(harden_github.all_required_contexts()) == 8
+    assert len(harden_github.all_required_contexts()) == 9
+    # The count alone lets the list drift while the number stays right: name each one too.
+    for context in harden_github.all_required_contexts():
+        assert f"`{context}`" in codeowners, f"CODEOWNERS does not name {context!r}"
+    # The "workflow-derived seven" in the Socket Security paragraph is the job-derived part.
+    assert f"workflow-derived {_NUMBER_WORDS[len(harden_github.required_contexts())]}" in codeowners
 
 
 # --------------------------------------------------------------------------------------------
