@@ -529,7 +529,7 @@ def test_a_timed_out_commands_children_are_stopped_too(
         "    time.sleep(0.05)\n"
     ) + ("time.sleep(60)\n" if parent == "waits" else "")
     beating = threading.Event()
-    _start_the_clock_at(beating, _runs(script), monkeypatch)
+    held = _start_the_clock_at(beating, _runs(script), monkeypatch)
     begun = time.monotonic()
     try:
         with pytest.raises(subprocess.TimeoutExpired):
@@ -542,6 +542,9 @@ def test_a_timed_out_commands_children_are_stopped_too(
         # Stopped at its timeout: a parent that sleeps its minute out still raises the timeout
         # above, because its child holds the pipes, so only the clock tells the two apart.
         assert time.monotonic() - begun < 30, "the command was waited out, not stopped"
+        # Without the hold the old race is back, so a missed match fails here, by name.
+        assert held, "the start clock never held this test's command"
+        assert beats.exists(), "the command's child never started"
         time.sleep(0.3)
         before = beats.stat().st_size
         time.sleep(0.3)  # six beats: a child still running would have written
@@ -552,10 +555,12 @@ def test_a_timed_out_commands_children_are_stopped_too(
 
 def _start_the_clock_at(
     beating: threading.Event, own: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> list[bool]:
     """Make the timed wait of `own`, and of no other command, start only once `beating` is set.
-    Other threads may run commands meanwhile (the live tests' workers), and keep their own waits."""
+    Other threads may run commands meanwhile (the live tests' workers), and keep their own waits.
+    The list returned gets an entry each time a timed wait of `own` is held."""
     start = process_tree.start
+    held: list[bool] = []
 
     def start_the_clock_at_the_first_beat(command: list[str], cwd: str) -> process_tree.ProcessTree:
         tree = start(command, cwd)
@@ -566,12 +571,14 @@ def _start_the_clock_at(
         def wait(timeout: float | None = None) -> int:
             if timeout is not None:  # the run's timed wait, not the one after its kill
                 assert beating.wait(20), "the command's child never started"
+                held.append(True)
             return timed_wait(timeout)
 
         monkeypatch.setattr(tree.process, "wait", wait)
         return tree
 
     monkeypatch.setattr(process_tree, "start", start_the_clock_at_the_first_beat)
+    return held
 
 
 def test_the_first_beat_clock_holds_only_its_own_commands_wait(
