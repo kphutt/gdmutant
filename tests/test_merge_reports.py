@@ -464,6 +464,9 @@ _LOCATION = "a mutant of f.gd has no location in the form gdmutant writes"
         (["files", "f.gd", "mutants", "0", "id"], "-1", "a mutant of f.gd has no whole-number id"),
         (["files", "f.gd", "mutants", "0", "id"], "1 ", "a mutant of f.gd has no whole-number id"),
         (["files", "f.gd", "mutants", "0", "id"], "١", "a mutant of f.gd has no whole-number id"),
+        # A leading zero: the same number as another id, under a spelling the report never writes.
+        (["files", "f.gd", "mutants", "0", "id"], "00", "a mutant of f.gd has no whole-number id"),
+        (["files", "f.gd", "mutants", "0", "id"], "04", "a mutant of f.gd has no whole-number id"),
         (["schemaVersion"], 2, "it has no schemaVersion"),
         (["thresholds"], [80, 60], "it has no thresholds"),
         (
@@ -486,6 +489,17 @@ def test_a_report_not_in_the_form_a_slice_writes_is_refused(
     else:
         three[0].write_text(json.dumps(value), encoding="utf-8")
     assert _refused(three) == [f"{three[0]} is not a gdmutant --shard report: {why}"]
+
+
+def test_one_mutant_in_two_slices_under_a_zero_padded_id_is_refused(three: list[Path]) -> None:
+    # "4" and "04" are one mutant. The overlap check compares the ids as written, so the padded
+    # spelling has to be refused before it gets there.
+    mutant = _read(three[0])["files"]["f.gd"]["mutants"][0]
+    padded = {**mutant, "id": "0" + mutant["id"]}
+    _edit(three[1], lambda data: data["files"]["f.gd"]["mutants"].append(padded))
+    assert _refused(three) == [
+        f"{three[1]} is not a gdmutant --shard report: a mutant of f.gd has no whole-number id"
+    ]
 
 
 def test_a_slice_from_another_version_is_refused(three: list[Path]) -> None:

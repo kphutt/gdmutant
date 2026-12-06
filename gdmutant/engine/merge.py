@@ -35,8 +35,11 @@ from gdmutant.engine.shard import Shard, parse_shard
 #: The key under the report's ``config`` object that holds a slice's details.
 KEY = "gdmutant"
 
-#: The one spelling of a mutant id the merge accepts: ASCII digits, as the report writes them.
-_ID = re.compile(r"[0-9]+", re.ASCII)
+#: The one spelling of a mutant id the merge accepts: ASCII digits with no leading zero, as the
+#: report writes them. Only this spelling, so that two ids are the same number exactly when they
+#: are the same string (the overlap check compares strings), and the merged report keeps the ids
+#: as an unsharded run writes them. Used with `fullmatch`.
+_ID = re.compile(r"0|[1-9][0-9]*", re.ASCII)
 
 #: What the summary counts as caught, and as scored, by the schema's status names. The same
 #: formula as `MutationRun.mutation_score`: a timeout is caught, no coverage is not.
