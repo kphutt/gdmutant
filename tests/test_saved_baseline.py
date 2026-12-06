@@ -603,6 +603,14 @@ def _first_mutant(key: str, value: object) -> Any:
             "the baseline's wall-clock is not a finite number of seconds",
         ),
         (
+            _set("baseline", "wall", value=float("inf")),
+            "the baseline's wall-clock is not a finite number of seconds",
+        ),
+        (
+            _set("baseline", "wall", value=float("nan")),
+            "the baseline's wall-clock is not a finite number of seconds",
+        ),
+        (
             _set("baseline", "reported_time", value=None),
             "the baseline's test time is not a number",
         ),
