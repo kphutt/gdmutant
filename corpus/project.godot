@@ -1,8 +1,11 @@
 ; Minimal Godot project for the gdmutant corpus fixture. The GdUnit4 and GUT addons are downloaded
 ; (not vendored) by scripts/install_gdunit4.py / scripts/install_gut.py for the live self-test — see
 ; tests/test_selftest_live.py. The GdUnit4 suite lives in test/, the GUT suite in gut_test/.
-; config/features stays "4.4" (the fixture's floor); CI runs a newer Godot against it, and the
-; pure-logic mutants are Godot-version-independent.
+; config/features "4.4" is the oldest Godot the fixture's own scripts are written for: they use
+; nothing 4.5 added (no `@abstract`, no variadic `...`). It is not the floor of the live self-test,
+; whose pinned GdUnit4 needs 4.5 or newer. CI runs this project on Godot 4.7.2 and 4.5.2, both newer
+; than the declared 4.4, which Godot opens without complaint; the pure-logic mutants are
+; Godot-version-independent.
 
 config_version=5
 

@@ -47,7 +47,7 @@ def _workflow(name: str) -> dict[str, Any]:
 
 
 def _norm(version: str) -> str:
-    """`4.3.0` and `4.3` are the same release; Godot itself drops a `.0` patch."""
+    """`4.5.0` and `4.5` are the same release; Godot itself drops a `.0` patch."""
     return version[:-2] if re.fullmatch(r"\d+\.\d+\.0", version) else version
 
 

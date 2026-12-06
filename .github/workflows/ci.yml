@@ -359,10 +359,10 @@ jobs:
   # Drives the shipped gdmutant CLI (via subprocess) against a real godot binary + the corpus,
   # pinning EXACT per-mutant outcomes. This is the only check that proves the godot --headless path
   # works against real Godot rather than a mock. A matrix over two Godot versions, per the support
-  # policy (verify the latest, claim 4.3+ as best effort, no full Godot-by-runner grid): the latest
-  # stable, which mise.toml pins too, and 4.5.2, the newest patch of the oldest minor the pinned
-  # GdUnit4 runs on (v6.2.3's plugin.gd refuses Godot below 4.5, and its source uses 4.5-only
-  # `@abstract` and variadic `...`; a 4.3 cell hung in every GdUnit4 test). The `selftest-godot`
+  # policy (verify the latest, add at most one older version, no full Godot-by-runner grid): 4.7.2,
+  # the latest stable, which mise.toml pins too, and 4.5.2, the newest patch of 4.5. 4.5 is the
+  # oldest minor the pinned GdUnit4 allows: v6.2.3's plugin.gd refuses Godot below 4.5, and its
+  # source uses the 4.5-only `@abstract` and variadic `...`. The `selftest-godot`
   # gate above is its finalize gate. Only GdUnit4 runs on both: the pinned GUT supports 4.7.x only,
   # so `selftest-gut-run` stays on the latest. publish.yml's release-time job runs this same list,
   # and README's Compatibility table names it; `tests/test_godot_versions.py` keeps all of them in step.
