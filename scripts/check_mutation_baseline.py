@@ -178,6 +178,39 @@ def changed_gdmutant_files(base_ref: str = "origin/main") -> list[str]:
     return [f for f in files if f.endswith(".py") and Path(f).is_file()]
 
 
+#: Every user setting that changes the `-U0` diff `parse_added_lines` reads is pinned by a flag, so
+#: the hook reads the same thing on every machine. A flag beats the setting it names.
+#:
+#: * `diff.external`, `diff.<driver>.command`: `--no-ext-diff` (another program's output).
+#: * `diff.<driver>.textconv`: `--no-textconv` (diffs converted text, so line numbers can differ).
+#: * `diff.<driver>.binary`: `--text` (a "Binary files differ" line has no hunk at all).
+#: * `color.diff`, `color.ui`: `--no-color` (escape codes inside every header).
+#: * `diff.mnemonicPrefix`, `diff.noprefix`, `diff.srcPrefix`, `diff.dstPrefix`: `--src-prefix`
+#:   and `--dst-prefix` (the `+++ b/` header is how the parser finds a file).
+#: * `diff.interHunkContext`: `--inter-hunk-context=0` (nearby hunks fuse, and the fused header
+#:   counts the unchanged lines between them as changed).
+#: * `diff.relative`: `--no-relative` (paths relative to the current folder, not the repository).
+#: * `diff.context`: `-U0` in the call. `diff.renames`: `-M` in the call.
+#:
+#: Not pinned, with the reason: `diff.suppressBlankEmpty` (only changes context lines, and there are
+#: none at `-U0`), `diff.algorithm` and `diff.indentHeuristic` (a different but valid alignment of
+#: the same change), `diff.orderFile` (file order, which the parser ignores), `diff.renameLimit`
+#: (past it a rename reads as a delete plus an add, which only adds lines to check),
+#: `diff.ignoreSubmodules` and `diff.submodule` (the paths here are Python files), `diff.wordRegex`,
+#: `diff.colorMoved*`, `diff.wsErrorHighlight`, `diff.statGraphWidth` and `diff.dirstat` (colors,
+#: word diffs and stat output, none of which is read).
+_DIFF_PINS = [
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-relative",
+    "--text",
+    "--inter-hunk-context=0",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+]
+
+
 def _git_text(args: list[str]) -> str:
     result = subprocess.run(
         ["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True
@@ -245,8 +278,7 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
                 merge_base = _git_lines(["merge-base", base_ref, "HEAD"])[0]
                 diffed = parse_added_lines(
                     _git_text(
-                        ["-c", "core.quotepath=off", "diff", "-U0", "--no-color", "--no-ext-diff"]
-                        + ["--src-prefix=a/", "--dst-prefix=b/"]
+                        ["-c", "core.quotepath=off", "diff", "-U0", *_DIFF_PINS]
                         + ["-M", merge_base, "--", "gdmutant"]
                     )
                 )

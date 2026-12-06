@@ -547,12 +547,31 @@ def _real_git(*args: str, cwd: Path) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+#: Every setting here changes the diff the hook reads, and the last case sets all of them at once
+#: (one case, not one per key: each case costs eight git launches on the launch ratchet). Settings
+#: that need a working directory inside the repository (`diff.relative`) or a `.gitattributes`
+#: file (`diff.<driver>.textconv`) cannot be shown through this clone; their flags are pinned by
+#: `test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads`.
+_EVERYTHING = {
+    "diff.mnemonicPrefix": "true",
+    "diff.noprefix": "true",
+    "diff.interHunkContext": "5",
+    "diff.external": "no-such-diff-program",
+    "diff.renames": "copies",
+    "diff.context": "9",
+    "diff.suppressBlankEmpty": "true",
+    "diff.algorithm": "patience",
+    "color.ui": "always",
+    "color.diff": "always",
+}
+
+
 @pytest.mark.parametrize(
     "diff_config",
-    [{}, {"diff.mnemonicPrefix": "true"}, {"diff.noprefix": "true"}],
-    ids=["no-config", "mnemonicPrefix", "noprefix"],
+    [{}, {"diff.mnemonicPrefix": "true"}, {"diff.noprefix": "true"}, _EVERYTHING],
+    ids=["no-config", "mnemonicPrefix", "noprefix", "everything"],
 )
-def test_real_git_reports_the_edited_line_whatever_the_users_diff_prefix_settings(
+def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, diff_config: dict[str, str]
 ) -> None:
     """`diff.mnemonicPrefix` and `diff.noprefix` rewrite the `+++ b/` header the parser reads.
@@ -575,6 +594,7 @@ def test_real_git_reports_the_edited_line_whatever_the_users_diff_prefix_setting
     edited = clone / "gdmutant" / "m.py"
     lines = edited.read_text("utf-8").splitlines(keepends=True)
     lines[4] = "x4 = 'edited'\n"
+    lines[8] = "x8 = 'edited'\n"  # four lines on: `diff.interHunkContext` would fuse the two
     edited.write_text("".join(lines), "utf-8")
 
     # Read from the clone through git's own environment, so this process never changes directory.
@@ -585,4 +605,28 @@ def test_real_git_reports_the_edited_line_whatever_the_users_diff_prefix_setting
         monkeypatch.setenv(f"GIT_CONFIG_KEY_{n}", key)
         monkeypatch.setenv(f"GIT_CONFIG_VALUE_{n}", value)
 
-    assert baseline.changed_line_ranges(["gdmutant/m.py"]) == {"gdmutant/m.py": [[5, 5]]}
+    got = baseline.changed_line_ranges(["gdmutant/m.py"])
+    assert got == {"gdmutant/m.py": [[5, 5], [9, 9]]}
+
+
+def test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads(
+    tmp_path: Path,
+) -> None:
+    # The settings the real-git case cannot reach (a folder inside the repository, attributes) are
+    # held by their flags, so a flag cannot be dropped unseen.
+    git = _Git([], ["gdmutant/a.py"], _diff("gdmutant/a.py", "@@ -7 +7 @@"))
+    _ranges(git, ["gdmutant/a.py"], tmp_path)
+    call = git.diff_calls[0]
+    for flag in (
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-relative",
+        "--text",
+        "--inter-hunk-context=0",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U0",
+        "-M",
+    ):
+        assert flag in call
