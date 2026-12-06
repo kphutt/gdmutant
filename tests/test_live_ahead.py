@@ -259,12 +259,20 @@ def test_a_stopped_session_waits_for_the_tests_already_running(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`-x` cancels the queue, but the block must not end while a test is still running: what the
-    session does after it, releasing folders and reading the counts, would race that test."""
+    session does after it, releasing folders and reading the counts, would race that test.
+
+    No clock stands in for "both workers are running a test". `test_fails_first` fails only once
+    both have said so, and the two running tests finish only once the two still queued are
+    cancelled. So when `-x` stops the session, each worker is part-way through a test: it has taken
+    one, and has not finished it. Each wait is bounded by a guard that ends only when the pool never
+    gets there, and fails by name."""
     monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
     body = (
         "import time\n"
         "\n"
         "DONE = []\n"
+        "STARTED = threading.Semaphore(0)\n"
+        "GUARD = 20\n"
         "\n"
         "\n"
         '@pytest.fixture(scope="module", autouse=True)\n'
@@ -274,17 +282,42 @@ def test_a_stopped_session_waits_for_the_tests_already_running(
         '    print(f"done at block exit: {len(DONE)}")\n'
         "\n"
         "\n"
+        "def queued():\n"
+        "    return [\n"
+        "        run for nodeid, run in AHEAD.started.items()\n"
+        '        if nodeid.endswith(("::test_slow_2", "::test_slow_3"))\n'
+        "    ]\n"
+        "\n"
+        "\n"
         "def test_fails_first():\n"
+        "    for _ in range(2):\n"
+        '        assert STARTED.acquire(timeout=GUARD), "both workers never started a test"\n'
         "    assert False\n"
         "\n"
         "\n"
     ) + "".join(
-        f"@AHEAD\ndef test_slow_{n}():\n    time.sleep(1)\n    DONE.append({n})\n\n\n"
+        f"@AHEAD\n"
+        f"def test_slow_{n}():\n"
+        f"    STARTED.release()\n"
+        f"    end = time.monotonic() + GUARD\n"
+        f"    while not (len(queued()) == 2 and all(run.cancelled() for run in queued())):\n"
+        f"        if time.monotonic() > end:\n"
+        f'            print("the queued tests were never cancelled")\n'
+        f"            return\n"
+        f"        time.sleep(0.01)\n"
+        # Still running once the queue is cancelled, so a block that did not wait for it would
+        # end first and print fewer than two.
+        f"    time.sleep(0.5)\n"
+        f"    DONE.append({n})\n\n\n"
         for n in range(4)
     )
     result = _run(pytester, body, "-x", "-s")
     assert result.ret == pytest.ExitCode.TESTS_FAILED
+    out = result.stdout.str()
+    # It failed on its own `assert False`, not on its guard: both workers had started a test.
+    result.stdout.fnmatch_lines(["*_ test_fails_first _*", ">       assert False"])
+    assert "the queued tests were never cancelled" not in out
     # Each of the two workers had a test running when -x stopped the session. Both finished
     # before the block ended, and the two still queued were cancelled.
     result.stdout.fnmatch_lines(["*done at block exit: 2*"])
-    assert "never had their turn" not in result.stdout.str()
+    assert "never had their turn" not in out
