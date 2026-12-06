@@ -132,13 +132,19 @@ kill's witness in the costs file for the next plan. Nothing uses a witness to ju
 measurement stopped it ([step 3](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go)).
 
 A second, narrower mutation run happens locally: the manual pre-commit hook (`gdmutant-mutation`)
-runs [poodle](https://github.com/WiredNerd/poodle), diff-scoped to files changed vs `origin/main`.
+runs [poodle](https://github.com/WiredNerd/poodle), scoped to the lines changed vs `origin/main`.
 It's local rather than a second CI job partly because mutmut can't run on the maintainer's Windows
 machine at all (`os.fork()`), and partly because it's a targeted, on-demand check rather than a
 standing cost. See `docs/decisions/0013-windows-local-mutation-testing.md` for the full reasoning,
 and `poodle.toml` / `scripts/check_mutation_baseline.py` for the config. The two tools will not
 report identical scores on the same file (different operator sets). The local run's job is "did this
 change just go untested," not "match CI's number."
+
+The local run keeps only the mutants on lines the diff adds or changes (committed, staged,
+unstaged and untracked together), and applies its 50-mutant cap to that count. A one-line edit to a
+large file therefore runs its few mutants instead of being dropped with the whole file. A change
+that adds no line (it only deletes lines, or renames a file without editing it) has no mutants, and
+the hook fails it as a run that measured nothing. A change with no changed file at all passes.
 
 ## Current result
 

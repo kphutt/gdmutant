@@ -180,6 +180,10 @@ def test_a_tracked_file_gets_its_changed_lines_from_one_diff_against_the_merge_b
     assert len(git.diff_calls) == 1
     assert "abc123" in git.diff_calls[0]
     assert "-M" in git.diff_calls[0]
+    # -U0 so a hunk is exactly the changed lines, no context. quotepath off so a non-ASCII name is
+    # not quoted into something that no longer matches the path.
+    assert "-U0" in git.diff_calls[0]
+    assert "core.quotepath=off" in git.diff_calls[0]
 
 
 def test_a_file_git_does_not_know_is_kept_whole_not_narrowed(tmp_path: Path) -> None:
@@ -215,6 +219,21 @@ def test_no_files_means_no_ranges_and_no_diff(tmp_path: Path) -> None:
 
 def _fake_mutants(count: int) -> list[Any]:
     return [SimpleNamespace(lineno=n, end_lineno=n) for n in range(1, count + 1)]
+
+
+@pytest.mark.usefixtures("poodle_restored")
+def test_a_multi_line_mutant_is_kept_when_either_end_is_on_a_changed_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spanning = SimpleNamespace(lineno=10, end_lineno=12)
+    monkeypatch.setattr(poodle.mutate, "create_mutants_for_file", lambda w, d, f: [spanning])
+    baseline._install_line_filter({"gdmutant/x.py": [[12, 12]], "gdmutant/y.py": [[10, 10]]})
+    for name in ("x", "y"):
+        made = poodle.mutate.create_mutants_for_file(None, Path("."), Path(f"gdmutant/{name}.py"))
+        assert made == [spanning]
+    # Keyed by the repo-relative path, so a file in a folder is matched, not just a bare name.
+    baseline._install_line_filter({"gdmutant/z.py": [[1, 1]]})
+    assert poodle.mutate.create_mutants_for_file(None, Path("."), Path("gdmutant/z.py")) == []
 
 
 @pytest.fixture
@@ -313,6 +332,7 @@ def test_a_one_line_change_in_a_file_over_the_cap_still_gets_its_mutants_run(
         assert baseline.main([]) == 0
     assert len(launched) == 1
     assert launched[0]["cmd"][-2:] == ["--only", "big.py"]
+    assert baseline._POODLE_RUN_FLAG in launched[0]["cmd"]
     assert json.loads(launched[0]["input"]) == ranges  # the run keeps the same lines the count did
 
 
@@ -436,3 +456,50 @@ def test_a_failing_line_lookup_fails_the_gate_instead_of_widening_or_skipping() 
         pytest.raises(subprocess.CalledProcessError),
     ):
         baseline.main([])
+
+
+# --- the two poodle-side entry points, and how the count asks for them ------------
+
+
+def test_the_count_sends_poodle_the_ranges_and_an_empty_map_when_there_are_none() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        sent.append({"cmd": cmd, "input": json.loads(kwargs["input"])})
+        return SimpleNamespace(returncode=0, stdout='{"a.py": 2}')
+
+    with mock.patch.object(baseline.subprocess, "run", side_effect=fake_run):
+        assert baseline.count_mutants_per_file(["a.py"], line_ranges={"a.py": [[3, 4]]}) == {
+            "a.py": 2
+        }
+        baseline.count_mutants_per_file(["a.py"])
+    assert sent[0]["input"]["ranges"] == {"a.py": [[3, 4]]}
+    assert sent[1]["input"]["ranges"] == {}
+    assert baseline._POODLE_COUNT_FLAG in sent[0]["cmd"]
+
+
+@pytest.mark.usefixtures("poodle_restored")
+def test_the_script_run_as_main_dispatches_each_poodle_side_flag(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    import runpy
+
+    calls: list[str] = []
+    monkeypatch.setattr(poodle.cli, "main", lambda args, prog_name: calls.append(" ".join(args)))
+    monkeypatch.setattr(sys, "argv", ["x", baseline._POODLE_RUN_FLAG, "-c", "p.toml"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+    with pytest.raises(SystemExit) as run_exit:
+        runpy.run_path(str(_SCRIPT), run_name="__main__")
+    assert run_exit.value.code == 0
+    assert calls == ["-c p.toml"]
+
+    _big_project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    payload = {"config": "poodle.toml", "files": ["big.py"], "ranges": {"big.py": [[5, 5]]}}
+    monkeypatch.setattr(sys, "argv", ["x", baseline._POODLE_COUNT_FLAG])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    with pytest.raises(SystemExit) as count_exit:
+        runpy.run_path(str(_SCRIPT), run_name="__main__")
+    assert count_exit.value.code == 0
+    assert 1 <= json.loads(capsys.readouterr().out)["big.py"] < baseline.DEFAULT_MAX_MUTANTS
+    assert calls == ["-c p.toml"]  # the count flag never reached poodle's own command line
