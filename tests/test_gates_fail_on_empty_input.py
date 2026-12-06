@@ -414,6 +414,17 @@ def test_hardening_exits_nonzero_when_no_required_check_can_be_derived(
     assert harden_github.main(["owner/repo"]) != 0
 
 
+@pytest.mark.parametrize("answer", [(False, ""), (True, ""), (True, "{}"), (True, "[]")])
+def test_hardening_never_reads_a_watched_setting_from_an_empty_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: tuple[bool, str]
+) -> None:
+    """A failed or empty answer must come back unreadable, never as a value that could match."""
+    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: answer)
+    for setting in harden_github.watched_settings("owner/repo", None):
+        assert setting.live in (None, "none"), setting.label
+        assert setting.drifted, f"{setting.label} passed on an empty answer"
+
+
 # --- scripts/run_gitleaks.py (pre-commit hook) ---------------------------------------------------
 
 

@@ -599,17 +599,151 @@ def immutable_releases_enabled(repo: str) -> bool | None:
     return enabled if isinstance(enabled, bool) else None
 
 
+@dataclass(frozen=True)
+class WatchedSetting:
+    """One repo setting that `--check` watches but this script never writes.
+
+    `live` is None when the read failed or the field was missing or the wrong type: "could not
+    ask" is its own state, never a value, so it can neither match the wanted value nor be
+    mistaken for one. Both a mismatch and an unreadable answer count as drift."""
+
+    label: str
+    wanted: str
+    live: str | None
+
+    @property
+    def drifted(self) -> bool:
+        return self.live != self.wanted
+
+
+# Today's values (read from the API 2026-12-06), watched rather than applied. The tag ruleset is
+# what keeps the tags the docs pin by (`kphutt/gdmutant@vX.Y.Z`) from being deleted or moved.
+WANTED_TAG_RULESET = "active; rules=deletion+non_fast_forward; include=~ALL; exclude=; bypass=0"
+WANTED_PRIVATE_REPORTING = "on"
+WANTED_ADMIN_BYPASS = ", ".join(f"{name}=on" for name in sorted(REQUIRED_ENVIRONMENTS))
+WANTED_SHA_PINNING = "on"
+WANTED_NON_PROVIDER_PATTERNS = "disabled"
+WANTED_VALIDITY_CHECKS = "disabled"
+
+
+def _get_json(repo: str, path: str) -> object | None:
+    """GET `repos/<repo>/<path>` and parse it; None when the call fails or is not JSON."""
+    succeeded, out = _gh(["api", f"repos/{repo}/{path}"])
+    if not succeeded:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def _on_off(value: object) -> str | None:
+    return {True: "on", False: "off"}.get(value) if isinstance(value, bool) else None
+
+
+def tag_ruleset_state(repo: str) -> str | None:
+    """A one-line fingerprint of every tag ruleset, or "none"; None when it cannot be read."""
+    listed = _get_json(repo, "rulesets")
+    if not isinstance(listed, list):
+        return None
+    prints: list[str] = []
+    for entry in listed:
+        if not isinstance(entry, dict):
+            return None
+        if entry.get("target") != "tag":
+            continue
+        detail = _get_json(repo, f"rulesets/{entry.get('id')}")
+        if not isinstance(detail, dict):
+            return None
+        rules = detail.get("rules")
+        conditions = detail.get("conditions")
+        bypass = detail.get("bypass_actors")
+        ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+        if not isinstance(rules, list) or not isinstance(ref_name, dict):
+            return None
+        if not isinstance(bypass, list):
+            return None
+        include = ref_name.get("include") or []
+        exclude = ref_name.get("exclude") or []
+        types = sorted(str(r.get("type")) for r in rules if isinstance(r, dict))
+        prints.append(
+            f"{detail.get('enforcement')}; rules={'+'.join(types)}; "
+            f"include={','.join(sorted(map(str, include)))}; "
+            f"exclude={','.join(sorted(map(str, exclude)))}; bypass={len(bypass)}"
+        )
+    return " | ".join(sorted(prints)) or "none"
+
+
+def private_reporting_state(repo: str) -> str | None:
+    data = _get_json(repo, "private-vulnerability-reporting")
+    return _on_off(data.get("enabled")) if isinstance(data, dict) else None
+
+
+def admin_bypass_state(repo: str) -> str | None:
+    """Whether repo admins may bypass each publish environment's rules, as `name=on|off`."""
+    parts: list[str] = []
+    for name in sorted(REQUIRED_ENVIRONMENTS):
+        data = _get_json(repo, f"environments/{name}")
+        state = _on_off(data.get("can_admins_bypass")) if isinstance(data, dict) else None
+        if state is None:
+            return None
+        parts.append(f"{name}={state}")
+    return ", ".join(parts)
+
+
+def sha_pinning_state(repo: str) -> str | None:
+    data = _get_json(repo, "actions/permissions")
+    return _on_off(data.get("sha_pinning_required")) if isinstance(data, dict) else None
+
+
+def _scanning_status(repo_data: dict | None, key: str) -> str | None:
+    """One `security_and_analysis` feature's status, "enabled" or "disabled"; else None."""
+    if repo_data is None:
+        return None
+    block = (repo_data.get("security_and_analysis") or {}).get(key)
+    status = block.get("status") if isinstance(block, dict) else None
+    return status if status in ("enabled", "disabled") else None
+
+
+def watched_settings(repo: str, repo_data: dict | None) -> list[WatchedSetting]:
+    """Read the settings `--check` watches without applying them (GM-33)."""
+    return [
+        WatchedSetting("tag ruleset", WANTED_TAG_RULESET, tag_ruleset_state(repo)),
+        WatchedSetting(
+            "private vulnerability reporting",
+            WANTED_PRIVATE_REPORTING,
+            private_reporting_state(repo),
+        ),
+        WatchedSetting("environment admin bypass", WANTED_ADMIN_BYPASS, admin_bypass_state(repo)),
+        WatchedSetting("actions SHA pinning required", WANTED_SHA_PINNING, sha_pinning_state(repo)),
+        WatchedSetting(
+            "secret scanning non-provider",
+            WANTED_NON_PROVIDER_PATTERNS,
+            _scanning_status(repo_data, "secret_scanning_non_provider_patterns"),
+        ),
+        WatchedSetting(
+            "secret scanning validity checks",
+            WANTED_VALIDITY_CHECKS,
+            _scanning_status(repo_data, "secret_scanning_validity_checks"),
+        ),
+    ]
+
+
 def report_state(
     repo: str,
     contexts: list[str] | None = None,
     derivation_error: ValueError | None = None,
+    check_watched: bool = True,
 ) -> bool:
     """Print live settings plus a two-way comparison against what this script would require.
 
-    Returns whether immutable releases read back as enabled. The docs pin the action by release
-    tag and rely on that setting, so both `--check` and a converge run fail when it is not
-    confirmed, unreadable included: a gate never passes on an answer it did not get."""
+    Returns whether immutable releases read back as enabled and every watched setting read back at
+    its wanted value. The docs pin the action by release tag and rely on the first, so both
+    `--check` and a converge run fail when it is not confirmed, unreadable included: a gate never
+    passes on an answer it did not get. The watched settings are check-only: a converge run never
+    writes them, so only `--check` reads them."""
     succeeded, out = _gh(["api", f"repos/{repo}"])
+    data: dict | None = None
     if succeeded:
         data = json.loads(out)
         _log("Live repo settings:")
@@ -706,7 +840,17 @@ def report_state(
             # Reported, never written away: an extra pattern may be a deliberate manual addition,
             # and silently deleting one would make this script reduce a control it exists to hold.
             _log(f"    '{environment}' also allows (not managed here): {extra}")
-    return immutable is True
+
+    watched = watched_settings(repo, data) if check_watched else []
+    if check_watched:
+        _log("Watched settings  [read, never written; today's values are the wanted ones]:")
+    for setting in watched:
+        print(f"    {setting.label:34} {setting.live if setting.live is not None else '?'}")
+        if setting.live is None:
+            _warn(f"'{setting.label}' could not be read (wanted '{setting.wanted}').")
+        elif setting.drifted:
+            _warn(f"'{setting.label}' DRIFTED: read '{setting.live}', wanted '{setting.wanted}'.")
+    return immutable is True and not any(s.drifted for s in watched)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -998,7 +1142,7 @@ def main(argv: list[str] | None = None) -> int:
         print()
         # The read-back counts as a setting: a PUT that "succeeded" but left releases mutable has
         # not converged, and the docs' tag pins depend on it.
-        applied.append(report_state(args.repo, contexts))
+        applied.append(report_state(args.repo, contexts, check_watched=False))
 
     failed = _failure_count(applied)
     if failed:

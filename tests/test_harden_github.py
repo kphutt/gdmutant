@@ -296,6 +296,15 @@ def test_an_if_gated_required_job_raises(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------------------------
 
 
+TODAY_TAG_RULESET = {
+    "enforcement": "active",
+    "target": "tag",
+    "conditions": {"ref_name": {"exclude": [], "include": ["~ALL"]}},
+    "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+    "bypass_actors": [],
+}
+
+
 class _FakeGh:
     """Stands in for the `gh` CLI: records every call, answers the protection read.
 
@@ -313,7 +322,11 @@ class _FakeGh:
         environments_absent: bool = False,
         immutable: bool = True,
         put_takes_effect: bool = True,
+        overrides: dict[str, tuple[bool, str]] | None = None,
     ) -> None:
+        # `overrides` maps an API path suffix to the answer to give instead of today's value, so a
+        # watched-setting test changes exactly one read.
+        self.overrides = overrides or {}
         self.live_contexts = live_contexts
         self.environments_absent = environments_absent
         self.immutable = immutable
@@ -323,6 +336,18 @@ class _FakeGh:
     def __call__(self, args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
         self.calls.append(args)
         joined = " ".join(args)
+        if "-X" not in args:
+            for suffix, answer in self.overrides.items():
+                if joined.endswith(suffix):
+                    return answer
+            if joined.endswith("/rulesets"):
+                return True, json.dumps([{"id": 7, "target": "tag"}, {"id": 8, "target": "branch"}])
+            if joined.endswith("/rulesets/7"):
+                return True, json.dumps(TODAY_TAG_RULESET)
+            if joined.endswith("/private-vulnerability-reporting"):
+                return True, '{"enabled": true}'
+            if joined.endswith("/actions/permissions"):
+                return True, '{"enabled": true, "sha_pinning_required": true}'
         if joined.endswith("/immutable-releases") and "PUT" in args and self.put_takes_effect:
             self.immutable = True
         if "branches/main/protection" in joined and "-X" not in args:
@@ -342,16 +367,24 @@ class _FakeGh:
                 return True, '{"deployment_branch_policy": null}'
             return True, json.dumps(
                 {
+                    "can_admins_bypass": True,
                     "deployment_branch_policy": {
                         "protected_branches": False,
                         "custom_branch_policies": True,
-                    }
+                    },
                 }
             )
         if joined.endswith("/immutable-releases") and "-X" not in args:
             return True, json.dumps({"enabled": self.immutable, "enforced_by_owner": False})
         if joined.startswith("api repos/") and "-X" not in args:
-            return True, "{}"
+            return True, json.dumps(
+                {
+                    "security_and_analysis": {
+                        "secret_scanning_non_provider_patterns": {"status": "disabled"},
+                        "secret_scanning_validity_checks": {"status": "disabled"},
+                    }
+                }
+            )
         return True, ""
 
     def wrote_environment_policy(self, environment: str) -> bool:
@@ -1024,3 +1057,233 @@ def test_a_run_fails_when_immutable_releases_cannot_be_read_back(
     monkeypatch.setattr(harden_github, "_gh", unreadable)
 
     assert harden_github.main(["kphutt/gdmutant"]) == 1
+
+
+# --- GM-33: settings that --check watches but never writes ---------------------------------------
+
+_WATCHED_LABELS = (
+    "tag ruleset",
+    "private vulnerability reporting",
+    "environment admin bypass",
+    "actions SHA pinning required",
+    "secret scanning non-provider",
+    "secret scanning validity checks",
+)
+
+
+def _repo_answer(**status: str) -> tuple[bool, str]:
+    block = {f"secret_scanning_{k}": {"status": v} for k, v in status.items()}
+    return True, json.dumps({"security_and_analysis": block})
+
+
+def _check(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    overrides: dict[str, tuple[bool, str]] | None = None,
+) -> tuple[int, str]:
+    monkeypatch.setattr(harden_github, "_gh", _FakeGh(list(EXPECTED_CONTEXTS), overrides=overrides))
+    code = harden_github.main(["kphutt/gdmutant", "--check"])
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_check_prints_each_watched_setting_and_finds_no_drift_at_todays_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = _check(monkeypatch, capsys)
+
+    assert code == 0
+    for label in _WATCHED_LABELS:
+        assert label in out
+    assert "DRIFTED" not in out
+    assert "could not be read" not in out
+
+
+_DRIFTS = [
+    (
+        "tag ruleset",
+        {"/rulesets/7": (True, json.dumps({**TODAY_TAG_RULESET, "enforcement": "disabled"}))},
+    ),
+    (
+        "tag ruleset",
+        {"/rulesets/7": (True, json.dumps({**TODAY_TAG_RULESET, "rules": [{"type": "deletion"}]}))},
+    ),
+    (
+        "tag ruleset",
+        {
+            "/rulesets/7": (
+                True,
+                json.dumps({**TODAY_TAG_RULESET, "bypass_actors": [{"actor_id": 5}]}),
+            )
+        },
+    ),
+    ("tag ruleset", {"/rulesets": (True, "[]")}),
+    (
+        "private vulnerability reporting",
+        {"/private-vulnerability-reporting": (True, '{"enabled": false}')},
+    ),
+    ("environment admin bypass", {"/environments/pypi": (True, '{"can_admins_bypass": false}')}),
+    (
+        "actions SHA pinning required",
+        {"/actions/permissions": (True, '{"enabled": true, "sha_pinning_required": false}')},
+    ),
+    (
+        "secret scanning non-provider",
+        {
+            "kphutt/gdmutant": _repo_answer(
+                non_provider_patterns="enabled", validity_checks="disabled"
+            )
+        },
+    ),
+    (
+        "secret scanning validity checks",
+        {
+            "kphutt/gdmutant": _repo_answer(
+                non_provider_patterns="disabled", validity_checks="enabled"
+            )
+        },
+    ),
+]
+
+
+@pytest.mark.usefixtures("_has_gh")
+@pytest.mark.parametrize(("label", "overrides"), _DRIFTS)
+def test_check_reports_a_watched_setting_that_differs_from_today(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    label: str,
+    overrides: dict[str, tuple[bool, str]],
+) -> None:
+    code, out = _check(monkeypatch, capsys, overrides)
+
+    assert code == 1
+    assert f"'{label}' DRIFTED" in out
+    assert out.count("DRIFTED") == 1, "only the changed setting is reported"
+
+
+@pytest.mark.usefixtures("_has_gh")
+@pytest.mark.parametrize(
+    ("label", "overrides"),
+    [
+        ("tag ruleset", {"/rulesets": (False, "HTTP 403")}),
+        ("tag ruleset", {"/rulesets": (True, "not json")}),
+        ("tag ruleset", {"/rulesets/7": (False, "HTTP 403")}),
+        ("tag ruleset", {"/rulesets/7": (True, "{}")}),
+        (
+            "private vulnerability reporting",
+            {"/private-vulnerability-reporting": (False, "HTTP 404")},
+        ),
+        ("private vulnerability reporting", {"/private-vulnerability-reporting": (True, "{}")}),
+        ("environment admin bypass", {"/environments/testpypi": (False, "HTTP 403")}),
+        ("environment admin bypass", {"/environments/pypi": (True, "{}")}),
+        ("actions SHA pinning required", {"/actions/permissions": (False, "HTTP 403")}),
+        ("actions SHA pinning required", {"/actions/permissions": (True, '{"enabled": true}')}),
+        ("secret scanning non-provider", {"kphutt/gdmutant": (True, "{}")}),
+        ("secret scanning validity checks", {"kphutt/gdmutant": (False, "HTTP 500")}),
+    ],
+)
+def test_check_fails_on_a_watched_read_that_failed_or_came_back_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    label: str,
+    overrides: dict[str, tuple[bool, str]],
+) -> None:
+    code, out = _check(monkeypatch, capsys, overrides)
+
+    assert code == 1
+    assert f"'{label}' could not be read" in out
+    assert "DRIFTED" not in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_a_converge_run_neither_reads_nor_fails_on_watched_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check-only: the apply path writes none of these, so it must not fail on them either."""
+    fake = _FakeGh(
+        list(EXPECTED_CONTEXTS), overrides={"/private-vulnerability-reporting": (False, "x")}
+    )
+    monkeypatch.setattr(harden_github, "_gh", fake)
+
+    assert harden_github.main(["kphutt/gdmutant"]) == 0
+    assert "Watched settings" not in capsys.readouterr().out
+    assert not any("private-vulnerability-reporting" in " ".join(c) for c in fake.calls)
+
+
+def _watched(monkeypatch: pytest.MonkeyPatch, overrides: dict[str, tuple[bool, str]]) -> dict:
+    monkeypatch.setattr(harden_github, "_gh", _FakeGh(list(EXPECTED_CONTEXTS), overrides=overrides))
+    repo = json.loads(_FakeGh([])(["api", "repos/kphutt/gdmutant"])[1])
+    return {s.label: s for s in harden_github.watched_settings("kphutt/gdmutant", repo)}
+
+
+@pytest.mark.parametrize(
+    ("label", "overrides"),
+    [
+        # A failed call whose body still parses must not be read as an answer.
+        (
+            "private vulnerability reporting",
+            {"/private-vulnerability-reporting": (False, '{"enabled": true}')},
+        ),
+        (
+            "actions SHA pinning required",
+            {"/actions/permissions": (False, '{"sha_pinning_required": true}')},
+        ),
+        # A number is not a bool, even though 1 == True.
+        (
+            "actions SHA pinning required",
+            {"/actions/permissions": (True, '{"sha_pinning_required": 1}')},
+        ),
+        (
+            "private vulnerability reporting",
+            {"/private-vulnerability-reporting": (True, '{"enabled": "true"}')},
+        ),
+        # Malformed ruleset shapes.
+        ("tag ruleset", {"/rulesets": (True, '["x"]')}),
+        ("tag ruleset", {"/rulesets": (True, '{"id": 7}')}),
+        ("tag ruleset", {"/rulesets/7": (True, json.dumps({**TODAY_TAG_RULESET, "rules": None}))}),
+        (
+            "tag ruleset",
+            {"/rulesets/7": (True, json.dumps({**TODAY_TAG_RULESET, "conditions": {}}))},
+        ),
+        (
+            "tag ruleset",
+            {"/rulesets/7": (True, json.dumps({**TODAY_TAG_RULESET, "bypass_actors": None}))},
+        ),
+        # An unknown scanning status is not a status.
+        (
+            "secret scanning validity checks",
+            {
+                "kphutt/gdmutant": (
+                    True,
+                    json.dumps(
+                        {
+                            "security_and_analysis": {
+                                "secret_scanning_validity_checks": {"status": "pending"}
+                            }
+                        }
+                    ),
+                )
+            },
+        ),
+    ],
+)
+def test_a_malformed_watched_answer_reads_as_unreadable(
+    monkeypatch: pytest.MonkeyPatch, label: str, overrides: dict[str, tuple[bool, str]]
+) -> None:
+    if label.startswith("secret scanning"):
+        monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (True, "{}"))
+        repo = json.loads(overrides["kphutt/gdmutant"][1])
+        found = {s.label: s for s in harden_github.watched_settings("kphutt/gdmutant", repo)}
+    else:
+        found = _watched(monkeypatch, overrides)
+    assert found[label].live is None
+
+
+def test_a_tag_ruleset_that_excludes_a_ref_is_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    narrowed = {
+        **TODAY_TAG_RULESET,
+        "conditions": {"ref_name": {"exclude": ["refs/tags/v1"], "include": ["~ALL"]}},
+    }
+    found = _watched(monkeypatch, {"/rulesets/7": (True, json.dumps(narrowed))})
+    assert found["tag ruleset"].drifted
+    assert found["tag ruleset"].live is not None
