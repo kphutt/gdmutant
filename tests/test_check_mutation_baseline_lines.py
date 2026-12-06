@@ -503,3 +503,21 @@ def test_the_script_run_as_main_dispatches_each_poodle_side_flag(
     assert count_exit.value.code == 0
     assert 1 <= json.loads(capsys.readouterr().out)["big.py"] < baseline.DEFAULT_MAX_MUTANTS
     assert calls == ["-c p.toml"]  # the count flag never reached poodle's own command line
+
+
+def test_the_script_run_with_no_arguments_runs_the_hook_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import runpy
+
+    class _Reached(Exception):
+        pass
+
+    # `main` is the first thing to ask git anything, so this is how to tell it was reached. A bare
+    # `python check_mutation_baseline.py` is how pre-commit starts the hook.
+    monkeypatch.setattr(sys, "argv", ["check_mutation_baseline.py"])
+    with (
+        mock.patch.object(subprocess, "run", side_effect=_Reached),
+        pytest.raises(_Reached),
+    ):
+        runpy.run_path(str(_SCRIPT), run_name="__main__")
