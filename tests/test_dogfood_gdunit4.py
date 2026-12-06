@@ -95,7 +95,7 @@ def test_gdunit4_whole_src_dry_run_completes_over_the_unparseable_file(src_dir: 
     )
     assert completed.returncode == 0, f"whole-dir dry-run aborted (regression){detail}"
     # A file gdtoolkit can't parse must be reported as skipped, not silently missing or fatal. Which
-    # release has one is read from the tree (v6.2.3 has one; v6.0.0 has not been observed here), so
+    # release has one is read from the tree (v6.0.0 and v6.2.3 both have GdUnitClassDoubler.gd), so
     # the note is required exactly when the CLI's own file selection holds such a file.
     if unparseable_in_cli_selection(src):
         assert "gdtoolkit couldn't parse" in completed.stderr, (
