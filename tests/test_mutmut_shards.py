@@ -701,14 +701,22 @@ def test_lpt_seeds_each_shard_with_a_survivor_and_stays_balanced_by_cost() -> No
     assert shards.lpt(costs, 3, survivors) == parts  # deterministic
 
 
+def test_lpt_seeds_the_cheapest_survivors_and_counts_their_cost_in_the_loads() -> None:
+    costs = {"p": 1.0, "q": 8.0, "r": 6.0, "u": 5.0, "v": 5.0}
+    # Seeds p (1 s) and r (6 s), the two cheapest of three survivors, one per shard. Then q goes
+    # to the 1 s shard, u to the 6 s one and v to the 9 s one: 14 s against 11 s. That holds only
+    # if the seeds' own costs count in the loads.
+    assert shards.lpt(costs, 2, {"p", "q", "r"}) == [["p", "q", "v"], ["r", "u"]]
+
+
 def test_lpt_with_fewer_survivors_than_shards_places_by_cost_alone() -> None:
     costs = {"a": 10.0, "b": 9.0, "c": 6.0, "d": 5.0, "e": 1.0}
     assert shards.lpt(costs, 3, {"e", "d"}) == shards.lpt(costs, 3)
 
 
 def _planned_survivor_costs(survivors: int) -> dict[str, dict[str, Any]]:
-    """A last-sweep costs file whose first `survivors` F mutants survived, each cheap."""
-    return {n: {"seconds": 1.0, "class": "survived", "hash": "hash-f"} for n in NAMES[:survivors]}
+    """A last-sweep costs file whose first `survivors` F mutants survived, 3 s each."""
+    return {n: {"seconds": 3.0, "class": "survived", "hash": "hash-f"} for n in NAMES[:survivors]}
 
 
 def _plan_on_three_normal_shards(
@@ -739,6 +747,17 @@ def test_cmd_plan_puts_a_survivor_on_every_normal_shard_when_there_are_enough(
     normal = [s["id"] for s in plan["shards"] if s["kind"] == "normal"]
     assert normal == [0, 1, 2]
     assert _shards_holding_survivors(plan) >= set(normal)
+    placed = {n: m["shard"] for n, m in plan["mutants"].items()}
+    # The first three survivors seed shards 0, 1 and 2; G's 10 s mutant, the fourth survivor and
+    # F's fifth mutant (2 s) then go to the least loaded shards.
+    assert placed == {
+        NAMES[0]: 0,
+        NAMES[1]: 1,
+        NAMES[2]: 2,
+        f"{G}__mutmut_1": 0,
+        NAMES[3]: 1,
+        NAMES[4]: 2,
+    }
     assert sorted(plan["mutants"]) == sorted(NAMES)
 
 
@@ -981,7 +1000,7 @@ def test_an_all_stale_costs_file_warns_for_one_sweep_and_the_next_compares_again
     # Every entry's function changed since (a refactor), so the plan matches nothing.
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
     monkeypatch.setenv("GITHUB_SHA", "sweep1")
-    stale = {n: {"seconds": 1.0, "class": "survived", "hash": "old"} for n in NAMES}
+    stale = {n: {"seconds": 3.0, "class": "survived", "hash": "old"} for n in NAMES}
     results, stats, costs, root = _plan_inputs(tmp_path, _costs_file(stale))
     assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
     plan = json.loads((tmp_path / "plan" / "plan.json").read_text())
@@ -1300,7 +1319,7 @@ def test_the_small_shard_warning_shows_only_without_last_run_verdicts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
-    entry = {"seconds": 1.0, "class": "survived", "hash": "hash-f"}
+    entry = {"seconds": 3.0, "class": "survived", "hash": "hash-f"}
     results, stats, costs, root = _plan_inputs(tmp_path, _costs_file({NAMES[0]: entry}))
     assert shards.cmd_plan(results, stats, costs, root, tmp_path / "plan") == 0
     assert "barely fire" not in capsys.readouterr().out
