@@ -11,10 +11,13 @@ operator. The Godot test runner is a separate concern (Slice 4).
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import partial
+from importlib.metadata import version
 from itertools import pairwise
 
 from gdtoolkit.parser import parser as _gdparser
@@ -26,6 +29,35 @@ from gdmutant.engine.adapter import Adapter
 from gdmutant.engine.mutants import Mutant, MutationSite, generate
 from gdmutant.engine.operators import CATALOG, Operator, all_replacements
 from gdmutant.engine.spans import Span, text_at
+
+
+def make_grammar_cache_folder() -> None:
+    """Make the folder gdtoolkit caches its grammars in, if it is not there yet.
+
+    gdtoolkit checks that this folder is missing and then creates it without ``exist_ok``, so two
+    processes starting together on a fresh machine can both see it missing, and the second to
+    create it crashes with `FileExistsError`. Making it here first, idempotently, means gdtoolkit
+    always finds it and never reaches its own create. The path is the one the parser itself
+    computed when gdtoolkit was imported (its cache root, then the gdtoolkit version), so it
+    follows wherever gdtoolkit puts its cache. That path is a private attribute, so a gdtoolkit
+    release without it (a string) gets nothing done here, never an error at import: it only brings
+    back gdtoolkit's own race. So does a relative cache root (gdtoolkit's ``""`` on a platform it
+    does not name, or ``%LOCALAPPDATA%`` left unexpanded when that variable is unset), which would
+    otherwise leave a folder in whatever directory any command ran from. A folder that cannot be
+    made is left to gdtoolkit:
+    a command that never parses is not stopped by it, and one that parses gets gdtoolkit's own
+    error, as before.
+    """
+    cache_root = getattr(_gdparser, "_cache_dirpath", None)
+    if not isinstance(cache_root, str) or not os.path.isabs(cache_root):
+        return  # elsewhere, or relative to wherever this runs: leave the folder to gdtoolkit
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.join(cache_root, version("gdtoolkit")), exist_ok=True)
+
+
+# Before anything in this process can parse: every gdmutant parse goes through this module, and
+# its worker threads share the process, so once here covers them all.
+make_grammar_cache_folder()
 
 
 def _parse(source: str) -> Tree[Token]:

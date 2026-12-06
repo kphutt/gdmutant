@@ -128,6 +128,14 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "fake two-tag repository again (7 calls) and reads one tag from it (2 calls), to show "
         "the hook's repository is never written to.",
     ),
+    (
+        "2026-12-06",
+        {"posix": (332, 2, 41), "nt": (332, 2, 41)},
+        "GM-67: 2 gdmutant CLI processes by tests, the first in this suite. The test that two "
+        "gdmutant processes starting together with no grammar cache both finish starts two real "
+        "ones, because only two processes can race on gdtoolkit creating its cache folder, and "
+        "an in-process call shares one parser and never races.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
