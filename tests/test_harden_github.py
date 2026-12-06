@@ -1287,3 +1287,51 @@ def test_a_tag_ruleset_that_excludes_a_ref_is_drift(monkeypatch: pytest.MonkeyPa
     found = _watched(monkeypatch, {"/rulesets/7": (True, json.dumps(narrowed))})
     assert found["tag ruleset"].drifted
     assert found["tag ruleset"].live is not None
+
+
+def _ruleset(**changes: object) -> tuple[bool, str]:
+    return True, json.dumps({**TODAY_TAG_RULESET, **changes})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"/rulesets/7": _ruleset(rules=[{"type": "deletion"}, "junk"])},
+        {"/rulesets/7": _ruleset(rules=[{"type": "deletion"}, {}])},
+        {"/rulesets/7": _ruleset(rules=[{"type": 5}])},
+        {"/rulesets/7": _ruleset(enforcement=None)},
+        {"/rulesets/7": _ruleset(enforcement=1)},
+        {"/rulesets/7": _ruleset(conditions={"ref_name": {"exclude": [], "include": None}})},
+        {"/rulesets/7": _ruleset(conditions={"ref_name": {"exclude": []}})},
+        {"/rulesets/7": _ruleset(conditions={"ref_name": {"include": ["~ALL"], "exclude": None}})},
+        {"/rulesets/7": _ruleset(conditions={"ref_name": {"include": ["~ALL", 3], "exclude": []}})},
+        {"/rulesets": (True, json.dumps([{"id": 7}]))},
+        {"/rulesets": (True, json.dumps([{"id": "7", "target": "tag"}]))},
+        {"/rulesets": (True, json.dumps([{"target": "tag"}]))},
+        {"/rulesets": (True, json.dumps([{"id": True, "target": "tag"}]))},
+    ],
+)
+def test_a_malformed_ruleset_field_is_refused_not_skipped(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, tuple[bool, str]]
+) -> None:
+    found = _watched(monkeypatch, overrides)
+    assert found["tag ruleset"].live is None
+
+
+def test_a_non_object_security_block_reads_as_unreadable() -> None:
+    for block in ("on", ["x"], 3):
+        repo = {"security_and_analysis": block}
+        assert harden_github._scanning_status(repo, "secret_scanning_validity_checks") is None
+
+
+def test_a_boolean_ruleset_id_is_refused_even_when_its_url_would_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found = _watched(
+        monkeypatch,
+        {
+            "/rulesets": (True, json.dumps([{"id": True, "target": "tag"}])),
+            "/rulesets/True": _ruleset(),
+        },
+    )
+    assert found["tag ruleset"].live is None

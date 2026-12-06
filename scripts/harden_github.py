@@ -641,35 +641,55 @@ def _on_off(value: object) -> str | None:
     return {True: "on", False: "off"}.get(value) if isinstance(value, bool) else None
 
 
+def _str_list(value: object) -> list[str] | None:
+    """`value` as a list of strings, or None when it is not one. Nothing is dropped or defaulted."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    return None
+
+
 def tag_ruleset_state(repo: str) -> str | None:
-    """A one-line fingerprint of every tag ruleset, or "none"; None when it cannot be read."""
+    """A one-line fingerprint of every tag ruleset, or "none"; None when it cannot be read.
+
+    Every field the fingerprint uses must be present and the right type. A malformed entry makes
+    the whole read None: skipping or defaulting it would pass on an answer only half read."""
     listed = _get_json(repo, "rulesets")
     if not isinstance(listed, list):
         return None
     prints: list[str] = []
     for entry in listed:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not isinstance(entry.get("target"), str):
             return None
-        if entry.get("target") != "tag":
+        if entry["target"] != "tag":
             continue
-        detail = _get_json(repo, f"rulesets/{entry.get('id')}")
+        ruleset_id = entry.get("id")
+        if not isinstance(ruleset_id, int) or isinstance(ruleset_id, bool):
+            return None
+        detail = _get_json(repo, f"rulesets/{ruleset_id}")
         if not isinstance(detail, dict):
             return None
         rules = detail.get("rules")
         conditions = detail.get("conditions")
         bypass = detail.get("bypass_actors")
+        enforcement = detail.get("enforcement")
         ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
         if not isinstance(rules, list) or not isinstance(ref_name, dict):
             return None
-        if not isinstance(bypass, list):
+        if not isinstance(bypass, list) or not isinstance(enforcement, str):
             return None
-        include = ref_name.get("include") or []
-        exclude = ref_name.get("exclude") or []
-        types = sorted(str(r.get("type")) for r in rules if isinstance(r, dict))
+        include = _str_list(ref_name.get("include"))
+        exclude = _str_list(ref_name.get("exclude"))
+        if include is None or exclude is None:
+            return None
+        types: list[str] = []
+        for rule in rules:
+            if not isinstance(rule, dict) or not isinstance(rule.get("type"), str):
+                return None
+            types.append(rule["type"])
         prints.append(
-            f"{detail.get('enforcement')}; rules={'+'.join(types)}; "
-            f"include={','.join(sorted(map(str, include)))}; "
-            f"exclude={','.join(sorted(map(str, exclude)))}; bypass={len(bypass)}"
+            f"{enforcement}; rules={'+'.join(sorted(types))}; "
+            f"include={','.join(sorted(include))}; "
+            f"exclude={','.join(sorted(exclude))}; bypass={len(bypass)}"
         )
     return " | ".join(sorted(prints)) or "none"
 
@@ -700,7 +720,8 @@ def _scanning_status(repo_data: dict | None, key: str) -> str | None:
     """One `security_and_analysis` feature's status, "enabled" or "disabled"; else None."""
     if repo_data is None:
         return None
-    block = (repo_data.get("security_and_analysis") or {}).get(key)
+    security = repo_data.get("security_and_analysis")
+    block = security.get(key) if isinstance(security, dict) else None
     status = block.get("status") if isinstance(block, dict) else None
     return status if status in ("enabled", "disabled") else None
 
@@ -947,8 +968,8 @@ def main(argv: list[str] | None = None) -> int:
     # failure is exactly what the operator needs to see, and hiding the live state behind it
     # would leave them guessing at what protection actually looks like.
     if args.check:
-        immutable_confirmed = report_state(args.repo, contexts, derivation_error)
-        return 1 if derivation_error is not None or not immutable_confirmed else 0
+        settings_confirmed = report_state(args.repo, contexts, derivation_error)
+        return 1 if derivation_error is not None or not settings_confirmed else 0
 
     if derivation_error is not None or contexts is None:
         print(
