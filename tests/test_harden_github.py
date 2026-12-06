@@ -45,8 +45,8 @@ _spec.loader.exec_module(harden_github)
 # reports on every pull request too) when `ci.yml`'s `pull_request`/`push` triggers were restored
 # ahead of gdmutant going public (ADR-0012's Correction section) — `verify`'s two-platform matrix
 # and the `secret-scan`/`selftest-godot`/`selftest-gut` gate jobs can report on every pull request
-# again. This is also what branch protection requires on `main` today, so the derivation and the
-# live setting agree — but the assertion stays offline (the derivation is the thing under test,
+# again. This is the set `harden_github.py` requires of `main`; `--check` shows whether the live
+# protection matches it. The assertion stays offline (the derivation is the thing under test,
 # and a test that phoned GitHub would fail on a fork).
 EXPECTED_CONTEXTS = [
     "Workflow security (zizmor)",
@@ -802,6 +802,9 @@ def test_write_proceeds_onto_a_branch_that_requires_nothing_when_the_checks_are_
     assert fake.wrote_protection()
 
 
+_NUMBER_WORDS = {6: "six", 7: "seven", 8: "eight"}
+
+
 def test_codeowners_stated_check_count_matches_the_derived_list() -> None:
     # CODEOWNERS' "nine status checks" prose has no code tying it to REQUIRED_JOBS/
     # REQUIRED_APP_CHECKS -- the automated review caught exactly this drifting once already (six ->
@@ -813,6 +816,11 @@ def test_codeowners_stated_check_count_matches_the_derived_list() -> None:
         "not just the one in that comment"
     )
     assert len(harden_github.all_required_contexts()) == 9
+    # The count alone lets the list drift while the number stays right: name each one too.
+    for context in harden_github.all_required_contexts():
+        assert f"`{context}`" in codeowners, f"CODEOWNERS does not name {context!r}"
+    # The "workflow-derived seven" in the Socket Security paragraph is the job-derived part.
+    assert f"workflow-derived {_NUMBER_WORDS[len(harden_github.required_contexts())]}" in codeowners
 
 
 # --------------------------------------------------------------------------------------------

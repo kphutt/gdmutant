@@ -196,13 +196,14 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   `tests/test_speed_budget.py`'s `_WHOLE_SUITE_STEPS` lists them, and fails when a new one appears.
 - Sensitive paths (CI, scripts, toolchain, the mutation-operator catalog, and the GDScript
   adapter) are listed in `CODEOWNERS` for documentation only. It enforces no review (a sole
-  maintainer can't approve their own PR). `main` requires a pull request and, alongside
-  `Workflow security (zizmor)` (which reads the workflow files and nothing else), the checks
-  `ci.yml`'s now-restored triggers make possible: `Verify` on both platforms, `Secret scan
-  (gitleaks)`, `License compliance`, and both `Self-test` gates. See
-  `scripts/harden_github.py`'s `REQUIRED_JOBS` for the exact, current list of workflow-derived checks. Socket Security (a GitHub App, not a
-  workflow job) adds two more, listed in that same script's `REQUIRED_APP_CHECKS`.
-  `.github/CODEOWNERS` carries the full list of what branch protection enforces. Read changes to
+  maintainer can't approve their own PR). `scripts/harden_github.py` sets `main`'s protection to
+  require a pull request and, alongside `Workflow security (zizmor)` (which reads the workflow
+  files and nothing else), the checks `ci.yml`'s now-restored triggers make possible: `Verify` on
+  both platforms, `Secret scan (gitleaks)`, `License compliance`, and both `Self-test` gates. See
+  that script's `REQUIRED_JOBS` for the exact, current list of workflow-derived checks. Socket
+  Security (a GitHub App, not a workflow job) adds two more, listed in the same script's
+  `REQUIRED_APP_CHECKS`. `.github/CODEOWNERS` carries the full list of what that script requires,
+  and `harden_github.py --check` shows whether the live protection matches it. Read changes to
   these paths carefully before merging. The GDScript adapter is the real technical risk, since a
   wrong mutant means a silently wrong survivor report.
 

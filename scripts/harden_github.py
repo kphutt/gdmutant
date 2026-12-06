@@ -82,6 +82,8 @@ def _workflows_dir(workflows: pathlib.Path | None) -> pathlib.Path:
 # `selftest-godot` and `selftest-gut` can report on every pull request again, so they're back here
 # too. `zizmor.yml` was the one cloud check left gating a merge while `ci.yml` was
 # `workflow_dispatch`-only; it stays required alongside the restored four, not in place of them.
+# `license-check` was added after them: it runs unconditionally on every pull request, and a
+# failing licence scan should stop a merge, not only a release (publish.yml already gated that).
 REQUIRED_JOBS = (
     "zizmor",
     "verify",
