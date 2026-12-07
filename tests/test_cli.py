@@ -1,5 +1,6 @@
 """Tests for the CLI (`gdmutant run`), driven without Godot via an injected fake runner."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -1317,6 +1318,25 @@ def test_parser_prog_and_description() -> None:
     parser = build_parser()
     assert parser.prog == "gdmutant"
     assert parser.description == "Mutation testing for GDScript (and, in time, other languages)."
+
+
+def test_top_level_help_points_to_run_help_and_the_quickstart() -> None:
+    # The top-level help lists the subcommands but not the run options, so it says where they are.
+    text = build_parser().format_help()
+    assert "Run options: gdmutant run --help\n" in text
+    assert "README Quickstart: https://github.com/kphutt/gdmutant#quickstart" in text
+
+
+def test_top_level_help_pointer_follows_the_subcommand_list() -> None:
+    # The pointer is an epilog: it comes after the usage and the subcommands, not before them.
+    text = build_parser().format_help()
+    assert text.index("run --help") > text.index("mutate GDScript files and report survivors")
+
+
+def test_run_help_is_unchanged_by_the_top_level_epilog() -> None:
+    # Pin the other half of the pair: `run --help` carries no top-level pointer text.
+    sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    assert "Quickstart" not in sub.choices["run"].format_help()
 
 
 def test_parser_defaults() -> None:
