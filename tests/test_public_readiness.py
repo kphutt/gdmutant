@@ -2236,7 +2236,7 @@ def test_the_name_anywhere_else_is_still_a_hit(tree: Path, line: str) -> None:
     ],
 )
 def test_the_accepted_edges_are_not_a_hit(tree: Path, text: str) -> None:
-    """Four named limits of the roles, accepted on purpose and pinned here.
+    """Three named limits of the roles, accepted on purpose and pinned here.
 
     A slash after the name reads as an owner path, a prose "owner" before the name reads as a
     publisher table's owner row, and a hyphenated line join can make a lookalike prefix read as
