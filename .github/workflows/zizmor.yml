@@ -53,8 +53,10 @@ jobs:
       # action definition later is covered for free. GH_TOKEN enables the online audits
       # (known-vulnerable-actions, stale-action-refs, impostor-commit, ref-confusion,
       # ref-version-mismatch); the default read-only token is enough. zizmor exits non-zero on any
-      # finding, which fails the step — this is a floor gate, not advisory.
+      # finding, which fails the step — this is a floor gate, not advisory. A GitHub API 5xx during
+      # the online audits is not a finding: scripts/run_zizmor.py retries it, then runs the offline
+      # audits only and prints a ::warning:: naming the audits that did not run. The pin stays here.
       - name: Lint workflows (zizmor)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uvx zizmor@1.14.2 --persona=pedantic .
+        run: python3 scripts/run_zizmor.py -- uvx zizmor@1.14.2 --persona=pedantic .
