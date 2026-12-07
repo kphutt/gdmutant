@@ -53,7 +53,8 @@ quietly wrong. Every instinct says to solve that by keeping the budget generous.
 
 That instinct is what this ADR rejects. At least one other mutation tester, a PHP one, counts a
 timeout as a kill by default, and nothing in its documented options verifies that the suite was
-really stuck (see the [Correction](#correction-2026-11-29) for what was checked). A
+really stuck (see the [2026-11-29](#correction-2026-11-29) and [2026-12-06](#correction-2026-12-06)
+corrections for what was read). A
 loose budget does not make that safe. It makes the same unverified guess behind a bigger number,
 and it costs the whole run.
 
@@ -298,19 +299,19 @@ per-mutant run uses an unmarked copy, neither of which depends on what any other
 
 ## Correction (2026-11-29)
 
-A check of this ADR's prior-art claims against the tools' own pages found one sentence that was
-stated without a source and is only partly true. The decision does not change.
+A check of this ADR's prior-art claims against one tool's own documentation page found one
+sentence that was stated without a source and is only partly true. The decision does not change.
 
 ### "all wait out one wall-clock budget and record a kill"
 
 The Context section said that four named mutation testers all wait out one budget and record a kill.
-No source was given. The one tool that was checked,
+No source was given. The one tool whose documentation was read,
 [one PHP tester's command-line options](https://infection.github.io/guide/command-line-options.html), says
 timed-out mutants are counted as killed by default, and then offers two ways to stop doing that:
 `--with-timeouts` "treats timed-out mutants as escaped instead of killed", and `--max-timeouts` "fails
 the build if the number of timed-out mutants exceeds the specified threshold". Its stated reason is
 that timeouts can hide real test gaps. So the accurate claim is narrower: by default a timeout is a
-kill there, and that tool lets you opt out. The other three tools were not re-checked, so the text
+kill there, and that tool lets you opt out. The other three tools were not read, so the text
 no longer says anything about them. The argument here does not depend on it: gdmutant confirms a
 timeout by re-running the mutant, and that stands.
 
@@ -319,3 +320,14 @@ timeout by re-running the mutant, and that stands.
 Names replaced with the technique where this ADR named other mutation testers (the Context section
 and "How the numbers were chosen"). The same replacement was made in the comment above
 `_TIMEOUT_FACTOR` in `gdmutant/engine/loop.py`. The link above is kept as a source.
+
+## Correction (2026-12-06)
+
+The 2026-11-29 correction said "the one tool that was checked". That overstated what was done.
+What was read was one tool's documentation page,
+[its command-line options](https://infection.github.io/guide/command-line-options.html). Nobody ran
+the tool, so nothing is claimed about how it behaves beyond what that page says. The wording of the
+earlier correction was edited in place in three spots: its opening sentence now names one tool's
+documentation page as its source (it said "the tools' own pages"), it now reads "the one tool whose
+documentation was read", and it now says "the other three tools were not read" (it said
+"re-checked"). The pointer in Context names this correction too. The decision stands.
