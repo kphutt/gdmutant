@@ -95,7 +95,9 @@ GDMUTANT_GODOT=$(mise which godot) uv run pytest tests/test_selftest_parallel_de
 # and the whole-directory regression guard (Godot-free, ~5s each), run once for v6.0.0 and once
 # for v6.2.3, each read from the clone's git objects (the clone's files are left as they are). The
 # clone needs both tags (`git fetch --tags`); a missing tag fails, and only an unset variable skips.
-# Point it at any GdUnit4 clone:
+# CI's GdUnit4 self-test worker runs it against a clone of just the two pinned tags, built by
+# scripts/fetch_gdunit4_tags.py (which fetches them, checks each against its pinned commit, and runs
+# git fsck). Point it at any GdUnit4 clone:
 GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dogfood_gdunit4.py
 ```
 
