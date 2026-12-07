@@ -965,11 +965,17 @@ def _identity_hits(name: str, owner: str, paths: Iterable[Path]) -> list[str]:
     """Every tracked line that holds `name`, except the owner's public roles when `name` is it."""
     pattern = _identity_pattern(name)
     public = _public_roles(name) if name.lower() == owner.lower() else None
-    return [
-        str(match)
-        for match in _matches(pattern, paths)
-        if public is None or match.line is None or pattern.search(public.sub("", match.context))
-    ]
+
+    def explained_by_role(match: Match) -> bool:
+        """True only when the line itself holds the name and every copy sits in a public role."""
+        if public is None or match.line is None:
+            return False
+        line = _normalised(match.context)
+        if pattern.search(line) is None:
+            return False  # a hit that spans a line wrap: no role here explains it
+        return pattern.search(public.sub("", line)) is None
+
+    return [str(match) for match in _matches(pattern, paths) if not explained_by_role(match)]
 
 
 def test_no_tracked_file_repeats_the_local_git_identity() -> None:
@@ -2093,6 +2099,21 @@ def test_the_owners_public_roles_are_not_a_hit(tree: Path, line: str) -> None:
 def test_the_name_anywhere_else_is_still_a_hit(tree: Path, line: str) -> None:
     planted = _plant(tree, "docs/where.md", line + "\n")
     assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
+
+
+def test_invisible_char_in_owner_name_is_still_a_hit(tree: Path) -> None:
+    planted = _plant(tree, "docs/where.md", "thanks to Widge\u200bteer for the idea\n")
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
+
+
+def test_invisible_char_name_beside_an_owner_role_is_still_a_hit(tree: Path) -> None:
+    planted = _plant(tree, "docs/where.md", "@widgeteer and Widge\u200bteer\n")
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
+
+
+def test_wrapped_owner_name_is_still_a_hit(tree: Path) -> None:
+    planted = _plant(tree, "docs/where.md", "thanks to wid-\ngeteer for the idea\n")
+    assert _identity_hits("wid-geteer", "wid-geteer", [planted]) != []
 
 
 def test_the_name_in_a_file_name_is_a_hit_even_for_the_owner(tree: Path) -> None:
