@@ -815,9 +815,30 @@ WORK_LOG: tuple[tuple[str, dict[str, float], str], ...] = (
         "it is beating, and waits up to 20 s for that line. The 20 s is a guard that ends only "
         "when the child never starts, so wait bounds rise from 300.8 s to 320.8 s.",
     ),
+    (
+        "2026-12-06",
+        {
+            "command-runner short-line flood, bytes per stream": 2097152,
+            "command-runner long-line flood, MiB": 64,
+            "Godot-runner memory flood, lines per stream": 116510,
+            "Godot-runner tail flood, lines per stream": 1000,
+            "seconds slept by tests (literal time.sleep calls)": 3.06,
+            "seconds of runner timeouts set by tests (literal timeout values)": 702.0,
+            "seconds of wait bounds set by tests (wait, wait_for, communicate and subprocess "
+            "timeouts, and clock deadlines, in parsed code)": 880.8,
+        },
+        "GM-94: the wait-bounds measure now also reads process waits and polling deadlines, so it "
+        "rises from 320.8 s to 880.8 s with no test changed: one communicate timeout (60 s), five "
+        "subprocess.run timeouts (420 s), and four deadlines set as a clock plus seconds (80 s). "
+        "Code held in strings and run as a child is still not read.",
+    ),
 )
 
-_WAIT_BOUNDS = "seconds of wait bounds set by tests (literal wait and wait_for timeouts)"
+#: Wait bounds in parsed code only: code held in a string is not read (`_wait_bounds`).
+_WAIT_BOUNDS = (
+    "seconds of wait bounds set by tests (wait, wait_for, communicate and subprocess timeouts,"
+    " and clock deadlines, in parsed code)"
+)
 _RUNNERS = {"CommandRunner", "run_bounded", "GdUnit4Runner", "GutRunner"}
 _WAITS = re.compile(r"\bsleep\(|\b(?:CommandRunner|run_bounded|GdUnit4Runner|GutRunner)\(")
 
@@ -921,32 +942,86 @@ _PASSED_ON_BOUNDS: dict[tuple[str, str, str], tuple[int, str]] = {
 }
 
 
+#: Methods whose bound is a ``timeout=`` keyword or the positional argument at this place: an
+#: event's, a condition's or a process's ``wait``, a condition's ``wait_for``, and a process's
+#: ``communicate`` (its first argument is the input).
+_WAIT_PLACES = {"wait": 0, "wait_for": 1, "communicate": 1}
+#: The `subprocess` functions that wait for the child they start. Their bound is ``timeout=``,
+#: which they take only by keyword.
+_SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
+#: The clocks a polling deadline is set from, as ``<clock>() + seconds``.
+_CLOCKS = frozenset(
+    {"time.monotonic", "time.perf_counter", "time.time", "monotonic", "perf_counter"}
+)
+
+
+def _subprocess_spellings(tree: ast.Module) -> set[str]:
+    """How `tree` spells a call to one of `_SUBPROCESS_WAITS`, read off its own imports, so
+    ``import subprocess as sp`` and ``from subprocess import run`` are found, and a ``run`` from
+    elsewhere is not."""
+    spellings: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "subprocess":
+                    bound = alias.asname or "subprocess"
+                    spellings.update(f"{bound}.{function}" for function in _SUBPROCESS_WAITS)
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            spellings.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in _SUBPROCESS_WAITS
+            )
+    return spellings
+
+
+def _bounds_of(node: ast.AST, spellings: set[str], path: Path) -> list[ast.expr]:
+    """The bounds `node` sets: the seconds of a clock deadline, or the timeout a wait is given.
+    A splat (``*args`` up to the bound's place, or any ``**opts``) may carry the bound out of
+    sight, so it fails with file and line rather than count as no bound."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        for clock, seconds in ((node.left, node.right), (node.right, node.left)):
+            if isinstance(clock, ast.Call) and ast.unparse(clock.func) in _CLOCKS:
+                return [seconds]
+    if not isinstance(node, ast.Call):
+        return []
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+    place = _WAIT_PLACES.get(name)
+    if place is None and ast.unparse(func) not in spellings:
+        return []
+    starred = place is not None and any(isinstance(a, ast.Starred) for a in node.args[: place + 1])
+    if starred or any(k.arg is None for k in node.keywords):
+        raise ValueError(
+            f"{path.name}:{node.lineno}: `{ast.unparse(node)}` passes a splat that may carry its "
+            "bound, so the WORK_LOG pins cannot count it; pass the timeout by name"
+        )
+    values = [k.value for k in node.keywords if k.arg == "timeout"]
+    if place is not None and len(node.args) > place:
+        values.append(node.args[place])
+    return values
+
+
 def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
-    """Seconds of bounds on ``wait(...)`` and ``wait_for(...)`` calls (an event, a condition, a
-    process) in every file under `tests` the suite's ratchet counts (`_measured_sources`), and how
-    many calls met each `_PASSED_ON_BOUNDS` entry. A bound counts as `_amount` reads it: a
-    literal, a parameter's ``parametrize`` cases, or a module constant; one it cannot read fails
-    with its file and line, unless it is a listed pass-through."""
+    """Seconds of wait bounds (`_bounds_of`) in every file under `tests` the suite's ratchet counts
+    (`_measured_sources`), and how many met each `_PASSED_ON_BOUNDS` entry. A wait bound is the
+    timeout of a ``wait``, ``wait_for`` or ``communicate`` call or of a `subprocess` call that
+    waits for its child, or the seconds of a ``<clock>() + seconds`` deadline. A bound counts as
+    `_amount` reads it: a literal, a parameter's ``parametrize`` cases, or a module constant; one
+    it cannot read fails with its file and line, unless it is a listed pass-through.
+
+    Only parsed code is read. A call site counts once, however often a loop runs it. Code held in
+    a string and run as a child (a ``-c`` script, a ``sitecustomize``) is not read (GM-94 deferred
+    it: most such sleeps are cut short by a parent timeout counted here)."""
     bounds = 0.0
     met: Counter[tuple[str, str, str]] = Counter()
     for path in _measured_sources(tests):
-        source = path.read_text(encoding="utf-8")
-        if "wait" not in source:
-            continue
-        tree = ast.parse(source)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         owners = _owners(tree)
         numbers = _module_numbers(tree)
+        spellings = _subprocess_spellings(tree)
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            place = {"wait": 0, "wait_for": 1}.get(name)
-            if place is None:
-                continue
-            values = [k.value for k in node.keywords if k.arg == "timeout"]
-            if len(node.args) > place:
-                values.append(node.args[place])
+            values = _bounds_of(node, spellings, path)
             owner = owners.get(id(node))
             for value in values:
                 key = (path.name, owner.name if owner else "", ast.unparse(value))
@@ -958,9 +1033,8 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
 
 
 def _literal_wait_bounds(tests: Path) -> float:
-    """Seconds of bounds on ``wait(...)`` and ``wait_for(...)`` calls under `tests`
-    (`_wait_bounds`): a wait that ends only at its bound costs that long, so a bigger one is
-    more fixed work."""
+    """Seconds of wait bounds under `tests` (`_wait_bounds`): a wait that ends only at its bound
+    costs that long, so a bigger one is more fixed work."""
     return _wait_bounds(tests)[0]
 
 
@@ -1090,9 +1164,7 @@ def measured_work(tests: Path = TESTS) -> dict[str, float]:
         "Godot-runner tail flood, lines per stream": godot["_TAIL_FLOOD_LINES"],
         "seconds slept by tests (literal time.sleep calls)": slept,
         "seconds of runner timeouts set by tests (literal timeout values)": timeouts,
-        "seconds of wait bounds set by tests (literal wait and wait_for timeouts)": (
-            _literal_wait_bounds(tests)
-        ),
+        _WAIT_BOUNDS: _literal_wait_bounds(tests),
     }
 
 
@@ -1862,6 +1934,95 @@ def test_a_bare_wait_call_whose_bound_is_a_keyword_fails_loudly(tmp_path: Path) 
     (tmp_path / "test_waits.py").write_text(source)
     with pytest.raises(ValueError, match=r"test_waits\.py:\d+: "):
         _literal_wait_bounds(tmp_path)
+
+
+def test_wait_bounds_count_communicate_and_subprocess_timeouts(tmp_path: Path) -> None:
+    """A process wait bounds the test as a `wait` does (GM-94). The file never says "wait", so a
+    shortcut that skipped it would read nothing. The `subprocess` functions are found through the
+    module's own imports, so an alias counts, and a `run` that is not `subprocess.run` (gdmutant's
+    own engine call) does not."""
+    source = (
+        "import subprocess\n"
+        "import subprocess as sp\n"
+        "from subprocess import TimeoutExpired, call, check_output as grab\n"
+        "from gdmutant.engine.loop import run\n"
+        "def test_a():\n"
+        "    child.communicate(timeout=60)\n"
+        "    child.communicate(b'in', 7)\n"
+        "    child.communicate()\n"
+        "    subprocess.run(cmd, timeout=120)\n"
+        "    subprocess.run(cmd)\n"
+        "    sp.check_call(cmd, timeout=3)\n"
+        "    grab(cmd, timeout=4)\n"
+        "    call(cmd, timeout=5)\n"
+        "    run(path, src, runner, timeout=1000)\n"
+        "    subprocess.Popen(cmd)\n"
+        "    TimeoutExpired(cmd, timeout=1000)\n"
+        "    subprocess.TimeoutExpired(cmd, timeout=1000)\n"
+    )
+    (tmp_path / "test_procs.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 199.0
+
+
+def test_a_deadline_set_from_a_clock_counts_its_seconds(tmp_path: Path) -> None:
+    """A polling loop that checks a deadline ends at it only when the test is already failing,
+    as a bounded `wait` does, so ``<clock>() + seconds`` counts those seconds, on either side.
+    A clock minus a number is a measurement, not a deadline."""
+    source = (
+        "import time\n"
+        "from time import monotonic, perf_counter\n"
+        "GRACE = 2\n"
+        "def test_a():\n"
+        "    deadline = time.monotonic() + 30\n"
+        "    end = 5 + time.perf_counter()\n"
+        "    stop = monotonic() + GRACE\n"
+        "    late = time.time() + 1.5\n"
+        "    soon = perf_counter() + 0.25\n"
+        "    assert time.monotonic() - deadline < 99\n"
+        "    later = deadline + 100\n"
+    )
+    (tmp_path / "test_deadlines.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 38.75
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ("subprocess.run(cmd, timeout=limit)", "is not a literal number"),
+        ("child.communicate(timeout=limit)", "is not a literal number"),
+        ("child.communicate(b'', limit)", "is not a literal number"),
+        ("deadline = time.monotonic() + limit", "is not a literal number"),
+        # A splat may carry the bound, by keyword or into its place.
+        ("subprocess.run(cmd, **opts)", "passes a splat"),
+        ("child.communicate(**opts)", "passes a splat"),
+        ("child.communicate(*args)", "passes a splat"),
+        ("done.wait(**opts)", "passes a splat"),
+        ("done.wait(*args)", "passes a splat"),
+        ("state.wait_for(*args)", "passes a splat"),
+        ("state.wait_for(ready, *args)", "passes a splat"),
+    ],
+)
+def test_a_process_wait_or_deadline_it_cannot_read_fails_with_file_and_line(
+    tmp_path: Path, line: str, why: str
+) -> None:
+    (tmp_path / "test_procs.py").write_text(f"import subprocess\nimport time\n{line}\n")
+    with pytest.raises(ValueError, match=rf"test_procs\.py:3: .*{why}"):
+        _literal_wait_bounds(tmp_path)
+
+
+def test_a_splat_after_the_bounds_place_still_reads_the_bound(tmp_path: Path) -> None:
+    source = "state.wait_for(ready, 4, *rest)\nchild.communicate(b'', 3, *rest)\n"
+    (tmp_path / "test_procs.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 7.0
+
+
+def test_the_race_tests_communicate_bound_is_counted(tmp_path: Path) -> None:
+    """The suite's own case GM-94 names: the grammar-cache race test's 60 s `communicate`. Its
+    child's 20 s meeting deadline sits in a source string the measure does not parse, so it is not
+    counted (see the comment above `_WAIT_BOUNDS`)."""
+    name = "test_grammar_cache.py"
+    (tmp_path / name).write_text((TESTS / name).read_text(encoding="utf-8"), encoding="utf-8")
+    assert _literal_wait_bounds(tmp_path) == 60.0
 
 
 def test_a_module_constant_is_read_in_an_annotated_assignment_and_at_module_level(
