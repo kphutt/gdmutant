@@ -218,6 +218,31 @@ def test_a_missing_upstream_tag_fails_the_fetch(
     assert not (tmp_path / "o").exists()
 
 
+@pytest.mark.parametrize(("failures", "fetches"), [(5, 3), (1, 2), (0, 1)])
+def test_a_failed_fetch_is_tried_three_times_and_a_good_one_once(
+    failures: int, fetches: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every git call is stood in for, so this starts no process: ``init`` succeeds, the first
+    ``failures`` fetches fail, and the tag read answers nothing (so a fetch that worked still
+    fails the pin check, after the fetch count is known)."""
+    fetch = _script(monkeypatch, "fetch_gdunit4_tags")
+    seen: list[str] = []
+
+    def fake_git(*args: str) -> subprocess.CompletedProcess[str]:
+        command = next(a for a in args if a in ("init", "fetch", "rev-parse"))
+        seen.append(command)
+        failed = command == "fetch" and seen.count("fetch") <= failures
+        failed = failed or command == "rev-parse"
+        return subprocess.CompletedProcess(["git", *args], 128 if failed else 0, "", "refused")
+
+    monkeypatch.setattr(fetch, "_git", fake_git)
+    expected = "failed after 3 attempts" if failures >= 3 else "resolves to nothing"
+    with pytest.raises(fetch.CloneError, match=expected):
+        fetch.fetch_objects("file:///nowhere", {"v1": "0" * 40}, tmp_path / "o")
+    assert seen.count("fetch") == fetches
+    assert not (tmp_path / "o").exists()
+
+
 def test_a_poisoned_loose_object_in_the_cache_fails_the_check(
     stores: tuple[Path, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
