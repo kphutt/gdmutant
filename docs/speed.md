@@ -22,8 +22,8 @@ grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s
 to 98 s (GUT). The full sweep took 58 and 84 minutes on one machine. Split across machines on
 `main`, its five finished runs took 26.2, 20.0, 18.8, 15.8 and 12.7 minutes as three changes
 landed, and the latest is under the 20-minute budget. Five more on `main` since
-[#452](https://github.com/kphutt/gdmutant/pull/452) took 12.5 minutes at the median, the latest 12.4. The 20 sweeps on `main` from [#503](https://github.com/kphutt/gdmutant/pull/503) on 2026-12-06 to just before [#527](https://github.com/kphutt/gdmutant/pull/527) on 2026-12-07 took 25.2 to 44.2 minutes (median 33.0), over the budget; the one sweep since, on #527's own merge, took 25.0. Its other budget, at most 3 **timeouts**, is
-met too. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
+[#452](https://github.com/kphutt/gdmutant/pull/452) took 12.5 minutes at the median, the fifth 12.4. The 20 sweeps on `main` from [#503](https://github.com/kphutt/gdmutant/pull/503) on 2026-12-06 to just before [#527](https://github.com/kphutt/gdmutant/pull/527) on 2026-12-07 took 25.2 to 44.2 minutes (median 33.0), over the budget; the one sweep since, on #527's own merge, took 25.0. Its other budget, at most 3 **timeouts**, is
+met. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
 median of 12.95 min and 3, 3 and 0 timeouts, and five sweeps on `main` that used saved costs had a
 median of 12.5 min and 0 to 4 timeouts. The sweep's guard fails a sweep with more than 3 timeouts. We also learned that reusing old mutation results safely is harder than it looks: on this
 code, the one safe rule we tried re-tested 98% of the mutants on a typical **push**.
@@ -386,11 +386,11 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   yet show the fix on `main`; two branch sweeps (19.8 and 19.1 min) are outside it, since the fetch
   script does not collect that branch. The now figure above is the rule's, from the first five runs
   after #452, and does not move with this stretch.
-- **The sweep's time budget now rests on 8 runs of the current design.** No full sweep finished on
+- **The sweep's time budget now rests on 36 runs of the current design.** No full sweep finished on
   `main` between 2026-11-14 (run 43553107596, 69 minutes) and 2026-11-30, when a one-runner sweep
-  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, five
-  sweeps on `main` (median 12.5 min) and three on a branch with no saved costs (median 12.95 min)
-  have finished, more than the 3 the budget needs (GM-46, GM-53).
+  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, 33
+  sweeps on `main` have finished in the data (the first five at a median of 12.5 min) and three on
+  a branch with no saved costs (median 12.95 min), more than the 3 the budget needs (GM-46, GM-53).
 - **The four test legs' now figures come from one day,** 2026-11-30, from five runs each.
   The sweep's come from the five sharded runs on `main` after #452, between 2026-11-30 and
   2026-12-04, all in the data.
