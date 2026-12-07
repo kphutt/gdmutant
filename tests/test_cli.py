@@ -1330,8 +1330,12 @@ def test_top_level_help_points_to_run_help_and_the_quickstart() -> None:
     ]
 
 
-def test_top_level_help_pointer_follows_the_subcommand_list() -> None:
+def test_top_level_help_pointer_follows_the_subcommand_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # The pointer is an epilog: it comes after the usage and the subcommands, not before them.
+    # Wide COLUMNS, as in test_parser_help_text, so the subcommand line never wraps when narrow.
+    monkeypatch.setenv("COLUMNS", "200")
     text = build_parser().format_help()
     assert text.index("run --help") > text.index("mutate GDScript files and report survivors")
 
