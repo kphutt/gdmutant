@@ -611,13 +611,14 @@ def job_summary_markdown(
         "",
     ]
     source_cache: dict[str, list[str] | None] = {}
-    shown = run.survivors if max_survivors is None else run.survivors[:max_survivors]
+    shown = run.survivors[:max_survivors]  # a slice to None keeps them all
     for mutant in shown:
         if mutant.path not in source_cache:
             source_cache[mutant.path] = _read_source_lines(mutant.path)
         out += _survivor_markdown(mutant, source_cache[mutant.path])
-    if len(shown) < len(run.survivors):
-        out.append(f"+{len(run.survivors) - len(shown)} more survivors not shown")
+    hidden = len(run.survivors) - len(shown)
+    if hidden:
+        out.append(f"+{hidden} more survivors not shown")
     return "\n".join(out) + "\n"
 
 

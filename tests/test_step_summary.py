@@ -427,3 +427,12 @@ def test_cap_leaves_the_console_summary_whole(
     total = int(heading.group(1))
     assert total > 7
     assert listed == total
+
+
+def test_cap_is_named_in_the_report_option_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    text = " ".join(capsys.readouterr().out.split())  # the help wraps its lines
+    assert (
+        "With --since it lists at most 7 survivors per changed file, then counts the rest." in text
+    )
