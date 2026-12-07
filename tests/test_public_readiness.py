@@ -978,7 +978,7 @@ def _public_roles(name: str) -> re.Pattern[str]:
         rf"(?<![\w./~\\-]){n}/",  # an owner path: `<owner>/<repo>`, `repos/<owner>/<repo>`
         rf"(?:github\.com[:/]|raw\.githubusercontent\.\w+/|\brepos/){n}\b",  # a URL or API path
         rf"@{n}\b",  # a mention, as CODEOWNERS and the maintainer role write it
-        rf"(?:\(c\)|©|copyright)\s*\d{{4}}\s+{n}\b",  # the copyright holder
+        rf"(?:\(c\)|©|\bcopyright)\s*\d{{4}}\s+{n}\b",  # the copyright holder
         rf"\bowner\b[\s|`]*(?:{n}[\s|`]*)+",  # the owner row of a trusted-publisher table
         rf'\bauthors\s*=\s*\[\{{\s*name\s*=\s*"{n}"',  # the package author in pyproject
     )
@@ -2120,6 +2120,8 @@ def test_a_role_opening_a_line_is_allowed_after_one_that_ran_over(tree: Path, te
         "see myrepos/widgeteer",
         "Copyright (c) 12 widgeteer",
         "the downer widgeteer",
+        "uncopyright 2026 widgeteer",
+        "xcopyright 2026 Widgeteer says",
         'coauthors = [{ name = "widgeteer" }]',
     ],
 )
