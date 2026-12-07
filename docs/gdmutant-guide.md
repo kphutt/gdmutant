@@ -379,6 +379,10 @@ option off. The default, `off`, is what gdmutant has always done.
 - The score does not move. A `no coverage` mutant counts as undetected, like a survivor (the usual
   convention for this schema), so the option only splits the undetected mutants into "nothing runs this line" and
   "something runs it but checks nothing", which call for different fixes.
+- With the option off, a run that has survivors says so once, after the survivors, in the console
+  summary and in `--report step-summary`: some of them may be lines no test reaches, and
+  `--coverage-analysis all` tells the two apart. `all` and `per-file` already report those lines as
+  `no coverage`, so neither prints it.
 - Some mutants can never be `no coverage`: code that runs when a script loads (a class-level `var`,
   a `const`), a statement holding `await`, and a one-line lambda. No marker can say whether a test
   reaches those, so they always run the whole suite.
