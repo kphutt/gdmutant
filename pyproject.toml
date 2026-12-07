@@ -243,3 +243,19 @@ also_copy = [
     "mise.toml",
 ]
 pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider"]
+# Tests the sweep leaves out (GM-111). mutmut runs each mutant against only the tests its stats run
+# saw reach the mutated function, and these three reach none: they read the source tree, which
+# under mutmut is the mutated copy, about fifty times the real size. That costs the plan job's stats
+# run about 230 s of its 340 s of test time, and scores no mutant. The suite still runs them
+# everywhere else. tests/test_mutmut_deselected.py fails if one of them, or any function or name of
+# its own module it uses, reaches a name bound from `gdmutant`, and accepts only `--deselect` pairs
+# here. The third one is listed because it reads the scan the second one caches: alone, it would
+# do that whole scan itself.
+pytest_add_cli_args_test_selection = [
+    "--deselect",
+    "tests/test_no_em_dashes_in_source.py::test_no_em_dash_in_a_gdmutant_source_string",
+    "--deselect",
+    "tests/test_subprocess_decoding.py::test_every_capturing_subprocess_call_decodes_explicitly",
+    "--deselect",
+    "tests/test_subprocess_decoding.py::test_the_scan_reaches_the_files_that_read_external_tool_output",
+]
