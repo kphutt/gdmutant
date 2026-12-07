@@ -135,14 +135,11 @@ _OFF = "two files, coverage off"
 
 
 class _Runs:
-    """Each case's unsharded run and its slices, each run at most once a module.
+    """Each case's unsharded run and its slices, each run at most once by one `_Runs`.
 
-    The runs are the slow part of this file, and most tests only read their reports. mutmut starts
-    a new pytest session for every mutant, so a module-scoped `_Runs` is new for every mutant too:
-    under a mutant, every report a test reads still comes from runs made under that mutant. Each
-    case has a project folder of its own, because the fakes pick the suite by what the project
+    Each case has a project folder of its own, because the fakes pick the suite by what the project
     holds. All the slices of a case load the one baseline that case saved, as a sharded CI run
-    does. A test that edits a report edits a copy (`_copies`), never the shared file."""
+    does."""
 
     def __init__(self, factory: pytest.TempPathFactory) -> None:
         self._factory = factory
@@ -187,8 +184,23 @@ class _Runs:
         return self._slices[case, n]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def runs(tmp_path_factory: pytest.TempPathFactory) -> _Runs:
+    """Runs of this test's own, for a test whose assertions are about what the runs wrote.
+
+    mutmut picks the tests to run against a mutant by which tests called the mutated function in its
+    stats run, and a run made once and read by many tests counts only for the test that made it.
+    So a test that checks a run's output makes its own runs, or a mutant there would skip it."""
+    return _Runs(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def shared_runs(tmp_path_factory: pytest.TempPathFactory) -> _Runs:
+    """Runs made once a module, only for the refusal tests below, which check what the merge says
+    about reports and break copies of them (`_copies`), never the shared files. mutmut starts a new
+    session for every mutant, so these are still made under that mutant. Making them in each of
+    those tests' setup was most of the cost of every mutant in the command line's run path, and
+    mutmut's cost of a test leaves its setup out, so it ran those tests first."""
     return _Runs(tmp_path_factory)
 
 
@@ -400,11 +412,11 @@ def test_a_slice_of_a_run_whose_diff_touched_nothing_starts_no_process(
 
 
 @pytest.fixture
-def three(tmp_path: Path, fakes: None, runs: _Runs) -> list[Path]:
+def three(tmp_path: Path, fakes: None, shared_runs: _Runs) -> list[Path]:
     """Copies of the three slice reports of one run, to break in the tests below. Each report names
     its files by full path, so the files are renamed to their short names in all three alike, which
     leaves a set that still merges and messages short enough to read."""
-    return [_short_names(report) for report in _copies(runs.slices(_OFF, 3), tmp_path)]
+    return [_short_names(report) for report in _copies(shared_runs.slices(_OFF, 3), tmp_path)]
 
 
 def _short_names(report: Path) -> Path:
@@ -555,9 +567,9 @@ def test_a_slice_from_another_version_is_refused(three: list[Path]) -> None:
 
 
 def test_slices_of_different_splits_are_refused_and_each_is_named(
-    tmp_path: Path, three: list[Path], runs: _Runs
+    tmp_path: Path, three: list[Path], shared_runs: _Runs
 ) -> None:
-    two = [_short_names(report) for report in _copies(runs.slices(_OFF, 2), tmp_path)]
+    two = [_short_names(report) for report in _copies(shared_runs.slices(_OFF, 2), tmp_path)]
     problems = _refused([three[0], two[1]])
     assert problems[0] == (
         "the reports split the run into different numbers of shards: "
