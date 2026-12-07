@@ -157,10 +157,11 @@ jobs:
 
       # --- Path filter: does this PR touch anything the real-Godot self-tests could care about? ----
       # Consumed by both self-test worker jobs below via `needs.secret-scan.outputs.godot`.
-      # "Godot-relevant" = source, tests, the corpus fixture, the addon-install scripts the worker
-      # jobs run, locked deps, or this workflow file itself. A docs-only PR (README, ROADMAP,
-      # decisions/) changes none of these, so the heavy jobs can be skipped. The filter list is
-      # byte-for-byte the one from the standalone `changes` job this replaces.
+      # "Godot-relevant" = source, tests, the corpus fixture, every script the worker jobs run
+      # (the addon installers and the gdUnit4 clone builder), locked deps, or this workflow file
+      # itself. A docs-only PR (README, ROADMAP, decisions/) changes none of these, so the heavy
+      # jobs can be skipped. The list started as the one from the standalone `changes` job this
+      # replaces, plus every script the workers run.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -169,8 +170,10 @@ jobs:
               - "gdmutant/**"
               - "tests/**"
               - "corpus/**"
+              - "scripts/_addon_install.py"
               - "scripts/install_gdunit4.py"
               - "scripts/install_gut.py"
+              - "scripts/fetch_gdunit4_tags.py"
               - "pyproject.toml"
               - "uv.lock"
               - ".github/workflows/ci.yml"
@@ -431,8 +434,67 @@ jobs:
             *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
           esac
 
+      # The addon download is cached. The key is the pinned commit and tree hash, read from the
+      # install script itself, so moving either pin misses the cache. The restore is exact (no
+      # fallback key). A cached archive replaces only the network fetch: the install step
+      # extracts and tree-hashes it exactly as it does a download, before anything is installed,
+      # so a poisoned cache fails the same way a tampered download does. The save runs only on a
+      # miss, and only once that check has passed. tests/test_ci_caches.py pins this wiring.
+      - name: Name the GdUnit4 addon cache (pinned commit + tree hash)
+        id: addon-key
+        run: echo "key=$(python scripts/install_gdunit4.py --print-cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cached GdUnit4 download
+        id: addon-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
+
       - name: Install GdUnit4 addon (pinned commit + tree-hash verified)
-        run: python scripts/install_gdunit4.py
+        run: python scripts/install_gdunit4.py --cache-dir "$RUNNER_TEMP/addon-cache"
+
+      - name: Save the verified GdUnit4 download
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
+
+      # The gdUnit4 dogfood (tests/test_dogfood_gdunit4.py) reads each release it covers from a
+      # git clone, at v6.0.0 and at v6.2.3. The build script fetches exactly those two tag commits
+      # at depth 1, fails unless each upstream tag resolves to its pinned commit, and caches only
+      # git's object store. Hit or miss, it then builds a fresh bare clone from that store and runs
+      # `git fsck --full` over every object, so a cached store gets the same check as a download.
+      # The dogfood is Godot-free; it runs in every matrix cell, with no condition, because a step
+      # that only runs in some cells is one edit away from running in none.
+      - name: Name the gdUnit4 tags cache (pinned commits)
+        id: tags-key
+        run: echo "key=$(python scripts/fetch_gdunit4_tags.py --print-cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cached gdUnit4 tag objects
+        id: tags-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gdunit4-objects
+          key: ${{ steps.tags-key.outputs.key }}
+
+      - name: Build the gdUnit4 clone (pinned tags + git fsck verified)
+        run: python scripts/fetch_gdunit4_tags.py --objects "$RUNNER_TEMP/gdunit4-objects" --clone "$RUNNER_TEMP/gdunit4-clone"
+
+      - name: Save the verified gdUnit4 tag objects
+        if: steps.tags-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gdunit4-objects
+          key: ${{ steps.tags-key.outputs.key }}
+
+      # The variable points at the clone the step above built, so a missing clone fails these
+      # tests (tests/dogfood_clone.py raises), never skips them. -v prints all four test ids.
+      - name: Dogfood (gdUnit4 at both pinned tags)
+        env:
+          GDMUTANT_GDUNIT4_CLONE: ${{ runner.temp }}/gdunit4-clone
+        run: uv run pytest tests/test_dogfood_gdunit4.py -v --no-cov
 
       # On failure the test prints the full per-mutant table + gdmutant's stdout/stderr, so a red run
       # is diagnosable from this log alone. --no-cov: this job runs only the live test in isolation.
@@ -580,8 +642,27 @@ jobs:
             *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
           esac
 
+      # Cached the same way as the GdUnit4 addon in selftest-godot-run (see the comment there).
+      - name: Name the GUT addon cache (pinned commit + tree hash)
+        id: addon-key
+        run: echo "key=$(python scripts/install_gut.py --print-cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cached GUT download
+        id: addon-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
+
       - name: Install GUT addon (pinned commit + tree-hash verified)
-        run: python scripts/install_gut.py
+        run: python scripts/install_gut.py --cache-dir "$RUNNER_TEMP/addon-cache"
+
+      - name: Save the verified GUT download
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
 
       # Run only the GUT leg of the live self-test (-k gut); the GdUnit4 leg auto-skips here (no
       # gdUnit4 addon installed), and running just the GUT test keeps this job focused, not a
