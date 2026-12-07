@@ -14,10 +14,12 @@ from typing import Any, NoReturn
 
 import coverage
 import pytest
+from deselected_watch import DeselectedWatch, deselected_in
 from hang_guard import GUARD, find_stats, stats_candidates
 from launch_budget import COUNTER, OUTSIDE, narrowed
 from template_cache import copy_of_template, scratch_dir, start_template_session
 
+import gdmutant
 import gdmutant.engine.loop as loop_mod
 from gdmutant.adapters.gdscript import project_settings
 from gdmutant.engine.runner import (
@@ -55,6 +57,22 @@ def quiet_git(environ: Any) -> None:
             environ[f"GIT_CONFIG_VALUE_{count}"] = value
             count += 1
     environ["GIT_CONFIG_COUNT"] = str(count)
+
+
+#: The name `DeselectedWatch` is registered under, so a test can find it.
+DESELECTED_WATCH = "gdmutant-deselected-watch"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Watch the tests `pyproject.toml` leaves out of the mutation sweep for gdmutant code
+    (`tests/deselected_watch.py`)."""
+    config.pluginmanager.register(
+        DeselectedWatch(
+            deselected_in(Path(__file__).resolve().parent.parent / "pyproject.toml"),
+            Path(gdmutant.__file__).parent,
+        ),
+        DESELECTED_WATCH,
+    )
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
