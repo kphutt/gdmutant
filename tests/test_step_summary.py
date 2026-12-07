@@ -334,6 +334,7 @@ def test_the_count_of_hidden_survivors_comes_before_the_unreached_pointer() -> N
     # With nothing hidden the pointer still closes the list, with no count line.
     whole = job_summary_markdown(run, max_per_file=10)
     assert whole.endswith(f"{pointer}\n\n")
+    assert f"\n\n\n{pointer}" not in whole  # one blank line before it, not two
     assert _NOTE not in whole
 
 
