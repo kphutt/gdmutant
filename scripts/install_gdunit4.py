@@ -6,14 +6,16 @@ downloaded at a pinned commit and verified by a hash of the extracted addon *tre
 scripts/_addon_install.py for why a tree hash (not the tag, not the source-tarball bytes) and how a
 deliberate bump works.
 
-Usage: python scripts/install_gdunit4.py  (installs into <repo>/corpus/addons/gdUnit4)
+Usage: python scripts/install_gdunit4.py [--cache-dir DIR]  (installs into
+       <repo>/corpus/addons/gdUnit4)
+       python scripts/install_gdunit4.py --print-cache-key
 """
 
 import hashlib
 import sys
 from pathlib import Path
 
-from _addon_install import install_addon
+from _addon_install import main as addon_main
 
 # --- the single pin -----------------------------------------------------------------------------
 PIN_VERSION = "v6.2.3"
@@ -43,8 +45,9 @@ def tree_hash(root: Path) -> str:
     return outer.hexdigest()
 
 
-def main() -> int:
-    return install_addon(
+def main(argv: list[str] | None = None) -> int:
+    return addon_main(
+        argv,
         name="GdUnit4",
         version=PIN_VERSION,
         sha=PIN_SHA,

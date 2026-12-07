@@ -1,9 +1,9 @@
 """The dogfood's version-reading path, proven against a tiny fake clone.
 
-CI never sets ``GDMUTANT_GDUNIT4_CLONE`` (a real GdUnit4 clone is a download), so
-``tests/test_dogfood_gdunit4.py`` only runs on a machine that has one. These tests build a
-two-tag git repository in ``tmp_path`` and check what that path must do: read each tag's own files,
-leave the clone's working tree alone, and fail (not skip) when a tag is missing.
+``tests/test_dogfood_gdunit4.py`` needs a real GdUnit4 clone (CI's GdUnit4 self-test worker
+builds one, ``scripts/fetch_gdunit4_tags.py``), so a plain ``uv run pytest`` skips it. These tests
+build a two-tag git repository in ``tmp_path`` and check what that path must do: read each tag's
+own files, leave the clone's working tree alone, and fail (not skip) when a tag is missing.
 """
 
 from __future__ import annotations

@@ -3,7 +3,9 @@
 gdmutant's own corpus is tiny and hand-built. Real adoption bugs only show up on a real tree: the
 GdUnit4 dogfood immediately surfaced a whole-directory run aborting at exit 2 on
 the *one* file gdtoolkit couldn't parse. This harness makes that dogfood **repeatable** so a
-regression can't creep back, and is wired to run the same way locally and (later) in CI.
+regression can't creep back, and is wired to run the same way locally and in CI: `ci.yml`'s
+GdUnit4 self-test worker builds a clone of the two pinned tags (``scripts/fetch_gdunit4_tags.py``)
+and runs this file against it.
 
 It is **env-gated** on ``GDMUTANT_GDUNIT4_CLONE`` (the path to a GdUnit4 checkout), so a plain
 ``uv run pytest`` — local dev and the ``verify`` CI job — auto-skips it with zero config. Run it

@@ -6,7 +6,9 @@ docs/credits.md). It is downloaded at a pinned commit and verified by a hash of 
 addon *tree* — see scripts/_addon_install.py for why a tree hash (not the tag, not the
 source-tarball bytes) and how a deliberate bump works.
 
-Usage: python scripts/install_gut.py  (run from anywhere; installs into <repo>/corpus/addons/gut)
+Usage: python scripts/install_gut.py [--cache-dir DIR]  (run from anywhere; installs into
+       <repo>/corpus/addons/gut)
+       python scripts/install_gut.py --print-cache-key
 """
 
 import hashlib
@@ -14,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from _addon_install import install_addon
+from _addon_install import main as addon_main
 
 # --- the single pin -----------------------------------------------------------------------------
 PIN_VERSION = "v9.7.1"
@@ -47,8 +49,9 @@ def tree_hash(root: Path) -> str:
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
 
 
-def main() -> int:
-    return install_addon(
+def main(argv: list[str] | None = None) -> int:
+    return addon_main(
+        argv,
         name="GUT",
         version=PIN_VERSION,
         sha=PIN_SHA,
