@@ -523,12 +523,15 @@ def test_the_console_points_at_coverage_analysis_after_survivors_when_it_is_off(
     text = console_summary(_survivor_run(coverage=False))
     assert text.count(_UNREACHED_LINE) == 1
     assert text.index("Survivors (1):") < text.index(_UNREACHED_LINE) < text.index("Results")
+    # Set off by a blank line on each side, like the other blocks of the summary.
+    assert f"\n\n{_UNREACHED_LINE}\n\nResults\n" in text
 
 
 def test_the_markdown_summary_points_at_coverage_analysis_when_it_is_off() -> None:
     md = job_summary_markdown(_survivor_run(coverage=False))
     assert md.count(_UNREACHED_LINE) == 1
     assert md.index("### Surviving mutants (1)") < md.index(_UNREACHED_LINE)
+    assert md.endswith(f"\n\n{_UNREACHED_LINE}\n\n")  # after the last survivor, its own paragraph
 
 
 def test_no_summary_points_at_coverage_analysis_when_it_is_on() -> None:
