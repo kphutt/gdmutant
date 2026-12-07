@@ -136,6 +136,15 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "ones, because only two processes can race on gdtoolkit creating its cache folder, and "
         "an in-process call shares one parser and never races.",
     ),
+    (
+        "2026-12-06",
+        {"posix": (325, 2, 48), "nt": (325, 2, 48)},
+        "GM-94: 7 git calls move from tests to once per process, the same work. The dogfood "
+        "clone-reading tests share a module-scoped two-tag repository whose 7 git calls were "
+        "booked to whichever test built it, so when pytest-xdist split that module across "
+        "workers, each built it and the tests' count rose by 7 (seen on CI after this change "
+        "added tests and moved the split). It is now a template built once per process.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
