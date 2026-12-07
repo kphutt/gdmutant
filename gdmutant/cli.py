@@ -58,6 +58,7 @@ from gdmutant.engine.report import (
     console_summary,
     html_report,
     job_summary_markdown,
+    step_summary_cap,
     stryker_report,
     stryker_report_multi,
 )
@@ -1374,7 +1375,7 @@ def run_mutation(
         print(warning, file=sys.stderr)
     _emit_runner_warning(runner)
     if step_summary:
-        _emit_step_summary(result, note)
+        _emit_step_summary(result, note, _step_summary_cap(changed))
     ids, config = _shard_report_parts(count, [str(path)], project_dir, resume_settings)
     stryker = stryker_report(
         result,
@@ -1403,13 +1404,26 @@ def _emit_runner_warning(runner: Runner) -> None:
 _STEP_SUMMARY_ENV_VAR = "GITHUB_STEP_SUMMARY"
 
 
-def _emit_step_summary(run: MutationRun, note: str | None = None) -> None:
+def _step_summary_cap(changed: dict[str, set[int]] | None) -> int | None:
+    """How many survivors the job summary shows, or ``None`` for all of them. Only a ``--since`` run
+    has a cap (`changed` is its map of files to changed lines): seven for each file that changed,
+    so a large diff does not flood the review. A file the diff did not touch maps to an empty set
+    and adds nothing. Both run paths ask this one function, so a single-file run and a several-file
+    run cannot cap differently."""
+    if changed is None:
+        return None
+    return step_summary_cap(sum(1 for lines in changed.values() if lines))
+
+
+def _emit_step_summary(
+    run: MutationRun, note: str | None = None, max_survivors: int | None = None
+) -> None:
     """Emit the survivor explanations as Markdown for the ``--report step-summary`` reporter. The
     destination is the file named by ``$GITHUB_STEP_SUMMARY`` (appended, as GitHub Actions expects)
     when that env var is set — so the survivors land right in the CI run summary, where reviewers
     look — and stdout otherwise, so the reporter is useful locally too. Advisory output: a write
     failure warns but never changes the score or the exit code."""
-    markdown = job_summary_markdown(run, note=note)
+    markdown = job_summary_markdown(run, note=note, max_survivors=max_survivors)
     summary_path = os.environ.get(_STEP_SUMMARY_ENV_VAR)
     if not summary_path:
         print(markdown)
@@ -1684,7 +1698,7 @@ def run_mutation_paths(
         print(warning, file=sys.stderr)
     _emit_runner_warning(runner)
     if step_summary:
-        _emit_step_summary(aggregate, note)
+        _emit_step_summary(aggregate, note, _step_summary_cap(changed))
     ids, config = _shard_report_parts(count, list(runs), project_dir, resume_settings)
     stryker = stryker_report_multi(
         {p: (r, sources[p]) for p, r in runs.items()}, "gdscript", ids=ids, config=config
@@ -2190,7 +2204,7 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "their explanations as Markdown to the GitHub Actions job summary ($GITHUB_STEP_SUMMARY) "
         "when it's set, and to stdout otherwise. Falling back to stdout while --json - is also "
         "streaming there is refused up front, since neither document survives being mixed with the "
-        "other.",
+        "other. With --since it lists at most 7 survivors per changed file, then counts the rest.",
     )
     run_parser.add_argument(
         "--coverage-analysis",

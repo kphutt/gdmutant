@@ -530,6 +530,11 @@ only value it takes, and repeating the flag changes nothing. It's advisory: a fa
 and never changes the score or exit code. [GitHub Actions](#github-actions) covers the common case,
 where the Action sets `$GITHUB_STEP_SUMMARY` itself.
 
+With `--since`, the summary lists at most 7 survivors for each file the diff changed, and at least 1,
+and ends with a `+K more survivors not shown` line when it left some out. Only the summary is
+trimmed. The score, the console summary and the JSON and HTML reports keep every survivor. Without
+`--since` the summary lists them all.
+
 #### Progress output
 
 Nothing predicts a finish time: before the run gdmutant states the mutant count, during it a

@@ -2,6 +2,8 @@
 the CLI's `--report step-summary` wiring that writes it to `$GITHUB_STEP_SUMMARY` (the GitHub
 Actions job summary) when set, and to stdout otherwise."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,7 @@ import gdmutant.cli as cli
 from gdmutant.cli import _emit_step_summary, main, run_mutation, run_mutation_paths
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.report import job_summary_markdown
+from gdmutant.engine.report import job_summary_markdown, step_summary_cap
 from gdmutant.engine.spans import Span
 
 _BOOLEAN_DOC = "https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean"
@@ -265,3 +267,163 @@ def test_dry_run_notes_that_report_is_ignored(
     assert rc == 0
     err = capsys.readouterr().err
     assert "--report" in err and "ignored" in err
+
+
+# --- the survivor cap: `--since` runs show at most 7 survivors per changed file ------------------
+#
+# A large diff would otherwise flood the job summary. The cap trims only what the summary shows: the
+# score, the tally, the console summary and the JSON and HTML reports keep every survivor.
+
+_NOTE = "more survivors not shown"
+
+
+def _survivors(count: int) -> MutationRun:
+    return MutationRun(tuple(_boolean_survivor() for _ in range(count)))
+
+
+def _many_survivors_gd(path: Path, funcs: int = 6) -> Path:
+    """A file with a lot of survivors under a marker that never matches (every mutant survives)."""
+    body = "".join(f"func f{n}(a, b) -> bool:\n\treturn a > b and a < b\n\n" for n in range(funcs))
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def _all_lines(path: Path) -> set[int]:
+    return set(range(1, len(path.read_text(encoding="utf-8").splitlines()) + 1))
+
+
+def _survivor_headings(markdown: str) -> int:
+    return markdown.count("#### `")
+
+
+def test_cap_is_seven_per_changed_file_and_at_least_one() -> None:
+    assert step_summary_cap(1) == 7
+    assert step_summary_cap(3) == 21
+    assert step_summary_cap(0) == 1
+
+
+def test_cap_shows_only_the_cap_and_ends_with_the_count_left_out() -> None:
+    md = job_summary_markdown(_survivors(10), max_survivors=3)
+    assert _survivor_headings(md) == 3
+    assert "### Surviving mutants (10)" in md  # the heading still says how many there are
+    assert md.endswith("+7 more survivors not shown\n")
+
+
+def test_cap_adds_no_note_when_the_survivors_fit_or_exactly_fill_it() -> None:
+    assert _NOTE not in job_summary_markdown(_survivors(2), max_survivors=3)
+    exact = job_summary_markdown(_survivors(3), max_survivors=3)
+    assert _NOTE not in exact
+    assert _survivor_headings(exact) == 3
+
+
+def test_cap_is_off_without_a_cap_given() -> None:
+    md = job_summary_markdown(_survivors(10))
+    assert _survivor_headings(md) == 10
+    assert _NOTE not in md
+
+
+def test_cap_leaves_the_score_and_tally_unchanged() -> None:
+    run = _survivors(10)
+    capped = job_summary_markdown(run, max_survivors=1)
+    uncapped = job_summary_markdown(run)
+    head = "**Mutation score:"
+    assert (
+        capped[capped.index(head) : capped.index("### Surviving")]
+        == (uncapped[uncapped.index(head) : uncapped.index("### Surviving")])
+    )
+
+
+def test_cap_applies_to_a_one_file_since_run_and_leaves_the_json_report_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _many_survivors_gd(tmp_path / "f.gd")
+    summary, report = tmp_path / "summary.md", tmp_path / "report.json"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    rc = run_mutation(
+        str(path),
+        str(tmp_path),
+        MarkerRunner(str(path), "ZZZ"),
+        changed={str(path): _all_lines(path)},
+        step_summary=True,
+        json_path=str(report),
+    )
+    assert rc == 0
+    mutants = json.loads(report.read_text(encoding="utf-8"))["files"][Path(path).as_posix()][
+        "mutants"
+    ]
+    total = sum(1 for m in mutants if m["status"] == "Survived")
+    assert total > 7  # the file really does hold more than one file's cap
+    written = summary.read_text(encoding="utf-8")
+    assert _survivor_headings(written) == 7
+    assert written.endswith(f"+{total - 7} more survivors not shown\n")
+
+
+def test_cap_grows_with_each_changed_file_on_a_several_file_since_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = _many_survivors_gd(tmp_path / "a.gd")
+    b = _many_survivors_gd(tmp_path / "b.gd")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    rc = run_mutation_paths(
+        [str(a), str(b)],
+        str(tmp_path),
+        MarkerRunner(str(a), "ZZZ"),
+        changed={str(a): _all_lines(a), str(b): _all_lines(b)},
+        step_summary=True,
+    )
+    assert rc == 0
+    assert _survivor_headings(summary.read_text(encoding="utf-8")) == 14
+
+
+def test_cap_counts_only_files_that_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `--since` maps a file with no change to an empty set. Two files were named, one changed.
+    a = _many_survivors_gd(tmp_path / "a.gd")
+    b = _many_survivors_gd(tmp_path / "b.gd")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    rc = run_mutation_paths(
+        [str(a), str(b)],
+        str(tmp_path),
+        MarkerRunner(str(a), "ZZZ"),
+        changed={str(a): _all_lines(a), str(b): set()},
+        step_summary=True,
+    )
+    assert rc == 0
+    assert _survivor_headings(summary.read_text(encoding="utf-8")) == 7
+
+
+def test_cap_does_not_apply_without_since(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _many_survivors_gd(tmp_path / "f.gd")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    rc = run_mutation(str(path), str(tmp_path), MarkerRunner(str(path), "ZZZ"), step_summary=True)
+    assert rc == 0
+    written = summary.read_text(encoding="utf-8")
+    assert _survivor_headings(written) > 7
+    assert _NOTE not in written
+
+
+def test_cap_leaves_the_console_summary_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))  # keep it off stdout
+    path = _many_survivors_gd(tmp_path / "f.gd")
+    rc = run_mutation(
+        str(path),
+        str(tmp_path),
+        MarkerRunner(str(path), "ZZZ"),
+        changed={str(path): _all_lines(path)},
+        step_summary=True,
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert _NOTE not in out
+    listed = out.count("  gap")
+    heading = re.search(r"Survivors \((\d+)\)", out)
+    assert heading is not None
+    total = int(heading.group(1))
+    assert total > 7
+    assert listed == total
