@@ -87,10 +87,15 @@ class CodeWatch:
         self._tool: int | None = None
 
     def _under_root(self, code: CodeType) -> bool:
-        """Whether `code` was compiled from a file under the root. The name is not resolved
-        against the working directory: frozen and generated code carry a name such as
-        ``<frozen ntpath>``, which must never count as a file there."""
-        return os.path.normcase(os.path.normpath(code.co_filename)).startswith(self._prefix)
+        """Whether `code` was compiled from a file under the root. A name that is not absolute is
+        never a match: frozen and generated code carry a name such as ``<frozen ntpath>``, which
+        must never be read as a file in the working directory. The name is resolved the way the
+        root is, so a module imported through a symlink, a `subst` drive or an 8.3 short path
+        still counts."""
+        name = code.co_filename
+        if not os.path.isabs(name):
+            return False
+        return os.path.normcase(os.path.realpath(name)).startswith(self._prefix)
 
     def _hit(self, code: CodeType, offset: int, *rest: Any) -> object:
         """Note `code` if it is under the root, then turn this event off at its location: one

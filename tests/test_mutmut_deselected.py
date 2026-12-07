@@ -97,6 +97,49 @@ def test_the_watch_sees_nothing_when_no_gdmutant_code_runs() -> None:
     assert watch.stop() == []
 
 
+def test_the_watch_sees_code_imported_through_a_linked_path(tmp_path: Path) -> None:
+    # The module's `co_filename` carries the link, and the root is given through the link too,
+    # while a watch that resolves only one side compares two spellings of one place.
+    real = tmp_path / "real"
+    (real / "pkg").mkdir(parents=True)
+    (real / "pkg" / "mod.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except (OSError, NotImplementedError) as err:
+        pytest.skip(f"this machine will not create a symlink here: {err}")
+    name = str(link / "pkg" / "mod.py")
+    namespace: dict[str, object] = {}
+    exec(compile((link / "pkg" / "mod.py").read_text(), name, "exec"), namespace)
+    f = namespace["f"]
+    assert callable(f)
+    watch = CodeWatch(link / "pkg")
+    watch.start()
+    f()
+    ran = watch.stop()
+    assert any(entry.endswith(" f") for entry in ran), ran
+
+
+def test_the_watch_never_matches_a_name_that_is_not_an_absolute_path() -> None:
+    # Read against the working directory (the repository root when the suite runs, and the root
+    # watched here), `pyproject.toml` would be a file under the root. It and `<frozen x>` are
+    # names of generated or relative code, and neither counts.
+    source = "def f():\n    return 1\n"
+    names = ("<frozen x>", "pyproject.toml")
+    functions = []
+    for name in names:
+        namespace: dict[str, object] = {}
+        exec(compile(source, name, "exec"), namespace)
+        functions.append(namespace["f"])
+    watch = CodeWatch(REPO)
+    watch.start()
+    for f in functions:
+        assert callable(f)
+        f()
+    ran = watch.stop()  # the watch's own code is under the repository root too
+    assert not any(entry.endswith(" f") for entry in ran), ran
+
+
 def test_the_watch_sees_a_generator_started_before_it_and_resumed_during_it(
     tmp_path: Path,
 ) -> None:
