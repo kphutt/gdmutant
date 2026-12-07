@@ -2017,6 +2017,10 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
     parser = argparse.ArgumentParser(
         prog="gdmutant",
         description="Mutation testing for GDScript (and, in time, other languages).",
+        # Raw, so the two lines below break where written and `run --help` never wraps in half.
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Run options: gdmutant run --help\n"
+        "First time here? The README Quickstart: https://github.com/kphutt/gdmutant#quickstart",
     )
     parser.add_argument("--version", action="version", version=f"gdmutant {__version__}")
     sub = parser.add_subparsers(dest="command")

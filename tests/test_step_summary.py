@@ -13,7 +13,7 @@ import gdmutant.cli as cli
 from gdmutant.cli import _emit_step_summary, main, run_mutation, run_mutation_paths
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.report import job_summary_markdown
+from gdmutant.engine.report import job_summary_markdown, unreached_survivors_pointer
 from gdmutant.engine.spans import Span
 
 _BOOLEAN_DOC = "https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean"
@@ -305,7 +305,7 @@ def test_cap_applies_to_each_file_so_a_noisy_file_cannot_hide_another() -> None:
     md = job_summary_markdown(run, max_per_file=7)
     assert md.count("`a.gd") == 7
     assert md.count("`b.gd") == 3  # all of b.gd's survivors show
-    assert md.endswith("+11 more survivors not shown\n")
+    assert "+11 more survivors not shown\n" in md
 
 
 def test_cap_keeps_run_order_when_files_interleave() -> None:
@@ -315,14 +315,26 @@ def test_cap_keeps_run_order_when_files_interleave() -> None:
     md = job_summary_markdown(run, max_per_file=2)
     assert md.count("`a.gd") == 2
     assert md.count("`b.gd") == 1
-    assert md.endswith("+2 more survivors not shown\n")
+    assert "+2 more survivors not shown\n" in md
 
 
 def test_cap_shows_only_the_cap_and_ends_with_the_count_left_out() -> None:
     md = job_summary_markdown(_survivors(10), max_per_file=3)
     assert _survivor_headings(md) == 3
     assert "### Surviving mutants (10)" in md  # the heading still says how many there are
-    assert md.endswith("+7 more survivors not shown\n")
+    assert "+7 more survivors not shown\n" in md
+
+
+def test_the_count_of_hidden_survivors_comes_before_the_unreached_pointer() -> None:
+    run = _survivors(10)
+    pointer = unreached_survivors_pointer(run)
+    assert pointer is not None  # coverage analysis is off in this run
+    md = job_summary_markdown(run, max_per_file=3)
+    assert md.endswith(f"+7 more survivors not shown\n\n{pointer}\n\n")
+    # With nothing hidden the pointer still closes the list, with no count line.
+    whole = job_summary_markdown(run, max_per_file=10)
+    assert whole.endswith(f"{pointer}\n\n")
+    assert _NOTE not in whole
 
 
 def test_cap_adds_no_note_when_the_survivors_fit_or_exactly_fill_it() -> None:
@@ -371,7 +383,7 @@ def test_cap_applies_to_a_one_file_since_run_and_leaves_the_json_report_whole(
     assert total > 7  # the file really does hold more than one file's cap
     written = summary.read_text(encoding="utf-8")
     assert _survivor_headings(written) == 7
-    assert written.endswith(f"+{total - 7} more survivors not shown\n")
+    assert f"+{total - 7} more survivors not shown\n" in written
 
 
 def test_cap_is_per_file_on_a_several_file_since_run(

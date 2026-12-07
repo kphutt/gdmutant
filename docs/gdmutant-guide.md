@@ -379,6 +379,10 @@ option off. The default, `off`, is what gdmutant has always done.
 - The score does not move. A `no coverage` mutant counts as undetected, like a survivor (the usual
   convention for this schema), so the option only splits the undetected mutants into "nothing runs this line" and
   "something runs it but checks nothing", which call for different fixes.
+- With the option off, a run that has survivors says so once, after the survivors, in the console
+  summary and in `--report step-summary`: some of them may be lines no test reaches, and
+  `--coverage-analysis all` tells the two apart. `all` and `per-file` already report those lines as
+  `no coverage`, so neither prints it.
 - Some mutants can never be `no coverage`: code that runs when a script loads (a class-level `var`,
   a `const`), a statement holding `await`, and a one-line lambda. No marker can say whether a test
   reaches those, so they always run the whole suite.
@@ -531,7 +535,8 @@ and never changes the score or exit code. [GitHub Actions](#github-actions) cove
 where the Action sets `$GITHUB_STEP_SUMMARY` itself.
 
 With `--since`, the summary lists at most 7 survivors from each changed file, in the order the
-survivors were found, so a noisy file cannot hide another file's survivors. It ends with one
+`+K more survivors not shown` line, where K counts what was left out across all files. When the
+run has the coverage-analysis pointer (see `--coverage-analysis`), it comes after that line. Only the
 `+K more survivors not shown` line, where K counts what was left out across all files. Only the
 summary is trimmed. The score, the console summary and the JSON and HTML reports keep every
 survivor. Without `--since` the summary lists them all. With `--shard`, each slice writes its own

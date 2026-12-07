@@ -104,6 +104,8 @@ Output:
   more   https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean
 ──────────────────────────────────────────────────────────────────────────
 
+Some of these survivors may be lines no test reaches. `--coverage-analysis all` tells the two apart.
+
 Results
 
 Mutation score: 61.1%
