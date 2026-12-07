@@ -357,12 +357,13 @@ def test_a_failure_names_ten_code_objects_and_counts_the_rest(
     calls = "".join(f"    f{n}()\n" for n in range(helpers))
     result = _run(pytester, defs + "def test_listed():\n" + calls, root="Path(__file__).parent")
     result.assert_outcomes(passed=1, errors=1)
-    named = [
+    # As sets: a wide terminal prints the message again, whole, in the short summary.
+    named = {
         line for line in result.stdout.lines if line.startswith(f"  {pytester.path.as_posix()}")
-    ]
+    }
     assert len(named) == 10, result.stdout.lines
-    counted = [line for line in result.stdout.lines if line.startswith("  ... and ")]
-    assert counted == ([f"  ... and {more} more"] if more else []), result.stdout.lines
+    counted = {line for line in result.stdout.lines if line.startswith("  ... and ")}
+    assert counted == ({f"  ... and {more} more"} if more else set()), result.stdout.lines
 
 
 def test_a_listed_test_that_runs_no_gdmutant_code_passes(pytester: pytest.Pytester) -> None:
