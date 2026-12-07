@@ -299,8 +299,8 @@ per-mutant run uses an unmarked copy, neither of which depends on what any other
 
 ## Correction (2026-11-29)
 
-A check of this ADR's prior-art claims against the tools' own pages found one sentence that was
-stated without a source and is only partly true. The decision does not change.
+A check of this ADR's prior-art claims against one tool's own documentation page found one
+sentence that was stated without a source and is only partly true. The decision does not change.
 
 ### "all wait out one wall-clock budget and record a kill"
 
@@ -327,5 +327,7 @@ The 2026-11-29 correction said "the one tool that was checked". That overstated 
 What was read was one tool's documentation page,
 [its command-line options](https://infection.github.io/guide/command-line-options.html). Nobody ran
 the tool, so nothing is claimed about how it behaves beyond what that page says. The wording of the
-earlier correction now reads "the one tool whose documentation was read", and the pointer in Context
-names this correction too. The decision stands.
+earlier correction was edited in place in three spots: its opening sentence now says one tool's
+documentation page as its source (it said "the tools' own pages"), it now reads "the one tool whose
+documentation was read", and it now says "the other three tools were not read" (it said
+"re-checked"). The pointer in Context names this correction too. The decision stands.
