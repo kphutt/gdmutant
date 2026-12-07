@@ -8,6 +8,7 @@ Docs for the exit codes: https://docs.zizmor.sh/usage/
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -35,6 +36,12 @@ OTHER_FAILURE = (
     "    0: HTTP status client error (401 Unauthorized)\n"
 )
 
+CLIENT_ERROR = (
+    "fatal: no audit was performed\nCaused by:\n"
+    "    0: request error while accessing GitHub API\n"
+    "    1: HTTP status client error (404 Not Found) for url (https://api.github.com/repos/x/y)\n"
+)
+
 CMD = ["uvx", "zizmor@1.14.2", "--persona=pedantic", "."]
 
 
@@ -59,6 +66,7 @@ def test_outage_is_recognised_only_as_exit_1_with_a_5xx() -> None:
     assert not run_zizmor.is_api_outage(0, OUTAGE)
     assert not run_zizmor.is_api_outage(13, OUTAGE)
     assert not run_zizmor.is_api_outage(1, OTHER_FAILURE)
+    assert not run_zizmor.is_api_outage(1, CLIENT_ERROR)
     assert not run_zizmor.is_api_outage(1, "")
 
 
@@ -86,7 +94,9 @@ def test_an_outage_that_clears_on_retry_passes_online(capsys: pytest.CaptureFixt
     assert run_zizmor.run_with_fallback(CMD, script, script.sleep) == 0
     assert script.commands == [CMD, CMD]
     assert script.sleeps == [run_zizmor.WAIT_SECONDS]
-    assert "::warning" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "zizmor: GitHub API 5xx, retry 1 of 2 in 20s" in out
+    assert "::warning" not in out
 
 
 def test_a_persistent_outage_falls_back_offline_and_says_so(
@@ -97,7 +107,7 @@ def test_a_persistent_outage_falls_back_offline_and_says_so(
     assert script.commands == [CMD, CMD, CMD, [*CMD, "--offline"]]
     assert script.sleeps == [run_zizmor.WAIT_SECONDS] * run_zizmor.RETRIES
     out = capsys.readouterr().out
-    assert "::warning" in out
+    assert "::warning title=zizmor online audits skipped::" in out
     assert "did NOT run" in out
 
 
@@ -118,18 +128,87 @@ def test_main_needs_a_command_after_the_double_dash(capsys: pytest.CaptureFixtur
     assert "usage" in capsys.readouterr().err
 
 
-def test_run_command_returns_exit_code_and_output(capsys: pytest.CaptureFixture[str]) -> None:
-    import sys
+class FakeRun:
+    """Stands in for `subprocess.run`, so no process starts and the suite's launch count holds."""
 
-    code, output = run_zizmor.run_command(
-        [sys.executable, "-c", "import sys; print('hi'); sys.exit(3)"]
-    )
-    assert code == 3
-    assert output.strip() == "hi"
-    assert "hi" in capsys.readouterr().out
+    def __init__(self, returncode: int, stdout: str) -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, self.returncode, self.stdout)
 
 
-def test_main_runs_the_command_after_the_double_dash() -> None:
-    import sys
+def test_run_command_returns_exit_code_and_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeRun(3, "hi\n")
+    monkeypatch.setattr(run_zizmor.subprocess, "run", fake)
+    assert run_zizmor.run_command(CMD) == (3, "hi\n")
+    assert capsys.readouterr().out == "hi\n"
+    [(command, kwargs)] = fake.calls
+    assert command == CMD
+    assert kwargs == {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "check": False,
+    }
 
-    assert run_zizmor.main(["--", sys.executable, "-c", "raise SystemExit(0)"]) == 0
+
+def test_run_command_passes_a_list_even_when_given_a_tuple(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(0, "")
+    monkeypatch.setattr(run_zizmor.subprocess, "run", fake)
+    run_zizmor.run_command(tuple(CMD))
+    assert isinstance(fake.calls[0][0], list)
+
+
+def test_run_command_writes_utf8_when_the_console_names_no_encoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_zizmor.subprocess, "run", FakeRun(0, "ok \U0001f308\n"))
+    written: list[str] = []
+
+    class Console:
+        encoding = None
+
+        def write(self, text: str) -> None:
+            written.append(text)
+
+        def flush(self) -> None:
+            pass
+
+    monkeypatch.setattr(run_zizmor.sys, "stdout", Console())
+    run_zizmor.run_command(CMD)
+    assert written == ["ok \U0001f308\n"]
+
+
+def test_run_command_survives_a_console_that_cannot_encode_the_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_zizmor.subprocess, "run", FakeRun(0, "ok \U0001f308\n"))
+    written: list[str] = []
+
+    class Console:
+        encoding = "ascii"
+
+        def write(self, text: str) -> None:
+            written.append(text)
+
+        def flush(self) -> None:
+            written.append("<flush>")
+
+    monkeypatch.setattr(run_zizmor.sys, "stdout", Console())
+    assert run_zizmor.run_command(CMD) == (0, "ok \U0001f308\n")
+    assert written == ["ok ?\n", "<flush>"]
+
+
+def test_main_runs_the_command_after_the_double_dash(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(0, "")
+    monkeypatch.setattr(run_zizmor.subprocess, "run", fake)
+    assert run_zizmor.main(["--", *CMD]) == 0
+    assert [command for command, _ in fake.calls] == [CMD]
