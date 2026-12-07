@@ -21,8 +21,8 @@ grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s
 76 s on Windows, and the two **live self-tests** went from 543 s to 113 s (GdUnit4) and from 417 s
 to 98 s (GUT). The full sweep took 58 and 84 minutes on one machine. Split across machines on
 `main`, its five finished runs took 26.2, 20.0, 18.8, 15.8 and 12.7 minutes as three changes
-landed, and the latest is under the 20-minute budget. Five more on `main` since
-[#452](https://github.com/kphutt/gdmutant/pull/452) took 12.5 minutes at the median, the fifth 12.4. The 20 sweeps on `main` from [#503](https://github.com/kphutt/gdmutant/pull/503) on 2026-12-06 to just before [#527](https://github.com/kphutt/gdmutant/pull/527) on 2026-12-07 took 25.2 to 44.2 minutes (median 33.0), over the budget; the one sweep since, on #527's own merge, took 25.0. Its other budget, at most 3 **timeouts**, is
+landed, and the last of those five is under the 20-minute budget. Of the 33 sweeps on `main` that have finished since
+[#452](https://github.com/kphutt/gdmutant/pull/452), the first five took 12.5 minutes at the median, the fifth 12.4. The 20 sweeps on `main` from [#503](https://github.com/kphutt/gdmutant/pull/503) on 2026-12-06 to just before [#527](https://github.com/kphutt/gdmutant/pull/527) on 2026-12-07 took 25.2 to 44.2 minutes (median 33.0), over the budget; the one sweep since, on #527's own merge, took 25.0. Its other budget, at most 3 **timeouts**, is
 met. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
 median of 12.95 min and 3, 3 and 0 timeouts, and five sweeps on `main` that used saved costs had a
 median of 12.5 min and 0 to 4 timeouts. The sweep's guard fails a sweep with more than 3 timeouts. We also learned that reusing old mutation results safely is harder than it looks: on this

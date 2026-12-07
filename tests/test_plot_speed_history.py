@@ -260,3 +260,6 @@ def test_the_report_counts_the_finished_sweeps_on_main_since_452(plot: ModuleTyp
     heading = re.search(r"time budget now rests on (\d+) runs of the current design", text)
     assert heading, "the report no longer states the run count its time budget rests on"
     assert int(heading.group(1)) == count + 3  # plus the 3 branch runs with no saved costs
+    intro = re.search(r"Of the (\d+) sweeps on `main` that have finished since \[#452\]", text)
+    assert intro, "the intro no longer says how many finished sweeps it draws from"
+    assert int(intro.group(1)) == count
