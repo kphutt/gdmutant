@@ -2027,9 +2027,10 @@ def test_a_deadline_with_several_added_terms_counts_each_of_them_once(tmp_path: 
         "    f = 1 + time.monotonic() + 4\n"
         "    g = (6 + 7) + time.monotonic()\n"
         "    h = 100 + 200\n"
+        "    code = proc.wait(timeout=5) + 0\n"  # a wait inside a sum is still read
     )
     (tmp_path / "test_deadlines.py").write_text(source)
-    assert _literal_wait_bounds(tmp_path) == 58.0
+    assert _literal_wait_bounds(tmp_path) == 63.0
 
 
 def test_clocks_are_found_through_the_files_own_imports(tmp_path: Path) -> None:
