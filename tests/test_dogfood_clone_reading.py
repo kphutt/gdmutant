@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import copy_of_template
 from dogfood_clone import (
     ADDON_SRC,
     GDUNIT4_VERSIONS,
@@ -57,7 +58,17 @@ def _build_clone(root: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def fake_clone(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return _build_clone(tmp_path_factory.mktemp("fake"))
+    """A copy of the two-tag repository, built once per process as a template. pytest-xdist can
+    split this module's tests across workers, and each worker then builds its own, so the build's
+    git calls are booked once per process (`copy_of_template`), not to whichever test ran first."""
+    root = tmp_path_factory.mktemp("fake")
+    copy_of_template(root, "test_dogfood_clone_reading two-tag clone", _build_template)
+    return root / "clone"
+
+
+def _build_template(root: Path) -> None:
+    """`_build_clone` for `copy_of_template`, which must get no path inside its template back."""
+    _build_clone(root)
 
 
 def test_each_tag_yields_its_own_files(fake_clone: Path, tmp_path: Path) -> None:

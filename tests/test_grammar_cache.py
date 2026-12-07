@@ -30,10 +30,10 @@ REPO = Path(__file__).resolve().parent.parent
 #: worst order the race can take. A child that waits 20 seconds at a meeting point without the
 #: other arriving leaves a note, and the test fails on it, so a run where the two never met cannot
 #: pass. The wrap touches only gdtoolkit's parser module, never gdmutant's own call.
-#: Neither the 20 s meeting deadline here nor the test's 60 s `communicate` bound is seen by the
-#: suite's `WORK_LOG` wait measures: they read only literal `wait` and `wait_for` calls in parsed
-#: test code, and this string is never parsed. Both are bounds a passing run never reaches (the
-#: two children meet within a second or two of starting), and the PR that added them says so.
+#: The test's 60 s `communicate` bound is counted by the suite's `WORK_LOG` wait measure. The 20 s
+#: meeting deadline here is not: that measure reads only parsed test code, and this string is never
+#: parsed. Both are bounds a passing run never reaches (the two children meet within a second or
+#: two of starting).
 _SITECUSTOMIZE = """\
 import os
 import sys
