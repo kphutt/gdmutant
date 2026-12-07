@@ -530,10 +530,13 @@ only value it takes, and repeating the flag changes nothing. It's advisory: a fa
 and never changes the score or exit code. [GitHub Actions](#github-actions) covers the common case,
 where the Action sets `$GITHUB_STEP_SUMMARY` itself.
 
-With `--since`, the summary lists at most 7 survivors for each file the diff changed, and at least 1,
-and ends with a `+K more survivors not shown` line when it left some out. Only the summary is
-trimmed. The score, the console summary and the JSON and HTML reports keep every survivor. Without
-`--since` the summary lists them all.
+With `--since`, the summary lists at most 7 survivors from each changed file, in the order the
+survivors were found, so a noisy file cannot hide another file's survivors. It ends with one
+`+K more survivors not shown` line, where K counts what was left out across all files. Only the
+summary is trimmed. The score, the console summary and the JSON and HTML reports keep every
+survivor. Without `--since` the summary lists them all. With `--shard`, each slice writes its own
+summary and caps its own survivors per file, so a file whose survivors fall in several slices can
+show up to 7 in each.
 
 #### Progress output
 

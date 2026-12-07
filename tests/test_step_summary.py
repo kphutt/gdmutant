@@ -13,7 +13,7 @@ import gdmutant.cli as cli
 from gdmutant.cli import _emit_step_summary, main, run_mutation, run_mutation_paths
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.report import job_summary_markdown, step_summary_cap
+from gdmutant.engine.report import job_summary_markdown
 from gdmutant.engine.spans import Span
 
 _BOOLEAN_DOC = "https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean"
@@ -296,22 +296,38 @@ def _survivor_headings(markdown: str) -> int:
     return markdown.count("#### `")
 
 
-def test_cap_is_seven_per_changed_file_and_at_least_one() -> None:
-    assert step_summary_cap(1) == 7
-    assert step_summary_cap(3) == 21
-    assert step_summary_cap(0) == 1
+def _survivors_in(path: str, count: int) -> list[MutantOutcome]:
+    return [_boolean_survivor(path) for _ in range(count)]
+
+
+def test_cap_applies_to_each_file_so_a_noisy_file_cannot_hide_another() -> None:
+    run = MutationRun(tuple(_survivors_in("a.gd", 18) + _survivors_in("b.gd", 3)))
+    md = job_summary_markdown(run, max_per_file=7)
+    assert md.count("`a.gd") == 7
+    assert md.count("`b.gd") == 3  # all of b.gd's survivors show
+    assert md.endswith("+11 more survivors not shown\n")
+
+
+def test_cap_keeps_run_order_when_files_interleave() -> None:
+    run = MutationRun(
+        tuple(_survivors_in("a.gd", 2) + _survivors_in("b.gd", 1) + _survivors_in("a.gd", 2))
+    )
+    md = job_summary_markdown(run, max_per_file=2)
+    assert md.count("`a.gd") == 2
+    assert md.count("`b.gd") == 1
+    assert md.endswith("+2 more survivors not shown\n")
 
 
 def test_cap_shows_only_the_cap_and_ends_with_the_count_left_out() -> None:
-    md = job_summary_markdown(_survivors(10), max_survivors=3)
+    md = job_summary_markdown(_survivors(10), max_per_file=3)
     assert _survivor_headings(md) == 3
     assert "### Surviving mutants (10)" in md  # the heading still says how many there are
     assert md.endswith("+7 more survivors not shown\n")
 
 
 def test_cap_adds_no_note_when_the_survivors_fit_or_exactly_fill_it() -> None:
-    assert _NOTE not in job_summary_markdown(_survivors(2), max_survivors=3)
-    exact = job_summary_markdown(_survivors(3), max_survivors=3)
+    assert _NOTE not in job_summary_markdown(_survivors(2), max_per_file=3)
+    exact = job_summary_markdown(_survivors(3), max_per_file=3)
     assert _NOTE not in exact
     assert _survivor_headings(exact) == 3
 
@@ -324,7 +340,7 @@ def test_cap_is_off_without_a_cap_given() -> None:
 
 def test_cap_leaves_the_score_and_tally_unchanged() -> None:
     run = _survivors(10)
-    capped = job_summary_markdown(run, max_survivors=1)
+    capped = job_summary_markdown(run, max_per_file=1)
     uncapped = job_summary_markdown(run)
     head = "**Mutation score:"
     assert (
@@ -358,7 +374,7 @@ def test_cap_applies_to_a_one_file_since_run_and_leaves_the_json_report_whole(
     assert written.endswith(f"+{total - 7} more survivors not shown\n")
 
 
-def test_cap_grows_with_each_changed_file_on_a_several_file_since_run(
+def test_cap_is_per_file_on_a_several_file_since_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a = _many_survivors_gd(tmp_path / "a.gd")
@@ -373,26 +389,29 @@ def test_cap_grows_with_each_changed_file_on_a_several_file_since_run(
         step_summary=True,
     )
     assert rc == 0
-    assert _survivor_headings(summary.read_text(encoding="utf-8")) == 14
+    written = summary.read_text(encoding="utf-8")
+    assert _survivor_headings(written) == 14
+    assert written.count("a.gd") == 7 and written.count("b.gd") == 7
 
 
-def test_cap_counts_only_files_that_changed(
+def test_cap_shows_a_small_file_beside_a_noisy_one_on_a_since_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # `--since` maps a file with no change to an empty set. Two files were named, one changed.
-    a = _many_survivors_gd(tmp_path / "a.gd")
-    b = _many_survivors_gd(tmp_path / "b.gd")
+    a = _many_survivors_gd(tmp_path / "a.gd", funcs=6)
+    b = _many_survivors_gd(tmp_path / "b.gd", funcs=1)
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     rc = run_mutation_paths(
         [str(a), str(b)],
         str(tmp_path),
         MarkerRunner(str(a), "ZZZ"),
-        changed={str(a): _all_lines(a), str(b): set()},
+        changed={str(a): _all_lines(a), str(b): _all_lines(b)},
         step_summary=True,
     )
     assert rc == 0
-    assert _survivor_headings(summary.read_text(encoding="utf-8")) == 7
+    written = summary.read_text(encoding="utf-8")
+    assert "b.gd" in written  # a.gd's survivors did not use up b.gd's share
+    assert written.count("a.gd") == 7
 
 
 def test_cap_does_not_apply_without_since(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

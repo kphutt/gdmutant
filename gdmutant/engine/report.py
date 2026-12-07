@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -552,15 +553,8 @@ def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[s
 STEP_SUMMARY_SURVIVORS_PER_CHANGED_FILE = 7
 
 
-def step_summary_cap(changed_files: int) -> int:
-    """How many survivors the job summary shows for a run that changed `changed_files` files: the
-    per-file figure times the count, and never fewer than one, so a run still shows a survivor when
-    the count is zero."""
-    return max(1, STEP_SUMMARY_SURVIVORS_PER_CHANGED_FILE * changed_files)
-
-
 def job_summary_markdown(
-    run: MutationRun, note: str | None = None, max_survivors: int | None = None
+    run: MutationRun, note: str | None = None, max_per_file: int | None = None
 ) -> str:
     """Render `run` as GitHub-flavored Markdown for the Actions job summary
     (``$GITHUB_STEP_SUMMARY``): the score, the per-verdict tally, and — gdmutant's differentiator —
@@ -568,9 +562,10 @@ def job_summary_markdown(
     tool surfaces the explanations in a GitHub view; this puts them right in the CI run, where
     reviewers look (the HTML artifact goes unclicked). Ends with a trailing newline so it appends
     cleanly to the summary file. `note`, when given, is a line under the heading that qualifies
-    the result (a ``--shard`` run's score covers one slice of the mutants). `max_survivors`, when
-    given, shows only that many survivors and ends with a line counting the rest. The heading, the
-    score and the tally still cover every survivor."""
+    the result (a ``--shard`` run's score covers one slice of the mutants). `max_per_file`, when
+    given, shows at most that many survivors from each file, in run order, and ends with a line
+    counting the rest across all files. The heading, the score and the tally still cover every
+    survivor."""
     score = run.mutation_score
     score_str = "n/a" if score is None else f"{score * 100:.1f}%"
     out = [
@@ -611,7 +606,7 @@ def job_summary_markdown(
         "",
     ]
     source_cache: dict[str, list[str] | None] = {}
-    shown = run.survivors[:max_survivors]  # a slice to None keeps them all
+    shown = _first_per_file(run.survivors, max_per_file)
     for mutant in shown:
         if mutant.path not in source_cache:
             source_cache[mutant.path] = _read_source_lines(mutant.path)
@@ -620,6 +615,20 @@ def job_summary_markdown(
     if hidden:
         out.append(f"+{hidden} more survivors not shown")
     return "\n".join(out) + "\n"
+
+
+def _first_per_file(survivors: tuple[Mutant, ...], limit: int | None) -> list[Mutant]:
+    """`survivors` with each file cut to its first `limit`, order kept; all of them for ``None``.
+    A file's own count decides, so one noisy file cannot use up another file's share."""
+    if limit is None:
+        return list(survivors)
+    seen: Counter[str] = Counter()
+    kept = []
+    for mutant in survivors:
+        seen[mutant.path] += 1
+        if seen[mutant.path] <= limit:
+            kept.append(mutant)
+    return kept
 
 
 def _read_source_lines(path: str) -> list[str] | None:
