@@ -13,9 +13,13 @@ module-level name of its own module it uses. It fails when that reaches a name b
 inside a function. It also accepts only `--deselect tests/test_x.py::test_y` pairs in that list,
 so no other pytest option can drop tests out of sight of this check.
 
-What it cannot see: a fixture. The deselected tests must take no arguments, so no fixture of
-their own runs, but an autouse fixture in `conftest.py` runs for them too. Such a fixture runs for
-every kept test as well, so a mutant it trips fails those tests the same way.
+It also refuses a deselected test that takes an argument, carries `@pytest.mark.usefixtures`,
+sits in a module whose `pytestmark` holds `usefixtures`, or sits in a module that defines an
+`autouse` fixture, since each of those runs a fixture this file cannot read.
+
+What it cannot see: an autouse fixture in `conftest.py`. The real `tests/conftest.py` has several,
+so refusing them all would refuse every test. Such a fixture runs for every kept test as well, so
+a mutant it trips fails those tests the same way.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from __future__ import annotations
 import ast
 import re
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -71,12 +76,21 @@ def _imported_roots(node: ast.AST) -> set[str]:
     return set()
 
 
+def _module_scope(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """Every statement that runs at import time: nested in try, if and with, not in def or class."""
+    for node in body:
+        yield node
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            for field in ("body", "orelse", "finalbody", "handlers"):
+                yield from _module_scope(getattr(node, field, []))
+
+
 def gdmutant_reach(source: str, test: str, helpers: Path) -> list[str]:
     """What `test` in `source` uses that leads into `gdmutant`, sorted; empty when nothing does."""
     tree = ast.parse(source)
     defs: dict[str, list[ast.AST]] = {}
     tainted: set[str] = set()
-    for node in tree.body:
+    for node in _module_scope(tree.body):
         if isinstance(node, ast.Import | ast.ImportFrom):
             roots = _imported_roots(node)
             if any(_reaches_gdmutant(root, helpers, set()) for root in roots):
@@ -120,6 +134,37 @@ def arguments(source: str, test: str) -> str:
     raise LookupError(f"no test function named {test}")
 
 
+def _called(node: ast.AST, name: str) -> list[ast.Call]:
+    """Calls inside `node` to something named `name`, as `name(...)` or `x.name(...)`."""
+    return [
+        sub
+        for sub in ast.walk(node)
+        if isinstance(sub, ast.Call)
+        and (getattr(sub.func, "attr", None) or getattr(sub.func, "id", None)) == name
+    ]
+
+
+def hidden_fixtures(source: str, test: str) -> list[str]:
+    """Fixtures that run for `test` without being in its argument list, sorted."""
+    tree = ast.parse(source)
+    found: set[str] = set()
+    for node in _module_scope(tree.body):
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            named = any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets)
+            if named and node.value and _called(node.value, "usefixtures"):
+                found.add("pytestmark usefixtures")
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if node.name == test and any(_called(d, "usefixtures") for d in node.decorator_list):
+                found.add("usefixtures on the test")
+            for call in (c for d in node.decorator_list for c in _called(d, "fixture")):
+                for keyword in call.keywords:
+                    off = isinstance(keyword.value, ast.Constant) and keyword.value.value is False
+                    if keyword.arg == "autouse" and not off:
+                        found.add(f"autouse fixture {node.name}")
+    return sorted(found)
+
+
 def _selection() -> list[str]:
     config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     selection: list[str] = config["tool"]["mutmut"]["pytest_add_cli_args_test_selection"]
@@ -134,6 +179,8 @@ def problems(selection: list[str], tests: Path) -> dict[str, str]:
         node_id = f"tests/{module}.py::{test}"
         if written := arguments(source, test):
             found[node_id] = f"takes fixtures ({written})"
+        elif hidden := hidden_fixtures(source, test):
+            found[node_id] = f"runs fixtures it does not name ({', '.join(hidden)})"
         elif reached := gdmutant_reach(source, test, tests):
             found[node_id] = f"reaches gdmutant through {', '.join(reached)}"
     return found
@@ -163,6 +210,112 @@ def test_a_deselected_test_with_a_fixture_or_a_gdmutant_call_is_named(tmp_path: 
         "tests/test_m.py::test_fixture": "takes fixtures (tmp_path)",
         "tests/test_m.py::test_both": "takes fixtures (tmp_path)",
     }
+
+
+_BOOT = "import pytest\nfrom gdmutant import cli\n"
+_AUTOUSE = "@pytest.fixture(autouse=True)\ndef boot():\n    cli.main()\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (_AUTOUSE + "def test_x():\n    pass\n", "autouse fixture boot"),
+        (
+            "@pytest.fixture(autouse=True)\nasync def boot():\n    pass\ndef test_x():\n    pass\n",
+            "autouse fixture boot",
+        ),
+        (
+            "@pytest.fixture(scope='session', autouse=True)\ndef boot():\n    pass\n"
+            "def test_x():\n    pass\n",
+            "autouse fixture boot",
+        ),
+        (
+            "@pytest.fixture(autouse=flag)\ndef boot():\n    pass\ndef test_x():\n    pass\n",
+            "autouse fixture boot",
+        ),
+        (
+            "@pytest.fixture\ndef boot():\n    cli.main()\n"
+            "@pytest.mark.usefixtures('boot')\ndef test_x():\n    pass\n",
+            "usefixtures on the test",
+        ),
+        (
+            "pytestmark = pytest.mark.usefixtures('boot')\ndef test_x():\n    pass\n",
+            "pytestmark usefixtures",
+        ),
+        (
+            "pytestmark = [pytest.mark.slow, pytest.mark.usefixtures('boot')]\n"
+            "def test_x():\n    pass\n",
+            "pytestmark usefixtures",
+        ),
+        (
+            "pytestmark: object = pytest.mark.usefixtures('boot')\ndef test_x():\n    pass\n",
+            "pytestmark usefixtures",
+        ),
+        (
+            "other = pytestmark = pytest.mark.usefixtures('boot')\ndef test_x():\n    pass\n",
+            "pytestmark usefixtures",
+        ),
+        (
+            "try:\n    pytestmark = pytest.mark.usefixtures('boot')\n"
+            "except ImportError:\n    pass\n"
+            "def test_x():\n    pass\n",
+            "pytestmark usefixtures",
+        ),
+        (
+            "from pytest import fixture\n@fixture(autouse=True)\ndef boot():\n    pass\n"
+            "def test_x():\n    pass\n",
+            "autouse fixture boot",
+        ),
+        (
+            "from pytest.mark import usefixtures\n@usefixtures('boot')\ndef test_x():\n    pass\n",
+            "usefixtures on the test",
+        ),
+    ],
+)
+def test_a_fixture_the_test_does_not_name_is_refused(tmp_path: Path, body: str, why: str) -> None:
+    (tmp_path / "test_m.py").write_text(_BOOT + body, encoding="utf-8")
+    found = problems(["--deselect", "tests/test_m.py::test_x"], tmp_path)
+    assert found == {"tests/test_m.py::test_x": f"runs fixtures it does not name ({why})"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "@pytest.fixture(scope='session')\ndef boot():\n    pass\ndef test_x():\n    pass\n",
+        "@pytest.fixture(autouse=False)\ndef boot():\n    pass\ndef test_x():\n    pass\n",
+        "@pytest.fixture\ndef boot():\n    pass\ndef test_x():\n    pass\n",
+        "@pytest.mark.slow\ndef test_x():\n    pass\n",
+        "pytestmark = pytest.mark.slow\ndef test_x():\n    pass\n",
+        "other = pytest.mark.usefixtures('boot')\ndef test_x():\n    pass\n",
+        "@pytest.mark.usefixtures('boot')\ndef test_other():\n    pass\ndef test_x():\n    pass\n",
+    ],
+)
+def test_a_fixture_that_does_not_run_for_the_test_is_not_refused(body: str) -> None:
+    assert hidden_fixtures("import pytest\n" + body, "test_x") == []
+
+
+def test_an_import_nested_in_module_scope_is_seen() -> None:
+    for wrapper in (
+        "try:\n    from gdmutant import cli\nexcept ImportError:\n    cli = None\n",
+        "try:\n    pass\nexcept ImportError:\n    from gdmutant import cli\n",
+        "try:\n    pass\nexcept ImportError:\n    pass\nelse:\n    from gdmutant import cli\n",
+        "try:\n    pass\nfinally:\n    from gdmutant import cli\n",
+        "if X:\n    pass\nelse:\n    from gdmutant import cli\n",
+        "with X:\n    from gdmutant import cli\n",
+        "if X:\n    if Y:\n        from gdmutant import cli\n",
+    ):
+        source = wrapper + "def test_x():\n    cli.main()\n"
+        assert gdmutant_reach(source, "test_x", TESTS) == ["cli"], wrapper
+
+
+def test_an_import_inside_an_unused_function_or_class_body_is_not_module_scope() -> None:
+    source = (
+        "def _f():\n    from gdmutant import cli\n"
+        "async def _g():\n    from gdmutant import cli\n"
+        "class K:\n    from gdmutant import cli\n"
+        "def test_x():\n    cli.main()\n"
+    )
+    assert gdmutant_reach(source, "test_x", TESTS) == []
 
 
 def test_a_kept_test_that_calls_gdmutant_is_seen() -> None:
