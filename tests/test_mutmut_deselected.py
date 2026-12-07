@@ -121,9 +121,9 @@ def test_the_watch_sees_code_imported_through_a_linked_path(tmp_path: Path) -> N
 
 
 def test_the_watch_never_matches_a_name_that_is_not_an_absolute_path() -> None:
-    # Read against the working directory (the repository root when the suite runs, and the root
-    # watched here), `pyproject.toml` would be a file under the root. It and `<frozen x>` are
-    # names of generated or relative code, and neither counts.
+    # Read against the working directory (the root watched here, wherever the test runs),
+    # `pyproject.toml` would be a file under the root. It and `<frozen x>` are names of
+    # generated or relative code, and neither counts.
     source = "def f():\n    return 1\n"
     names = ("<frozen x>", "pyproject.toml")
     functions = []
@@ -131,7 +131,7 @@ def test_the_watch_never_matches_a_name_that_is_not_an_absolute_path() -> None:
         namespace: dict[str, object] = {}
         exec(compile(source, name, "exec"), namespace)
         functions.append(namespace["f"])
-    watch = CodeWatch(REPO)
+    watch = CodeWatch(Path.cwd())
     watch.start()
     for f in functions:
         assert callable(f)
