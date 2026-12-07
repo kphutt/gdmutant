@@ -672,7 +672,12 @@ def _matches_in(
     seen: set[tuple[int, str]] = set()
     for joiner in _JOINERS:
         projection = _projection(lines, joiner)
-        spans = [role.span() for role in allowed.finditer(projection.text)] if allowed else []
+        # A lookahead finds a role at every start, so one that ran over from the line before
+        # cannot use up a role that starts on this line.
+        overlapping = re.compile(f"(?=({allowed.pattern}))", allowed.flags) if allowed else None
+        spans = (
+            [role.span(1) for role in overlapping.finditer(projection.text)] if overlapping else []
+        )
         for match in pattern.finditer(projection.text):
             number = projection.line_of[match.start()]
             # A role hides a hit only when it starts on the hit's own line. One that began on an
@@ -2082,6 +2087,19 @@ def test_the_tracked_file_list_is_kept_for_one_pytest_session_only(
 )
 def test_the_owners_public_roles_are_not_a_hit(tree: Path, line: str) -> None:
     planted = _plant(tree, "docs/where.md", line + "\n")
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ask the repository owner\nwidgeteer/gizmo is where it lives\n",
+        "Copyright 2026\nwidgeteer/gizmo is where it lives\n",
+        "| Owner |\n@widgeteer reviews it\n",
+    ],
+)
+def test_a_role_opening_a_line_is_allowed_after_one_that_ran_over(tree: Path, text: str) -> None:
+    planted = _plant(tree, "docs/where.md", text)
     assert _identity_hits("Widgeteer", "widgeteer", [planted]) == []
 
 
