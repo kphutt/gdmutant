@@ -21,9 +21,9 @@ grows. On `main`, the test suite went from 260 s to 42 s on Linux and from 349 s
 76 s on Windows, and the two **live self-tests** went from 543 s to 113 s (GdUnit4) and from 417 s
 to 98 s (GUT). The full sweep took 58 and 84 minutes on one machine. Split across machines on
 `main`, its five finished runs took 26.2, 20.0, 18.8, 15.8 and 12.7 minutes as three changes
-landed, and the latest is under the 20-minute budget. Five more on `main` since
-[#452](https://github.com/kphutt/gdmutant/pull/452) took 12.5 minutes at the median, the latest 12.4. Its other budget, at most 3 **timeouts**, is
-met too. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
+landed, and the last of those five is under the 20-minute budget. Of the 33 sweeps on `main` that have finished since
+[#452](https://github.com/kphutt/gdmutant/pull/452), the first five took 12.5 minutes at the median, the fifth 12.4. The 20 sweeps on `main` from [#503](https://github.com/kphutt/gdmutant/pull/503) on 2026-12-06 to just before [#527](https://github.com/kphutt/gdmutant/pull/527) on 2026-12-07 took 25.2 to 44.2 minutes (median 33.0), over the budget; the one sweep since, on #527's own merge, took 25.0. Its other budget, at most 3 **timeouts**, is
+met. Three sweeps with no saved shard costs (runs 47387771863, 47390162195 and 47392432665) had a
 median of 12.95 min and 3, 3 and 0 timeouts, and five sweeps on `main` that used saved costs had a
 median of 12.5 min and 0 to 4 timeouts. The sweep's guard fails a sweep with more than 3 timeouts. We also learned that reusing old mutation results safely is harder than it looks: on this
 code, the one safe rule we tried re-tested 98% of the mutants on a typical **push**.
@@ -32,9 +32,8 @@ code, the one safe rule we tried re-tested 98% of the mutants on a typical **pus
 
 Each **leg** is one timed part of CI. "Before" and "now" are **medians** of runs on `main`, computed
 from the committed data by one rule for every leg (see
-[How the numbers were measured](#how-the-numbers-were-measured)), except the sweep's now figure (see
-[Open problems](#open-problems)). The now figures rest on five
-runs each, all from one day, 2026-11-30, except the sweep's, which rest on runs up to 2026-12-04. The pull-request column is the median the fixing pull request measured on its
+[How the numbers were measured](#how-the-numbers-were-measured)). The now figures rest on five
+runs each. The four test legs' are all from one day, 2026-11-30, and the sweep's are from 2026-11-30 to 2026-12-04. The pull-request column is the median the fixing pull request measured on its
 own branch before it merged: different runs, in a different window.
 
 | Leg | Before, on `main` | Now, on `main` | Measured in the pull request | Budget | Floor | Fixed by |
@@ -166,7 +165,7 @@ tests repeated now runs once and is shared.
 
 ### The full mutation sweep
 
-![Full mutation sweep: 10 to 70 minutes on main in October and November, many runs stopped early, then one-runner sweeps of 58 and 84 minutes on a branch and sharded runs of 12 to 30 minutes on branches and on main](images/speed-sweep.svg)
+![Full mutation sweep: 10 to 70 minutes on main in October and November, many runs stopped early, then one-runner sweeps of 58 and 84 minutes on a branch and sharded runs of 9 to 30 minutes on branches and on main, and on main in December 25 to 44 minutes between #503 and #527](images/speed-sweep.svg)
 
 Data: [`data/speed-sweep.csv`](data/speed-sweep.csv)
 
@@ -184,7 +183,7 @@ those 10-minute crosses are not sweeps. Then [#418](https://github.com/kphutt/gd
 new guard test stopped the next three sweeps on `main` before they tested a mutant, until
 [#424](https://github.com/kphutt/gdmutant/pull/424) fixed the test. Orange is two branches: sweeps
 on one machine, then the sharded runs. On `main`, the sweep ran on one machine until
-[#423](https://github.com/kphutt/gdmutant/pull/423) and sharded after it.
+[#423](https://github.com/kphutt/gdmutant/pull/423) and sharded after it. The dotted lines mark the pull requests that changed the sweep's time, including [#503](https://github.com/kphutt/gdmutant/pull/503), after which sweeps on `main` took 25 to 44 minutes, and [#527](https://github.com/kphutt/gdmutant/pull/527), which cut the merge-reports tests' work.
 
 **What was slow.** As the code grew, a sweep stopped fitting in one machine's 90-minute job limit.
 Four runs on `main` hit their job's time limit; three of them show how far they got: 6,257 of 7,684,
@@ -344,7 +343,7 @@ hits here.
 
 | Part | What it does | State |
 |---|---|---|
-| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; latest run on `main` 12.4 min (run 47306832568) |
+| Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; five runs on `main` after #452 at a median of 12.5 min (latest of the five 12.4 min, run 47306832568); over budget again from #503 to #527, see [Open problems](#open-problems) |
 | Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | measured and not built (GM-69): a repeat kill cost about 59% of a cold one; [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go) |
 | Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
@@ -373,16 +372,28 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   [#432](https://github.com/kphutt/gdmutant/pull/432) are merged, and the timeout budget is now met:
   three uncached sweeps (runs 47387771863, 47390162195 and 47392432665) had a median of 12.95 min
   and 3, 3 and 0 timeouts, and five cached sweeps on `main` had a median of 12.5 min and 0 to 4. The
-  timeouts that remain are `_run_pool` mutants in `gdmutant/engine/loop.py`. The run figures in this
-  entry and in the sweep bullet above come straight from the Actions runs, not from the committed
-  data in `docs/data/speed-sweep.csv`, which ends at run 46416767371.
-- **The sweep's time budget now rests on 8 runs of the current design.** No full sweep finished on
+  timeouts that remain are `_run_pool` mutants in `gdmutant/engine/loop.py`. The five runs on `main` are in
+  `docs/data/speed-sweep.csv`. The three uncached runs are not: they ran on the branch
+  `measure/gm51-uncached`, which the fetch script does not collect, so their figures come straight
+  from the Actions runs.
+- **The sweep went over its time budget between #503 and #527.** From the 31 sweeps on
+  `main` between [#452](https://github.com/kphutt/gdmutant/pull/452) and
+  [#503](https://github.com/kphutt/gdmutant/pull/503) (median 12.8 min, 9.1 to 17.9), the 20 sweeps
+  from #503's own push (2026-12-06 13:42 UTC) to the run before
+  [#527](https://github.com/kphutt/gdmutant/pull/527) merged took 25.2 to 44.2 min, a median of
+  33.0, and 13 of the 20 ended in failure. The data marks both pull requests as sweep markers. The
+  one sweep on `main` since, on #527's merge (run 47809274306), took 25.0 min, so the data does not
+  yet show the fix on `main`; two branch sweeps (19.8 and 19.1 min) are outside it, since the fetch
+  script does not collect that branch. The now figure above is the rule's, from the first five runs
+  after #452, and does not move with this stretch.
+- **The sweep's time budget now rests on 36 runs of the current design.** No full sweep finished on
   `main` between 2026-11-14 (run 43553107596, 69 minutes) and 2026-11-30, when a one-runner sweep
-  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, five
-  sweeps on `main` (median 12.5 min) and three on a branch with no saved costs (median 12.95 min)
-  have finished, more than the 3 the budget needs (GM-46, GM-53).
-- **All the now figures except the sweep's come from one day,** 2026-11-30, from five runs each.
-  The sweep's come from runs between 2026-11-30 and 2026-12-04.
+  took 50.8 minutes (run 46362460435) and then five sharded sweeps finished. Since #452, 33
+  sweeps on `main` have finished in the data (the first five at a median of 12.5 min) and three on
+  a branch with no saved costs (median 12.95 min), more than the 3 the budget needs (GM-46, GM-53).
+- **The four test legs' now figures come from one day,** 2026-11-30, from five runs each.
+  The sweep's come from the five sharded runs on `main` after #452, between 2026-11-30 and
+  2026-12-04, all in the data.
 - **The local Windows suite has no current time.** [#410](https://github.com/kphutt/gdmutant/pull/410)
   measured 434 s before and 225 s after on one Windows development machine, one run each, where each
   `git` launch costs about a second. Nothing has been measured there since, so its 100 s budget is
@@ -515,7 +526,7 @@ One mutation sweep, and what happens on the next push:
 ## How the numbers were measured
 
 **Source.** Every time comes from GitHub Actions: the start and end of one named step in one job,
-read from the Actions API. The data covers 2026-10-01 to 2026-11-30 13:00 (the sweep's now figure, from later runs, is not in it), and holds every completed
+read from the Actions API. The data covers 2026-10-01 to 2026-12-07 11:30, and holds every completed
 run in which the step ran, on `main` from push and schedule events, including failed and cancelled
 runs. Each row names its run, so it can be checked on that run's page.
 `scripts/fetch_speed_history.py` re-collects every CSV with read-only `gh api` calls; run it, then
@@ -539,8 +550,8 @@ median of the passing runs after the last fixing pull request merged, up to 5
 ([#420](https://github.com/kphutt/gdmutant/pull/420) for the suite, [#452](https://github.com/kphutt/gdmutant/pull/452) for the sweep). The sweep has no "before" window,
 because no full sweep finished on `main` in the days before the work. Its other figures are the finished
 runs on the two branches, and the finished sharded runs on `main` since #423. `uv run python scripts/plot_speed_history.py --summary` prints every
-figure above from the CSVs, except the sweep's now figure, which is read from the Actions runs, and
-`tests/test_plot_speed_history.py` checks that this page quotes them, again except that figure.
+figure above from the CSVs, and
+`tests/test_plot_speed_history.py` checks that this page quotes them.
 
 **Pull-request figures** are each pull request's own measurements on its branch, as its description
 reports them. [#420](https://github.com/kphutt/gdmutant/pull/420) measured 5 runs at commit dfa4be9

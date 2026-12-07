@@ -44,7 +44,7 @@ REPO = Path(__file__).resolve().parent.parent
 DATA = REPO / "docs" / "data"
 API = "repos/kphutt/gdmutant"
 SINCE = "2026-10-01T00:00:00Z"
-UNTIL = "2026-11-30T13:00:00Z"
+UNTIL = "2026-12-07T11:30:00Z"
 
 #: leg -> (workflow name, job name, step name)
 MAIN_LEGS = {

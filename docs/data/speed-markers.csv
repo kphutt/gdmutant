@@ -13,3 +13,6 @@ pr,merged_utc,charts,what
 427,2026-11-30T08:13:15Z,sweep,stopped a hung test at a per-test limit
 432,2026-11-30T11:18:57Z,sweep,handed the plan's mutated tree to every shard and sized timeout shards by cost
 431,2026-11-30T12:14:51Z,sweep,pinned the pool's feeder bound without timing so mutant 48 dies every run
+452,2026-11-30T21:54:24Z,sweep,turned the sweep's hang timeouts into fast kills
+503,2026-12-06T13:42:45Z,sweep,added the merge-reports tests; main sweeps then took 25 to 44 minutes
+527,2026-12-07T11:21:22Z,sweep,ran the merge-reports tests' runs once where they only feed refusals
