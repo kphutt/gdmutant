@@ -974,13 +974,18 @@ def _public_roles(name: str) -> re.Pattern[str]:
     place the name turns up is still a hit.
     """
     n = re.escape(name)
+    # A GitHub name is letters, digits and hyphens, so a role's own word ends where neither
+    # follows: `widgeteer-fork` and `mygithub.com` are someone else's, and hide nothing.
+    start, end = r"(?<![\w-])", r"(?![\w-])"
     roles = (
         rf"(?<![\w./~\\-]){n}/",  # an owner path: `<owner>/<repo>`, `repos/<owner>/<repo>`
-        rf"(?:github\.com[:/]|raw\.githubusercontent\.\w+/|\brepos/){n}\b",  # a URL or API path
-        rf"@{n}\b",  # a mention, as CODEOWNERS and the maintainer role write it
-        rf"(?:\(c\)|©|\bcopyright)\s*\d{{4}}\s+{n}\b",  # the copyright holder
-        rf"\bowner\b[\s|`]*(?:{n}[\s|`]*)+",  # the owner row of a trusted-publisher table
-        rf'\bauthors\s*=\s*\[\{{\s*name\s*=\s*"{n}"',  # the package author in pyproject
+        rf"{start}(?:github\.com[:/]|raw\.githubusercontent\.\w+/|repos/){n}{end}",  # a URL
+        # A mention, as CODEOWNERS and the maintainer role write it. Never the domain of an email
+        # address, whose `@` follows a character a local part is made of.
+        rf"(?<![\w.%+-])@{n}{end}",
+        rf"(?:\(c\)|©|{start}copyright)\s*\d{{4}}\s+{n}{end}",  # the copyright holder
+        rf"{start}owner\b[\s|`]*(?:{n}{end}[\s|`]*)+",  # the owner row of a publisher table
+        rf'{start}authors\s*=\s*\[\{{\s*name\s*=\s*"{n}"',  # the package author in pyproject
     )
     return re.compile("|".join(roles), re.IGNORECASE)
 
@@ -2083,6 +2088,12 @@ def test_the_tracked_file_list_is_kept_for_one_pytest_session_only(
         'authors = [{ name = "widgeteer" }]',
         "https://github.com/widgeteer",
         "ssh: GITHUB.com:widgeteer",
+        "(@widgeteer)",
+        "@widgeteer opened it",
+        "thanks, @widgeteer.",
+        "see gist.github.com/widgeteer",
+        "remote " + _spelled("git", "@github.com:widgeteer/gizmo.git"),
+        "https://api.github.com/repos/widgeteer",
     ],
 )
 def test_the_owners_public_roles_are_not_a_hit(tree: Path, line: str) -> None:
@@ -2123,6 +2134,25 @@ def test_a_role_opening_a_line_is_allowed_after_one_that_ran_over(tree: Path, te
         "uncopyright 2026 widgeteer",
         "xcopyright 2026 Widgeteer says",
         'coauthors = [{ name = "widgeteer" }]',
+        _spelled("write to me", "@widgeteer.com for access"),
+        _spelled("contact: ops", "@Widgeteer.dev"),
+        _spelled("mail x.", "@widgeteer.com"),
+        _spelled("mail x%", "@widgeteer.com"),
+        _spelled("mail x+", "@widgeteer.com"),
+        _spelled("mail x-", "@widgeteer.com"),
+        _spelled("mail x_", "@widgeteer.com"),
+        "cc @widgeteer-bot",
+        "see mygithub.com/widgeteer/gizmo",
+        "see my-github.com/widgeteer",
+        "see xraw.githubusercontent.com/widgeteer",
+        "see my-repos/widgeteer",
+        "see github.com/widgeteer-fork/gizmo",
+        "gh api repos/widgeteer-fork/gizmo",
+        "Copyright 2026 widgeteer-labs",
+        "un-copyright 2026 widgeteer",
+        "| Owner | `widgeteer-fork` |",
+        "the co-owner widgeteer",
+        'co-authors = [{ name = "widgeteer" }]',
     ],
 )
 def test_the_name_anywhere_else_is_still_a_hit(tree: Path, line: str) -> None:
