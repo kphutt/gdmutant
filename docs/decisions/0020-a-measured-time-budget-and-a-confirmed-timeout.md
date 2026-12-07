@@ -319,3 +319,10 @@ timeout by re-running the mutant, and that stands.
 Names replaced with the technique where this ADR named other mutation testers (the Context section
 and "How the numbers were chosen"). The same replacement was made in the comment above
 `_TIMEOUT_FACTOR` in `gdmutant/engine/loop.py`. The link above is kept as a source.
+
+## Correction (2026-12-06)
+
+The 2026-11-29 correction above says "the one tool that was checked". That overstates what was done.
+What was read was one tool's documentation page, [its command-line options](https://infection.github.io/guide/command-line-options.html).
+Nobody ran the tool, so nothing is claimed about how it behaves beyond what that page says. The
+wording of the earlier correction is left as it was, and the decision stands.
