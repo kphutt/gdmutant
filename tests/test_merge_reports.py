@@ -215,7 +215,6 @@ def _copies(reports: list[Path], folder: Path) -> list[Path]:
 @pytest.mark.parametrize("case", list(_CASES))
 # 12 is one more slice than the largest case has mutants (11), so every case has an empty slice.
 @pytest.mark.parametrize("n", [1, 2, 3, 7, 12])
-@pytest.mark.usefixtures("fakes")
 def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_report(
     tmp_path: Path, runs: _Runs, n: int, case: str
 ) -> None:
@@ -247,7 +246,6 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
     assert merged.read_text(encoding="utf-8") == whole
 
 
-@pytest.mark.usefixtures("fakes")
 def test_the_order_the_reports_are_given_in_does_not_matter(tmp_path: Path, runs: _Runs) -> None:
     whole = runs.whole(_OFF)
     reports = runs.slices(_OFF, 3)
@@ -412,7 +410,7 @@ def test_a_slice_of_a_run_whose_diff_touched_nothing_starts_no_process(
 
 
 @pytest.fixture
-def three(tmp_path: Path, fakes: None, shared_runs: _Runs) -> list[Path]:
+def three(tmp_path: Path, shared_runs: _Runs) -> list[Path]:
     """Copies of the three slice reports of one run, to break in the tests below. Each report names
     its files by full path, so the files are renamed to their short names in all three alike, which
     leaves a set that still merges and messages short enough to read."""
