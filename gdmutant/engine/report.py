@@ -251,6 +251,9 @@ def console_summary(run: MutationRun) -> str:
         note = _assert_survivor_note(on_asserts, len(run.survivors))
         if note is not None:
             lines += [note, ""]
+        pointer = unreached_survivors_pointer(run)
+        if pointer is not None:
+            lines += [pointer, ""]
     if run.uncovered:
         lines += [
             f"No coverage ({len(run.uncovered)}): no test reaches these lines, so start with a "
@@ -474,6 +477,26 @@ def _self_check_lines(run: MutationRun) -> list[str]:
     return lines
 
 
+def unreached_survivors_pointer(run: MutationRun) -> str | None:
+    """The one line a run's summary ends its survivors with when coverage analysis was off, or
+    ``None`` when it does not apply (docs/decisions/0018, the improvement it left unbuilt).
+
+    With the analysis off, a mutant on a line no test reaches is reported as a survivor, so some
+    survivors may need a first test rather than a sharper assertion, and nothing in the run says
+    which. ``--coverage-analysis all`` names those apart. It is a pointer, not a measurement: it
+    does not say how many. Both settings that turn the analysis on (`all` and `per-file`) report
+    the unreached lines as `no coverage`, so neither needs it. The test for "on" is the one the
+    summary's no-coverage count uses, so a run whose flag was dropped but which holds no-coverage
+    mutants is treated as on. One function serves the console summary and the Markdown job
+    summary, so the two cannot word it differently."""
+    if not run.survivors or run.coverage_analysis or run.no_coverage:
+        return None
+    return (
+        "Some of these survivors may be lines no test reaches. "
+        "`--coverage-analysis all` tells the two apart."
+    )
+
+
 def _assert_survivor_note(on_asserts: int, survivors: int) -> str | None:
     """A one-line count of how many survivors sit inside an `assert`, or ``None`` when none do.
 
@@ -596,6 +619,9 @@ def job_summary_markdown(run: MutationRun, note: str | None = None) -> str:
         if mutant.path not in source_cache:
             source_cache[mutant.path] = _read_source_lines(mutant.path)
         out += _survivor_markdown(mutant, source_cache[mutant.path])
+    pointer = unreached_survivors_pointer(run)
+    if pointer is not None:
+        out += [pointer, ""]
     return "\n".join(out) + "\n"
 
 

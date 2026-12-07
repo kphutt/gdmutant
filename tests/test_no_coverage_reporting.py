@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import MarkerRunner
 
 from gdmutant import cli
 from gdmutant.adapters.gdscript.marker_run import GDScriptMarker
@@ -493,3 +494,122 @@ def test_a_file_with_no_no_coverage_mutants_scores_on_its_own_counts() -> None:
     (file_view,) = report_view(report).files
     assert (file_view.no_coverage, file_view.score) == (0, 50.0)
     assert file_view.undetected == 1  # no no_coverage here, so it equals survived alone
+
+
+# --- the one-line pointer to `--coverage-analysis all` (docs/decisions/0018) ---------------------
+#
+# With coverage analysis off, a survivor may be a line no test reaches. The summary says so once, on
+# every surface that ends a run with a summary: the console (single file and several files), and
+# the Markdown job summary. The JSON and HTML reports are data, not a summary, and do not carry it.
+
+_POINTER = "--coverage-analysis all"
+_UNREACHED_LINE = (
+    "Some of these survivors may be lines no test reaches. "
+    "`--coverage-analysis all` tells the two apart."
+)
+
+
+def _survivor_run(*, coverage: bool) -> MutationRun:
+    return MutationRun(
+        (
+            MutantOutcome(_KILLED, Verdict.KILLED),
+            MutantOutcome(_SURVIVED, Verdict.SURVIVED),
+        ),
+        coverage_analysis=coverage,
+    )
+
+
+def test_the_console_points_at_coverage_analysis_after_survivors_when_it_is_off() -> None:
+    text = console_summary(_survivor_run(coverage=False))
+    assert text.count(_UNREACHED_LINE) == 1
+    assert text.index("Survivors (1):") < text.index(_UNREACHED_LINE) < text.index("Results")
+    # Set off by a blank line on each side, like the other blocks of the summary.
+    assert f"\n\n{_UNREACHED_LINE}\n\nResults\n" in text
+
+
+def test_the_markdown_summary_points_at_coverage_analysis_when_it_is_off() -> None:
+    md = job_summary_markdown(_survivor_run(coverage=False))
+    assert md.count(_UNREACHED_LINE) == 1
+    assert md.index("### Surviving mutants (1)") < md.index(_UNREACHED_LINE)
+    assert md.endswith(f"\n\n{_UNREACHED_LINE}\n\n")  # after the last survivor, its own paragraph
+
+
+def test_no_summary_points_at_coverage_analysis_when_it_is_on() -> None:
+    # `all` and `per-file` both set the flag and both report `no coverage`, so neither needs the
+    # pointer: the unreached lines are already named apart from the survivors.
+    run = _survivor_run(coverage=True)
+    assert _POINTER not in console_summary(run)
+    assert _POINTER not in job_summary_markdown(run)
+
+
+def test_no_summary_points_at_coverage_analysis_when_there_are_no_survivors() -> None:
+    run = MutationRun((MutantOutcome(_KILLED, Verdict.KILLED),))
+    assert _POINTER not in console_summary(run)
+    assert _POINTER not in job_summary_markdown(run)
+
+
+def test_a_run_that_forgot_the_flag_but_holds_no_coverage_mutants_gets_no_pointer() -> None:
+    # Two paths that should agree: the summary already shows the no-coverage count of a run whose
+    # flag was dropped, so it must not also tell the reader to switch the analysis on.
+    run = _run(coverage=False)
+    assert _POINTER not in console_summary(run)
+    assert _POINTER not in job_summary_markdown(run)
+
+
+def _gd(tmp_path: Path, name: str = "f.gd") -> Path:
+    path = tmp_path / name
+    path.write_text("func f(a, b) -> bool:\n\treturn a > b and a < b\n", encoding="utf-8")
+    return path
+
+
+def test_a_single_file_run_prints_the_pointer_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _gd(tmp_path)
+    assert cli.run_mutation(str(path), str(tmp_path), MarkerRunner(str(path), ">=")) == 0
+    assert capsys.readouterr().out.count(_UNREACHED_LINE) == 1
+
+
+def test_a_several_file_run_prints_the_pointer_once_for_the_whole_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a, b = _gd(tmp_path, "a.gd"), _gd(tmp_path, "b.gd")
+    runner = MarkerRunner(str(a), "ZZZ")
+    assert cli.run_mutation_paths([str(a), str(b)], str(tmp_path), runner) == 0
+    assert capsys.readouterr().out.count(_UNREACHED_LINE) == 1
+
+
+def test_json_to_stdout_keeps_the_pointer_off_stdout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The pointer is human text. Under `--json -` it rides with the summary on stderr, so stdout
+    # stays one JSON document.
+    path = _gd(tmp_path)
+    runner = MarkerRunner(str(path), ">=")
+    assert cli.run_mutation(str(path), str(tmp_path), runner, json_path="-") == 0
+    captured = capsys.readouterr()
+    assert _POINTER in captured.err
+    json.loads(captured.out)
+
+
+def test_the_step_summary_of_a_run_carries_the_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _gd(tmp_path)
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    runner = MarkerRunner(str(path), ">=")
+    assert cli.run_mutation(str(path), str(tmp_path), runner, step_summary=True) == 0
+    assert summary.read_text(encoding="utf-8").count(_UNREACHED_LINE) == 1
+
+
+def test_a_run_with_nothing_changed_has_no_survivors_and_so_no_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _gd(tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    rc = cli._no_changes_report(
+        [str(path)], str(tmp_path), None, None, step_summary=True, shard=None, settings=None
+    )
+    assert rc == 0
+    assert _POINTER not in capsys.readouterr().out

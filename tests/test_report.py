@@ -13,6 +13,7 @@ from gdmutant.engine.report import (
     html_report,
     job_summary_markdown,
     stryker_report,
+    unreached_survivors_pointer,
 )
 from gdmutant.engine.spans import Span
 
@@ -240,6 +241,17 @@ def test_readme_shows_the_current_console_format_not_the_retired_one() -> None:
     # the README shows one form on every OS and this stays satisfiable on Windows and POSIX alike.
     m = Mutant(str(Path("corpus") / "turn_order.gd"), Span(27, 15, 27, 18), "boolean", "and", "or")
     assert "\n".join(render_survivor(m, src)) in readme
+    # The transcript's tail after that block: the closing rule, the unreached-survivors pointer a
+    # coverage-off run prints, then "Results". Built from the code, so a reworded or moved pointer
+    # fails here until the README follows. The README's run has survivors and coverage off.
+    run = MutationRun((MutantOutcome(m, Verdict.SURVIVED),))
+    pointer = unreached_survivors_pointer(run)
+    assert pointer is not None
+    rule = render_survivor(m, src)[-1]
+    assert rule.startswith("─")
+    tail = f"{rule}\n\n{pointer}\n\nResults\n"
+    assert tail in readme
+    assert tail in console_summary(run)
 
 
 def test_console_summary_wraps_each_survivor_block_exactly() -> None:
