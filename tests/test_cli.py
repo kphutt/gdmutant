@@ -1322,9 +1322,12 @@ def test_parser_prog_and_description() -> None:
 
 def test_top_level_help_points_to_run_help_and_the_quickstart() -> None:
     # The top-level help lists the subcommands but not the run options, so it says where they are.
-    text = build_parser().format_help()
-    assert "Run options: gdmutant run --help\n" in text
-    assert "README Quickstart: https://github.com/kphutt/gdmutant#quickstart" in text
+    # Whole lines, so text added around either pointer line is caught, not just text inside it.
+    lines = build_parser().format_help().splitlines()
+    assert lines[-2:] == [
+        "Run options: gdmutant run --help",
+        "First time here? The README Quickstart: https://github.com/kphutt/gdmutant#quickstart",
+    ]
 
 
 def test_top_level_help_pointer_follows_the_subcommand_list() -> None:
