@@ -647,8 +647,14 @@ class Match:
         return f"  {self.rel}{where}: {self.context}  <- matched {self.matched!r}"
 
 
-def _matches_in(pattern: re.Pattern[str], path: Path) -> list[Match]:
-    """Every place `pattern` hits in one tracked file: its name first, then its text."""
+def _matches_in(
+    pattern: re.Pattern[str], path: Path, allowed: re.Pattern[str] | None = None
+) -> list[Match]:
+    """Every place `pattern` hits in one tracked file: its name first, then its text.
+
+    A hit that lies wholly inside a span of `allowed`, found in the same projection the hit came
+    from, is left out. A hit that only exists after joining lines has no span of its own to hide in.
+    """
     rel = path.relative_to(REPO_ROOT).as_posix()
     found: list[Match] = []
     # The repository-relative path, never the absolute one, which would name the checkout's own
@@ -665,7 +671,10 @@ def _matches_in(pattern: re.Pattern[str], path: Path) -> list[Match]:
     seen: set[tuple[int, str]] = set()
     for joiner in _JOINERS:
         projection = _projection(lines, joiner)
+        spans = [role.span() for role in allowed.finditer(projection.text)] if allowed else []
         for match in pattern.finditer(projection.text):
+            if any(start <= match.start() and match.end() <= end for start, end in spans):
+                continue
             number = projection.line_of[match.start()]
             key = (number, match.group(0))
             if key in seen:
@@ -682,7 +691,9 @@ def _matches_in(pattern: re.Pattern[str], path: Path) -> list[Match]:
     return found
 
 
-def _matches(pattern: re.Pattern[str], paths: Iterable[Path]) -> list[Match]:
+def _matches(
+    pattern: re.Pattern[str], paths: Iterable[Path], allowed: re.Pattern[str] | None = None
+) -> list[Match]:
     """Every hit for `pattern` across `paths`. No path is skipped, this module's own included.
 
     There used to be an exemption here, because this module spelled out the private names it
@@ -692,7 +703,7 @@ def _matches(pattern: re.Pattern[str], paths: Iterable[Path]) -> list[Match]:
     exemption unnecessary, and the exemption is gone rather than merely made exact, because an
     exact hole is still a hole.
     """
-    return [match for path in paths for match in _matches_in(pattern, path)]
+    return [match for path in paths for match in _matches_in(pattern, path, allowed)]
 
 
 def _hits(pattern: re.Pattern[str], paths: Iterable[Path]) -> list[str]:
@@ -965,17 +976,7 @@ def _identity_hits(name: str, owner: str, paths: Iterable[Path]) -> list[str]:
     """Every tracked line that holds `name`, except the owner's public roles when `name` is it."""
     pattern = _identity_pattern(name)
     public = _public_roles(name) if name.lower() == owner.lower() else None
-
-    def explained_by_role(match: Match) -> bool:
-        """True only when the line itself holds the name and every copy sits in a public role."""
-        if public is None or match.line is None:
-            return False
-        line = _normalised(match.context)
-        if pattern.search(line) is None:
-            return False  # a hit that spans a line wrap: no role here explains it
-        return pattern.search(public.sub("", line)) is None
-
-    return [str(match) for match in _matches(pattern, paths) if not explained_by_role(match)]
+    return [str(match) for match in _matches(pattern, paths, public)]
 
 
 def test_no_tracked_file_repeats_the_local_git_identity() -> None:
@@ -2114,6 +2115,16 @@ def test_invisible_char_name_beside_an_owner_role_is_still_a_hit(tree: Path) -> 
 def test_wrapped_owner_name_is_still_a_hit(tree: Path) -> None:
     planted = _plant(tree, "docs/where.md", "thanks to wid-\ngeteer for the idea\n")
     assert _identity_hits("wid-geteer", "wid-geteer", [planted]) != []
+
+
+def test_wrapped_name_beside_an_owner_role_is_still_a_hit(tree: Path) -> None:
+    planted = _plant(tree, "docs/where.md", "@wid-geteer wid-\ngeteer\n")
+    assert _identity_hits("wid-geteer", "wid-geteer", [planted]) != []
+
+
+def test_a_name_that_only_overlaps_an_owner_role_is_still_a_hit(tree: Path) -> None:
+    planted = _plant(tree, "docs/where.md", "x x x/\n")
+    assert _identity_hits("x x", "x x", [planted]) != []
 
 
 def test_the_name_in_a_file_name_is_a_hit_even_for_the_owner(tree: Path) -> None:
