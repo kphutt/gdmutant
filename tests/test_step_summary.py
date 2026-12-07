@@ -325,6 +325,17 @@ def test_cap_shows_only_the_cap_and_ends_with_the_count_left_out() -> None:
     assert "+7 more survivors not shown\n" in md
 
 
+def test_the_hidden_count_is_singular_for_one_survivor_and_plural_for_more() -> None:
+    one = job_summary_markdown(_survivors_in_one_file(8), max_per_file=7)
+    assert "+1 more survivor not shown\n" in one
+    two = job_summary_markdown(_survivors_in_one_file(9), max_per_file=7)
+    assert "+2 more survivors not shown\n" in two
+
+
+def _survivors_in_one_file(count: int) -> MutationRun:
+    return MutationRun(tuple(_survivors_in("a.gd", count)))
+
+
 def test_the_count_of_hidden_survivors_comes_before_the_unreached_pointer() -> None:
     run = _survivors(10)
     pointer = unreached_survivors_pointer(run)

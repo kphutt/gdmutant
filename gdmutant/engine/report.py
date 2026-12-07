@@ -636,7 +636,7 @@ def job_summary_markdown(
         out += _survivor_markdown(mutant, source_cache[mutant.path])
     hidden = len(run.survivors) - len(shown)
     if hidden:
-        out.append(f"+{hidden} more survivors not shown")
+        out.append(f"+{hidden} more survivor{'s' if hidden > 1 else ''} not shown")
     pointer = unreached_survivors_pointer(run)
     if pointer is not None:
         # After the count of what was left out: the count closes the list, the pointer speaks of

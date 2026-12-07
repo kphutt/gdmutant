@@ -536,7 +536,7 @@ where the Action sets `$GITHUB_STEP_SUMMARY` itself.
 
 With `--since`, the summary lists at most 7 survivors from each changed file, in the order the
 survivors were found, so a noisy file cannot hide another file's survivors. It ends with one
-`+K more survivors not shown` line, where K counts what was left out across all files. When the run
+`+K more survivors not shown` line, where K counts what was left out across all files (`+1 more survivor not shown` when K is 1). When the run
 has the coverage-analysis pointer (see `--coverage-analysis`), it comes after that line. Only the
 summary is trimmed. The score, the console summary and the JSON and HTML reports keep every
 survivor. Without `--since` the summary lists them all. With `--shard`, each slice writes its own
