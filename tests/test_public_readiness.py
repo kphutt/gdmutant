@@ -84,6 +84,7 @@ class that a reader provably cannot catch by reading.
 from __future__ import annotations
 
 import dataclasses
+import operator
 import os
 import re
 import subprocess
@@ -92,6 +93,7 @@ import warnings
 from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
+from itertools import compress
 from pathlib import Path
 
 import pytest
@@ -634,6 +636,40 @@ def _projection(lines: list[str], joiner: str) -> _Projection:
 
 
 @dataclass(frozen=True)
+class _Roles:
+    """Where a name is public on purpose, as two patterns made from the same list of roles.
+
+    `anywhere` counts wherever it matches. `at_line_start` is the same roles without the guard
+    in front of each, and counts only where the role opens its source line (see `_role_spans`).
+    """
+
+    anywhere: re.Pattern[str]
+    at_line_start: re.Pattern[str]
+
+
+def _role_spans(roles: _Roles, projection: _Projection) -> list[tuple[int, int]]:
+    """The `(start, end)` of every role in one projection.
+
+    A lookahead finds a role at every start, so one that ran over from the line before cannot use
+    up a role that starts on this line. A role's start guard reads the character before it, and
+    where the line break was closed up that character is the last one of the line before: `---`
+    over `Copyright 2026 <owner>` reads `---Copyright`. So a role that opens its source line is
+    also looked for without its guard, there and nowhere else.
+    """
+    text, line_of = projection.text, projection.line_of
+    anywhere = re.compile(f"(?=({roles.anywhere.pattern}))", roles.anywhere.flags)
+    spans = [role.span(1) for role in anywhere.finditer(text)]
+    # Where a line opens, the character before is on another line. Built from `map` and
+    # `compress`, because a loop in Python over every character costs a whole-tree scan seconds.
+    openings = compress(range(1, len(line_of)), map(operator.ne, line_of, line_of[1:]))
+    for here in openings:
+        role = roles.at_line_start.match(text, here)
+        if role is not None:
+            spans.append(role.span())
+    return spans
+
+
+@dataclass(frozen=True)
 class Match:
     """One rule hit, written the way somebody fixing it needs to read it."""
 
@@ -647,9 +683,7 @@ class Match:
         return f"  {self.rel}{where}: {self.context}  <- matched {self.matched!r}"
 
 
-def _matches_in(
-    pattern: re.Pattern[str], path: Path, allowed: re.Pattern[str] | None = None
-) -> list[Match]:
+def _matches_in(pattern: re.Pattern[str], path: Path, allowed: _Roles | None = None) -> list[Match]:
     """Every place `pattern` hits in one tracked file: its name first, then its text.
 
     A hit that lies wholly inside a span of `allowed`, found in the same projection the hit came
@@ -672,12 +706,7 @@ def _matches_in(
     seen: set[tuple[int, str]] = set()
     for joiner in _JOINERS:
         projection = _projection(lines, joiner)
-        # A lookahead finds a role at every start, so one that ran over from the line before
-        # cannot use up a role that starts on this line.
-        overlapping = re.compile(f"(?=({allowed.pattern}))", allowed.flags) if allowed else None
-        spans = (
-            [role.span(1) for role in overlapping.finditer(projection.text)] if overlapping else []
-        )
+        spans = _role_spans(allowed, projection) if allowed else []
         for match in pattern.finditer(projection.text):
             number = projection.line_of[match.start()]
             # A role hides a hit only when it starts on the hit's own line. One that began on an
@@ -705,7 +734,7 @@ def _matches_in(
 
 
 def _matches(
-    pattern: re.Pattern[str], paths: Iterable[Path], allowed: re.Pattern[str] | None = None
+    pattern: re.Pattern[str], paths: Iterable[Path], allowed: _Roles | None = None
 ) -> list[Match]:
     """Every hit for `pattern` across `paths`. No path is skipped, this module's own included.
 
@@ -965,7 +994,7 @@ def _read_identity(listing: str) -> tuple[str, str]:
     return name, owner
 
 
-def _public_roles(name: str) -> re.Pattern[str]:
+def _public_roles(name: str) -> _Roles:
     """The places a GitHub owner's name is public on purpose, so repeating it there leaks nothing.
 
     When the local git name is also the owner of this repository, it is already in the repository's
@@ -976,18 +1005,32 @@ def _public_roles(name: str) -> re.Pattern[str]:
     n = re.escape(name)
     # A GitHub name is letters, digits and hyphens, so a role's own word ends where neither
     # follows: `widgeteer-fork` and `mygithub.com` are someone else's, and hide nothing.
-    start, end = r"(?<![\w-])", r"(?![\w-])"
-    roles = (
-        rf"(?<![\w./~\\-]){n}/",  # an owner path: `<owner>/<repo>`, `repos/<owner>/<repo>`
-        rf"{start}(?:github\.com[:/]|raw\.githubusercontent\.\w+/|repos/){n}{end}",  # a URL
-        # A mention, as CODEOWNERS and the maintainer role write it. Never the domain of an email
-        # address, whose `@` follows a character a local part is made of.
-        rf"(?<![\w.%+-])@{n}{end}",
-        rf"(?:\(c\)|©|{start}copyright)\s*\d{{4}}\s+{n}{end}",  # the copyright holder
-        rf"{start}owner\b[\s|`]*(?:{n}{end}[\s|`]*)+",  # the owner row of a publisher table
-        rf'{start}authors\s*=\s*\[\{{\s*name\s*=\s*"{n}"',  # the package author in pyproject
+    end = r"(?![\w-])"
+
+    def roles(start: str, mention_start: str) -> re.Pattern[str]:
+        return re.compile(
+            "|".join(
+                (
+                    # An owner path: `<owner>/<repo>`, `repos/<owner>/<repo>`. Its guard stays even
+                    # where it opens a line, because a path broken after `/` reads on as one path.
+                    rf"(?<![\w./~\\-]){n}/",
+                    rf"{start}(?:github\.com[:/]|raw\.githubusercontent\.\w+/|repos/){n}{end}",
+                    # A mention, as CODEOWNERS and the maintainer role write it. Never the domain
+                    # of an email address, whose `@` follows a character a local part is made of.
+                    rf"{mention_start}@{n}{end}",
+                    rf"(?:\(c\)|©|{start}copyright)\s*\d{{4}}\s+{n}{end}",  # the copyright holder
+                    rf"{start}owner\b[\s|`]*(?:{n}{end}[\s|`]*)+",  # a publisher table's owner row
+                    rf'{start}authors\s*=\s*\[\{{\s*name\s*=\s*"{n}"',  # the pyproject author
+                )
+            ),
+            re.IGNORECASE,
+        )
+
+    # Opening its source line, a role has nothing of that line before it for a guard to read.
+    return _Roles(
+        anywhere=roles(start=r"(?<![\w-])", mention_start=r"(?<![\w.%+-])"),
+        at_line_start=roles(start="", mention_start=""),
     )
-    return re.compile("|".join(roles), re.IGNORECASE)
 
 
 def _identity_hits(name: str, owner: str, paths: Iterable[Path]) -> list[str]:
@@ -2107,11 +2150,34 @@ def test_the_owners_public_roles_are_not_a_hit(tree: Path, line: str) -> None:
         "ask the repository owner\nwidgeteer/gizmo is where it lives\n",
         "Copyright 2026\nwidgeteer/gizmo is where it lives\n",
         "| Owner |\n@widgeteer reviews it\n",
+        # A line ending in `-`, `/`, `\` or `~` closes up onto the next one, and a role's start
+        # guard must not read that character, which is the line before's.
+        "---\nCopyright 2026 widgeteer\n",
+        "---\n@widgeteer reviews it\n",
+        "see the docs at a-\ngithub.com/widgeteer/gizmo\n",
+        "path/\n@widgeteer\n",
     ],
 )
 def test_a_role_opening_a_line_is_allowed_after_one_that_ran_over(tree: Path, text: str) -> None:
     planted = _plant(tree, "docs/where.md", text)
     assert _identity_hits("Widgeteer", "widgeteer", [planted]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\nun-copyright 2026 widgeteer\n",
+        "---\nmygithub.com/widgeteer/gizmo\n",
+        _spelled("---\nwrite to me", "@widgeteer.com for access\n"),
+        "---\nthe co-owner widgeteer\n",
+        # An owner path keeps its guard even opening a line: a path broken after `/` reads on as
+        # one path, so this is a folder named for a person, not an owner.
+        "see docs/\nwidgeteer/notes\n",
+    ],
+)
+def test_a_lookalike_after_a_closed_up_line_break_is_still_a_hit(tree: Path, text: str) -> None:
+    planted = _plant(tree, "docs/where.md", text)
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
 
 
 @pytest.mark.parametrize(
