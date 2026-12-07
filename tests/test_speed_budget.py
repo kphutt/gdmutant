@@ -962,10 +962,11 @@ _SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
 _CLOCKS = frozenset({"monotonic", "perf_counter", "time"})
 
 
-def _spellings(tree: ast.Module, module: str, functions: frozenset[str]) -> set[str]:
+def _spellings(tree: ast.Module, module: str, functions: frozenset[str], path: Path) -> set[str]:
     """How `tree` spells a call to one of `functions` from `module`, read off its own imports, so
     ``import subprocess as sp`` and ``from time import time`` are found, and a same-named function
-    from elsewhere is not."""
+    from elsewhere is not. A star import from `module` can bring any of them in under its own
+    name, so it fails with file and line rather than count none."""
     spellings: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -974,6 +975,12 @@ def _spellings(tree: ast.Module, module: str, functions: frozenset[str]) -> set[
                     bound = alias.asname or module
                     spellings.update(f"{bound}.{function}" for function in functions)
         elif isinstance(node, ast.ImportFrom) and node.module == module:
+            if any(alias.name == "*" for alias in node.names):
+                raise ValueError(
+                    f"{path.name}:{node.lineno}: `from {module} import *` may bring in a wait or "
+                    "a clock under any name, so the WORK_LOG pins cannot count it; import the "
+                    "names used"
+                )
             spellings.update(
                 alias.asname or alias.name for alias in node.names if alias.name in functions
             )
@@ -1038,8 +1045,8 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         owners = _owners(tree)
         numbers = _module_numbers(tree)
-        spellings = _spellings(tree, "subprocess", _SUBPROCESS_WAITS)
-        clocks = _spellings(tree, "time", _CLOCKS)
+        spellings = _spellings(tree, "subprocess", _SUBPROCESS_WAITS, path)
+        clocks = _spellings(tree, "time", _CLOCKS, path)
         # A sum inside a larger sum is read as part of the whole chain, never on its own.
         inner = {
             id(side)
@@ -2052,6 +2059,25 @@ def test_clocks_are_found_through_the_files_own_imports(tmp_path: Path) -> None:
     )
     (tmp_path / "test_clocks.py").write_text(source)
     assert _literal_wait_bounds(tmp_path) == 45.0
+
+
+@pytest.mark.parametrize("module", ["subprocess", "time"])
+def test_a_star_import_of_subprocess_or_time_fails_with_file_and_line(
+    tmp_path: Path, module: str
+) -> None:
+    """A star import can bring in a wait or a clock under any name, so the measure cannot tell
+    which calls to count and would count none. It fails instead, as the module-constant reader
+    does on a star import."""
+    source = f"import os\nfrom {module} import *\nrun(cmd, timeout=30)\nmonotonic() + 30\n"
+    (tmp_path / "test_star.py").write_text(source)
+    with pytest.raises(ValueError, match=rf"test_star\.py:2: `from {module} import \*`"):
+        _literal_wait_bounds(tmp_path)
+
+
+def test_a_star_import_from_another_module_is_left_alone(tmp_path: Path) -> None:
+    source = "import time\nfrom helpers import *\ndeadline = time.monotonic() + 30\n"
+    (tmp_path / "test_star.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 30.0
 
 
 @pytest.mark.parametrize(
