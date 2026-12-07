@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="390" viewBox="0 0 820 390" role="img" aria-labelledby="t d" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
 <title id="t">Live self-test with real Godot, GdUnit4</title>
-<desc id="d">Live self-test with real Godot, GdUnit4: 84 CI runs, time in seconds against the date (UTC), with a budget line at 120 s. Data: docs/data/speed-selftest-gdunit4.csv.</desc>
+<desc id="d">Live self-test with real Godot, GdUnit4: 129 CI runs, time in seconds against the date (UTC), with a budget line at 120 s. Data: docs/data/speed-selftest-gdunit4.csv.</desc>
 <rect x="0.5" y="0.5" width="819" height="389" rx="8" fill="#fcfcfb" stroke="#d6d5cf"/>
 <text x="20" y="28" font-size="16" font-weight="600" fill="#0b0b0b">Live self-test with real Godot, GdUnit4</text>
 <text x="20" y="48" font-size="12" fill="#52514e">Live self-test (real Godot) step, ubuntu-24.04, pushes and schedules on main</text>
 <clipPath id="clip-left"><rect x="58" y="98" width="426" height="212"/></clipPath>
 <clipPath id="clip-right"><rect x="516" y="98" width="290" height="212"/></clipPath>
-<rect x="472.0" y="104" width="6.0" height="200" fill="#e1e0d9" opacity="0.6"/>
+<rect x="430.1" y="104" width="5.4" height="200" fill="#e1e0d9" opacity="0.6"/>
 <text x="522" y="340" font-size="11" fill="#898781">Right: 29 Nov 16:00 to 30 Nov 13:00 (shaded at left)</text>
 <line x1="64" y1="304.0" x2="478" y2="304.0" stroke="#e1e0d9" stroke-width="1"/>
 <line x1="522" y1="304.0" x2="800" y2="304.0" stroke="#e1e0d9" stroke-width="1"/>
@@ -26,14 +26,14 @@
 <text x="18" y="204" font-size="11" fill="#898781" transform="rotate(-90 18 204)" text-anchor="middle">seconds</text>
 <line x1="64.0" y1="304" x2="64.0" y2="308" stroke="#898781"/>
 <text x="64.0" y="322" font-size="11" fill="#898781" text-anchor="middle">1 Oct</text>
-<line x1="159.7" y1="304" x2="159.7" y2="308" stroke="#898781"/>
-<text x="159.7" y="322" font-size="11" fill="#898781" text-anchor="middle">15 Oct</text>
-<line x1="276.0" y1="304" x2="276.0" y2="308" stroke="#898781"/>
-<text x="276.0" y="322" font-size="11" fill="#898781" text-anchor="middle">1 Nov</text>
-<line x1="371.7" y1="304" x2="371.7" y2="308" stroke="#898781"/>
-<text x="371.7" y="322" font-size="11" fill="#898781" text-anchor="middle">15 Nov</text>
-<line x1="474.3" y1="304" x2="474.3" y2="308" stroke="#898781"/>
-<text x="474.3" y="322" font-size="11" fill="#898781" text-anchor="end">30 Nov</text>
+<line x1="149.9" y1="304" x2="149.9" y2="308" stroke="#898781"/>
+<text x="149.9" y="322" font-size="11" fill="#898781" text-anchor="middle">15 Oct</text>
+<line x1="254.2" y1="304" x2="254.2" y2="308" stroke="#898781"/>
+<text x="254.2" y="322" font-size="11" fill="#898781" text-anchor="middle">1 Nov</text>
+<line x1="340.1" y1="304" x2="340.1" y2="308" stroke="#898781"/>
+<text x="340.1" y="322" font-size="11" fill="#898781" text-anchor="middle">15 Nov</text>
+<line x1="475.1" y1="304" x2="475.1" y2="308" stroke="#898781"/>
+<text x="475.1" y="322" font-size="11" fill="#898781" text-anchor="end">7 Dec</text>
 <line x1="522.0" y1="304" x2="522.0" y2="308" stroke="#898781"/>
 <text x="522.0" y="322" font-size="11" fill="#898781" text-anchor="start">16:00</text>
 <line x1="575.0" y1="304" x2="575.0" y2="308" stroke="#898781"/>
@@ -54,94 +54,139 @@
 <line x1="671.3" y1="99" x2="671.3" y2="104" stroke="#898781" stroke-width="1"/>
 <text x="674.3" y="96" font-size="11" fill="#52514e">#422</text>
 <g clip-path="url(#clip-left)">
-<polyline points="84.5,167.8 84.7,162.0 84.8,186.8 85.0,169.5 85.1,153.0 85.7,165.8 86.0,168.8 86.1,163.5 93.3,169.0 127.6,199.0 139.2,167.0 160.8,194.0 161.9,164.5 161.9,165.5 189.0,201.5 221.3,170.8 221.5,183.5 221.6,195.2 236.9,171.5 275.3,204.5 275.4,193.2 282.3,189.5 287.8,170.2 287.9,184.5 288.0,151.8 291.6,155.5 291.7,157.0 291.8,150.5 291.8,188.8 291.9,143.5 308.1,155.5 308.2,228.2 324.5,154.2 329.1,195.8 329.5,153.0 329.7,190.8 332.6,194.8 336.4,191.8 336.5,174.0 336.9,156.5 365.9,175.2 370.7,152.5 370.8,154.2 370.8,175.8 370.9,155.2 371.1,179.2 371.2,174.8 371.4,178.2 373.1,174.5 380.5,155.5 428.3,174.8 442.1,151.8 446.6,215.8 446.7,177.2 452.4,176.2 453.1,175.5 463.2,174.5 464.2,173.0 465.8,150.8 465.8,174.5 466.1,152.5 466.2,174.5 466.4,174.8 467.2,175.8 467.5,169.0 467.8,191.2 467.9,178.2 468.2,152.8 473.2,152.5 473.3,173.8 474.3,168.2 474.8,171.0 474.8,154.0 475.0,167.8 475.2,275.8 475.4,275.8 476.0,274.8 476.2,274.0 476.3,276.8 476.6,276.0 476.7,268.2 476.8,275.8 477.5,273.8 477.8,273.2" fill="none" stroke="#2a78d6" stroke-width="1.5" stroke-opacity="0.45"/>
-<circle cx="84.5" cy="167.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 37163370629 at e2470d4: 545 s</title></circle>
-<circle cx="84.7" cy="162.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37165474544 at ec0de54: 568 s</title></circle>
-<circle cx="84.8" cy="186.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37166952090 at 99a63a6: 469 s</title></circle>
-<circle cx="85.0" cy="169.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37168370523 at 873cd3b: 538 s</title></circle>
-<circle cx="85.1" cy="153.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37169773811 at 356aead: 604 s</title></circle>
-<circle cx="85.7" cy="165.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37175819781 at f1178ea: 553 s</title></circle>
-<circle cx="86.0" cy="168.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37179418009 at a2066fe: 541 s</title></circle>
-<circle cx="86.1" cy="163.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37179896541 at 0322aeb: 562 s</title></circle>
-<circle cx="93.3" cy="169.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37275215434 at 0322aeb: 540 s</title></circle>
-<circle cx="127.6" cy="199.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38033778338 at 532c700: 420 s</title></circle>
-<circle cx="139.2" cy="167.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38186251387 at 2315161: 548 s</title></circle>
-<circle cx="160.8" cy="194.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38677867195 at db50022: 440 s</title></circle>
-<circle cx="161.9" cy="164.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38698893546 at e689cc0: 558 s</title></circle>
-<circle cx="161.9" cy="165.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38700246427 at b643ba0: 554 s</title></circle>
-<circle cx="189.0" cy="201.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 39212305163 at b643ba0: 410 s</title></circle>
-<circle cx="221.3" cy="170.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 40043948659 at 653b08d: 533 s</title></circle>
-<circle cx="221.5" cy="183.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40046568281 at 7dad33e: 482 s</title></circle>
-<circle cx="221.6" cy="195.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40047685163 at ca18bf7: 435 s</title></circle>
-<circle cx="236.9" cy="171.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40282292243 at ca18bf7: 530 s</title></circle>
-<circle cx="275.3" cy="204.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41244533145 at 35474a4: 398 s</title></circle>
-<circle cx="275.4" cy="193.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41245903947 at 3c47866: 443 s</title></circle>
-<circle cx="282.3" cy="189.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 41356272179 at 59f2acf: 458 s</title></circle>
-<circle cx="287.8" cy="170.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41491792819 at d251791: 535 s</title></circle>
-<circle cx="287.9" cy="184.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41493822173 at ac22ac4: 478 s</title></circle>
-<circle cx="288.0" cy="151.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41496812725 at 9780400: 609 s</title></circle>
-<circle cx="291.6" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41593027715 at 123ecfc: 594 s</title></circle>
-<circle cx="291.7" cy="157.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41594354997 at 5a10262: 588 s</title></circle>
-<circle cx="291.8" cy="150.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 41595894687 at 25d36af: 614 s</title></circle>
-<circle cx="291.8" cy="188.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41597183623 at b270a8b: 461 s</title></circle>
-<circle cx="291.9" cy="143.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41598661442 at 919eb1f: 642 s</title></circle>
-<circle cx="308.1" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42066983377 at e806c0e: 594 s</title></circle>
-<circle cx="308.2" cy="228.2" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 42069563563 at f6f079b: 303 s</title></circle>
-<circle cx="324.5" cy="154.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42437650447 at 45feaef: 599 s</title></circle>
-<circle cx="329.1" cy="195.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42509784571 at efc99f7: 433 s</title></circle>
-<circle cx="329.5" cy="153.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42517523258 at e00ce23: 604 s</title></circle>
-<circle cx="329.7" cy="190.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42520270427 at 3de9438: 453 s</title></circle>
-<circle cx="332.6" cy="194.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42573772979 at 3de9438: 437 s</title></circle>
-<circle cx="336.4" cy="191.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42689911667 at c0bf6d0: 449 s</title></circle>
-<circle cx="336.5" cy="174.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42693438866 at 38f5117: 520 s</title></circle>
-<circle cx="336.9" cy="156.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42706278798 at 327a143: 590 s</title></circle>
-<circle cx="365.9" cy="175.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43553107729 at 1bf90b8: 515 s</title></circle>
-<circle cx="370.7" cy="152.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 43637287420 at c7155f4: 606 s</title></circle>
-<circle cx="370.8" cy="154.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43638327494 at 3cbe0d8: 599 s</title></circle>
-<circle cx="370.8" cy="175.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43639554177 at 8722c1f: 513 s</title></circle>
-<circle cx="370.9" cy="155.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43640631912 at ac71f3e: 595 s</title></circle>
-<circle cx="371.1" cy="179.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43645611476 at 369a0a5: 499 s</title></circle>
-<circle cx="371.2" cy="174.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43646781352 at c2f8556: 517 s</title></circle>
-<circle cx="371.4" cy="178.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43649789552 at b210ecf: 503 s</title></circle>
-<circle cx="373.1" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43678785420 at 219e889: 518 s</title></circle>
-<circle cx="380.5" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43818235330 at 219e889: 594 s</title></circle>
-<circle cx="428.3" cy="174.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45125123740 at 219e889: 517 s</title></circle>
-<circle cx="442.1" cy="151.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45565098052 at 818b73a: 609 s</title></circle>
-<circle cx="446.6" cy="215.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45716787288 at 450301a: 353 s</title></circle>
-<circle cx="446.7" cy="177.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45719637879 at a0a5831: 507 s</title></circle>
-<circle cx="452.4" cy="176.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45882513071 at 457a11b: 511 s</title></circle>
-<circle cx="453.1" cy="175.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45899176887 at 3a69539: 514 s</title></circle>
-<circle cx="463.2" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46128344361 at 65f48ca: 518 s</title></circle>
-<circle cx="464.2" cy="173.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46145223558 at ce7ccc2: 524 s</title></circle>
-<circle cx="465.8" cy="150.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46173712017 at 2e87d9b: 613 s</title></circle>
-<circle cx="465.8" cy="174.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 46175086301 at 14f3e48: 518 s</title></circle>
-<circle cx="466.1" cy="152.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46180497888 at 0803ac8: 606 s</title></circle>
-<circle cx="466.2" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46182454120 at 7a5bb9c: 518 s</title></circle>
-<circle cx="466.4" cy="174.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46185680911 at 72ff889: 517 s</title></circle>
-<circle cx="467.2" cy="175.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46199888884 at f9773bf: 513 s</title></circle>
-<circle cx="467.5" cy="169.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46205622866 at a8540e1: 540 s</title></circle>
-<circle cx="467.8" cy="191.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46209807269 at d6e7660: 451 s</title></circle>
-<circle cx="467.9" cy="178.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46211500885 at fedac84: 503 s</title></circle>
-<circle cx="468.2" cy="152.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46217335627 at 991b3c6: 605 s</title></circle>
-<circle cx="473.2" cy="152.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46305251102 at e9ff696: 606 s</title></circle>
-<circle cx="473.3" cy="173.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46307709415 at 583a752: 521 s</title></circle>
-<circle cx="474.3" cy="168.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46326847295 at 6e5287c: 543 s</title></circle>
-<circle cx="474.8" cy="171.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46335853081 at eac21b8: 532 s</title></circle>
-<circle cx="474.8" cy="154.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46337098916 at 123ab9c: 600 s</title></circle>
-<circle cx="475.0" cy="167.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46340906873 at 0985880: 545 s</title></circle>
-<circle cx="475.2" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46346047064 at 8d6ffcb: 113 s</title></circle>
-<circle cx="475.4" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46349005987 at bc4d43d: 113 s</title></circle>
-<circle cx="476.0" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46362460433 at c02bd3d: 117 s</title></circle>
-<circle cx="476.2" cy="274.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46367622122 at c02bd3d: 120 s</title></circle>
-<circle cx="476.3" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46369586762 at 51573ad: 109 s</title></circle>
-<circle cx="476.6" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46379816785 at ad0836e: 112 s</title></circle>
-<circle cx="476.7" cy="268.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46381782105 at da86775: 143 s</title></circle>
-<circle cx="476.8" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46383389602 at 2292568: 113 s</title></circle>
-<circle cx="477.5" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46408171701 at efd1337: 121 s</title></circle>
-<circle cx="477.8" cy="273.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46416767265 at e012fdb: 123 s</title></circle>
+<polyline points="82.4,167.8 82.6,162.0 82.7,186.8 82.8,169.5 82.9,153.0 83.4,165.8 83.8,168.8 83.8,163.5 90.3,169.0 121.1,199.0 131.5,167.0 150.9,194.0 151.8,164.5 151.9,165.5 176.2,201.5 205.2,170.8 205.3,183.5 205.4,195.2 219.1,171.5 253.6,204.5 253.7,193.2 259.9,189.5 264.8,170.2 264.9,184.5 264.9,151.8 268.2,155.5 268.3,157.0 268.3,150.5 268.4,188.8 268.5,143.5 283.0,155.5 283.1,228.2 297.7,154.2 301.8,195.8 302.2,153.0 302.4,190.8 305.0,194.8 308.4,191.8 308.5,174.0 308.9,156.5 334.9,175.2 339.2,152.5 339.2,154.2 339.3,175.8 339.3,155.2 339.6,179.2 339.6,174.8 339.8,178.2 341.3,174.5 347.9,155.5 390.9,174.8 403.2,151.8 407.3,215.8 407.4,177.2 412.5,176.2 413.1,175.5 422.1,174.5 423.1,173.0 424.5,150.8 424.5,174.5 424.8,152.5 424.9,174.5 425.0,174.8 425.7,175.8 426.1,169.0 426.3,191.2 426.4,178.2 426.7,152.8 431.1,152.5 431.3,173.8 432.1,168.2 432.5,171.0 432.6,154.0 432.7,167.8 433.0,275.8 433.1,275.8 433.6,274.8 433.8,274.0 433.9,276.8 434.2,276.0 434.3,268.2 434.3,275.8 435.0,273.8 435.2,273.2 435.7,275.5 435.9,266.8 436.0,265.0 436.4,276.5 436.7,276.0 437.0,278.5 437.7,271.2 461.9,266.0 462.1,274.8 462.3,278.0 462.5,266.2 463.3,275.8 463.4,276.5 464.0,273.8 464.9,266.2 465.0,276.8 465.3,275.0 466.4,275.0 466.5,275.5 466.9,276.2 467.5,275.8 467.7,275.5 468.1,273.2 468.4,276.5 468.7,268.0 468.9,264.2 469.2,275.8 469.9,276.5 471.2,274.8 472.4,276.8 472.5,275.2 472.8,275.5 473.0,266.2 473.1,273.8 474.1,267.2 474.4,272.8 474.9,264.2 475.1,272.5 475.4,266.0 475.9,274.8 476.0,274.0 476.3,265.0 476.7,276.0 477.6,265.2 478.0,266.8" fill="none" stroke="#2a78d6" stroke-width="1.5" stroke-opacity="0.45"/>
+<circle cx="82.4" cy="167.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 37163370629 at e2470d4: 545 s</title></circle>
+<circle cx="82.6" cy="162.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37165474544 at ec0de54: 568 s</title></circle>
+<circle cx="82.7" cy="186.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37166952090 at 99a63a6: 469 s</title></circle>
+<circle cx="82.8" cy="169.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37168370523 at 873cd3b: 538 s</title></circle>
+<circle cx="82.9" cy="153.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37169773811 at 356aead: 604 s</title></circle>
+<circle cx="83.4" cy="165.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37175819781 at f1178ea: 553 s</title></circle>
+<circle cx="83.8" cy="168.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37179418009 at a2066fe: 541 s</title></circle>
+<circle cx="83.8" cy="163.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37179896541 at 0322aeb: 562 s</title></circle>
+<circle cx="90.3" cy="169.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37275215434 at 0322aeb: 540 s</title></circle>
+<circle cx="121.1" cy="199.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38033778338 at 532c700: 420 s</title></circle>
+<circle cx="131.5" cy="167.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38186251387 at 2315161: 548 s</title></circle>
+<circle cx="150.9" cy="194.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38677867195 at db50022: 440 s</title></circle>
+<circle cx="151.8" cy="164.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38698893546 at e689cc0: 558 s</title></circle>
+<circle cx="151.9" cy="165.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 38700246427 at b643ba0: 554 s</title></circle>
+<circle cx="176.2" cy="201.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 39212305163 at b643ba0: 410 s</title></circle>
+<circle cx="205.2" cy="170.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 40043948659 at 653b08d: 533 s</title></circle>
+<circle cx="205.3" cy="183.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40046568281 at 7dad33e: 482 s</title></circle>
+<circle cx="205.4" cy="195.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40047685163 at ca18bf7: 435 s</title></circle>
+<circle cx="219.1" cy="171.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 40282292243 at ca18bf7: 530 s</title></circle>
+<circle cx="253.6" cy="204.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41244533145 at 35474a4: 398 s</title></circle>
+<circle cx="253.7" cy="193.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41245903947 at 3c47866: 443 s</title></circle>
+<circle cx="259.9" cy="189.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 41356272179 at 59f2acf: 458 s</title></circle>
+<circle cx="264.8" cy="170.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41491792819 at d251791: 535 s</title></circle>
+<circle cx="264.9" cy="184.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41493822173 at ac22ac4: 478 s</title></circle>
+<circle cx="264.9" cy="151.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41496812725 at 9780400: 609 s</title></circle>
+<circle cx="268.2" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41593027715 at 123ecfc: 594 s</title></circle>
+<circle cx="268.3" cy="157.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41594354997 at 5a10262: 588 s</title></circle>
+<circle cx="268.3" cy="150.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 41595894687 at 25d36af: 614 s</title></circle>
+<circle cx="268.4" cy="188.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41597183623 at b270a8b: 461 s</title></circle>
+<circle cx="268.5" cy="143.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 41598661442 at 919eb1f: 642 s</title></circle>
+<circle cx="283.0" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42066983377 at e806c0e: 594 s</title></circle>
+<circle cx="283.1" cy="228.2" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 42069563563 at f6f079b: 303 s</title></circle>
+<circle cx="297.7" cy="154.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42437650447 at 45feaef: 599 s</title></circle>
+<circle cx="301.8" cy="195.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42509784571 at efc99f7: 433 s</title></circle>
+<circle cx="302.2" cy="153.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42517523258 at e00ce23: 604 s</title></circle>
+<circle cx="302.4" cy="190.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42520270427 at 3de9438: 453 s</title></circle>
+<circle cx="305.0" cy="194.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42573772979 at 3de9438: 437 s</title></circle>
+<circle cx="308.4" cy="191.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42689911667 at c0bf6d0: 449 s</title></circle>
+<circle cx="308.5" cy="174.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42693438866 at 38f5117: 520 s</title></circle>
+<circle cx="308.9" cy="156.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 42706278798 at 327a143: 590 s</title></circle>
+<circle cx="334.9" cy="175.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43553107729 at 1bf90b8: 515 s</title></circle>
+<circle cx="339.2" cy="152.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 43637287420 at c7155f4: 606 s</title></circle>
+<circle cx="339.2" cy="154.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43638327494 at 3cbe0d8: 599 s</title></circle>
+<circle cx="339.3" cy="175.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43639554177 at 8722c1f: 513 s</title></circle>
+<circle cx="339.3" cy="155.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43640631912 at ac71f3e: 595 s</title></circle>
+<circle cx="339.6" cy="179.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43645611476 at 369a0a5: 499 s</title></circle>
+<circle cx="339.6" cy="174.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43646781352 at c2f8556: 517 s</title></circle>
+<circle cx="339.8" cy="178.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43649789552 at b210ecf: 503 s</title></circle>
+<circle cx="341.3" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43678785420 at 219e889: 518 s</title></circle>
+<circle cx="347.9" cy="155.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 43818235330 at 219e889: 594 s</title></circle>
+<circle cx="390.9" cy="174.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45125123740 at 219e889: 517 s</title></circle>
+<circle cx="403.2" cy="151.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45565098052 at 818b73a: 609 s</title></circle>
+<circle cx="407.3" cy="215.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 45716787288 at 450301a: 353 s</title></circle>
+<circle cx="407.4" cy="177.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45719637879 at a0a5831: 507 s</title></circle>
+<circle cx="412.5" cy="176.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45882513071 at 457a11b: 511 s</title></circle>
+<circle cx="413.1" cy="175.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 45899176887 at 3a69539: 514 s</title></circle>
+<circle cx="422.1" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46128344361 at 65f48ca: 518 s</title></circle>
+<circle cx="423.1" cy="173.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46145223558 at ce7ccc2: 524 s</title></circle>
+<circle cx="424.5" cy="150.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46173712017 at 2e87d9b: 613 s</title></circle>
+<circle cx="424.5" cy="174.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 46175086301 at 14f3e48: 518 s</title></circle>
+<circle cx="424.8" cy="152.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46180497888 at 0803ac8: 606 s</title></circle>
+<circle cx="424.9" cy="174.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46182454120 at 7a5bb9c: 518 s</title></circle>
+<circle cx="425.0" cy="174.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46185680911 at 72ff889: 517 s</title></circle>
+<circle cx="425.7" cy="175.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46199888884 at f9773bf: 513 s</title></circle>
+<circle cx="426.1" cy="169.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46205622866 at a8540e1: 540 s</title></circle>
+<circle cx="426.3" cy="191.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46209807269 at d6e7660: 451 s</title></circle>
+<circle cx="426.4" cy="178.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46211500885 at fedac84: 503 s</title></circle>
+<circle cx="426.7" cy="152.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46217335627 at 991b3c6: 605 s</title></circle>
+<circle cx="431.1" cy="152.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46305251102 at e9ff696: 606 s</title></circle>
+<circle cx="431.3" cy="173.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46307709415 at 583a752: 521 s</title></circle>
+<circle cx="432.1" cy="168.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46326847295 at 6e5287c: 543 s</title></circle>
+<circle cx="432.5" cy="171.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46335853081 at eac21b8: 532 s</title></circle>
+<circle cx="432.6" cy="154.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46337098916 at 123ab9c: 600 s</title></circle>
+<circle cx="432.7" cy="167.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46340906873 at 0985880: 545 s</title></circle>
+<circle cx="433.0" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46346047064 at 8d6ffcb: 113 s</title></circle>
+<circle cx="433.1" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46349005987 at bc4d43d: 113 s</title></circle>
+<circle cx="433.6" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46362460433 at c02bd3d: 117 s</title></circle>
+<circle cx="433.8" cy="274.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46367622122 at c02bd3d: 120 s</title></circle>
+<circle cx="433.9" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46369586762 at 51573ad: 109 s</title></circle>
+<circle cx="434.2" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46379816785 at ad0836e: 112 s</title></circle>
+<circle cx="434.3" cy="268.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46381782105 at da86775: 143 s</title></circle>
+<circle cx="434.3" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46383389602 at 2292568: 113 s</title></circle>
+<circle cx="435.0" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46408171701 at efd1337: 121 s</title></circle>
+<circle cx="435.2" cy="273.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46416767265 at e012fdb: 123 s</title></circle>
+<circle cx="435.7" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46432870293 at 9bf339e: 114 s</title></circle>
+<circle cx="435.9" cy="266.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46441030909 at d22a3f2: 149 s</title></circle>
+<circle cx="436.0" cy="265.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46448465754 at 8165b29: 156 s</title></circle>
+<circle cx="436.4" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46466076112 at 6ce1bef: 110 s</title></circle>
+<circle cx="436.7" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46480575249 at c56edc0: 112 s</title></circle>
+<circle cx="437.0" cy="278.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46491073527 at d2e69a6: 102 s</title></circle>
+<circle cx="437.7" cy="271.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46521594183 at 176cbd4: 131 s</title></circle>
+<circle cx="461.9" cy="266.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47418049823 at db34ff3: 152 s</title></circle>
+<circle cx="462.1" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47428907802 at 480e759: 117 s</title></circle>
+<circle cx="462.3" cy="278.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47432938516 at a97d259: 104 s</title></circle>
+<circle cx="462.5" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47440966197 at 3f410eb: 151 s</title></circle>
+<circle cx="463.3" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47464526769 at 341c39d: 113 s</title></circle>
+<circle cx="463.4" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47467998969 at b917d64: 110 s</title></circle>
+<circle cx="464.0" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47480159023 at e487812: 121 s</title></circle>
+<circle cx="464.9" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47498963896 at 25d25ad: 151 s</title></circle>
+<circle cx="465.0" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47500566925 at 55b29fe: 109 s</title></circle>
+<circle cx="465.3" cy="275.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47505464735 at da01905: 116 s</title></circle>
+<circle cx="466.4" cy="275.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47527713732 at 29a67cd: 116 s</title></circle>
+<circle cx="466.5" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47530402524 at a5ea422: 114 s</title></circle>
+<circle cx="466.9" cy="276.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47540517355 at 91151de: 111 s</title></circle>
+<circle cx="467.5" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47554523030 at 6c10ccb: 113 s</title></circle>
+<circle cx="467.7" cy="275.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 47557579468 at 65bc8f5: 114 s</title></circle>
+<circle cx="468.1" cy="273.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47566223433 at 1e1ca0f: 123 s</title></circle>
+<circle cx="468.4" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47573396608 at 8da45b9: 110 s</title></circle>
+<circle cx="468.7" cy="268.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47581467652 at 8f74481: 144 s</title></circle>
+<circle cx="468.9" cy="264.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47585768941 at ff2c3eb: 159 s</title></circle>
+<circle cx="469.2" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47590784180 at d70886a: 113 s</title></circle>
+<circle cx="469.9" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47605255688 at 2439ea8: 110 s</title></circle>
+<circle cx="471.2" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47630799361 at b9cf76f: 117 s</title></circle>
+<circle cx="472.4" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47656574509 at cf23ec5: 109 s</title></circle>
+<circle cx="472.5" cy="275.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47658814390 at a82f81a: 115 s</title></circle>
+<circle cx="472.8" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47664714735 at 824192e: 114 s</title></circle>
+<circle cx="473.0" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47669303265 at 38afd0f: 151 s</title></circle>
+<circle cx="473.1" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47671729865 at d5944f2: 121 s</title></circle>
+<circle cx="474.1" cy="267.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47696565265 at b654df4: 147 s</title></circle>
+<circle cx="474.4" cy="272.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47702570941 at 323ce6d: 125 s</title></circle>
+<circle cx="474.9" cy="264.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47716937069 at 2e64951: 159 s</title></circle>
+<circle cx="475.1" cy="272.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47719467911 at 6e66826: 126 s</title></circle>
+<circle cx="475.4" cy="266.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47727422794 at d66c0ed: 152 s</title></circle>
+<circle cx="475.9" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47742150028 at b87f65e: 117 s</title></circle>
+<circle cx="476.0" cy="274.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47743468907 at 5156e35: 120 s</title></circle>
+<circle cx="476.3" cy="265.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47752185108 at 8f3513a: 156 s</title></circle>
+<circle cx="476.7" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47765036595 at 5071cbb: 112 s</title></circle>
+<circle cx="477.6" cy="265.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47793496467 at 7c7a2f1: 155 s</title></circle>
+<circle cx="478.0" cy="266.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47809274201 at d9dbb02: 149 s</title></circle>
 </g>
 <g clip-path="url(#clip-right)">
-<polyline points="-17482.5,167.8 -17473.7,162.0 -17467.3,186.8 -17461.2,169.5 -17455.0,153.0 -17428.3,165.8 -17411.9,168.8 -17409.8,163.5 -17071.6,169.0 -15479.5,199.0 -14940.4,167.0 -13937.3,194.0 -13888.2,164.5 -13885.5,165.5 -12625.4,201.5 -11124.4,170.8 -11117.4,183.5 -11114.4,195.2 -10401.3,171.5 -8617.0,204.5 -8613.0,193.2 -8291.0,189.5 -8036.4,170.2 -8033.5,184.5 -8029.2,151.8 -7858.5,155.5 -7855.8,157.0 -7852.7,150.5 -7850.2,188.8 -7847.2,143.5 -7094.0,155.5 -7090.8,228.2 -6332.2,154.2 -6118.3,195.8 -6097.9,153.0 -6090.8,190.8 -5957.3,194.8 -5777.7,191.8 -5772.8,174.0 -5755.0,156.5 -4406.2,175.2 -4185.5,152.5 -4182.9,154.2 -4179.8,175.8 -4177.0,155.2 -4164.6,179.2 -4161.7,174.8 -4154.1,178.2 -4072.8,174.5 -3732.0,155.5 -1508.8,174.8 -867.4,151.8 -658.0,215.8 -653.3,177.2 -387.6,176.2 -357.1,175.5 111.5,174.5 158.6,173.0 231.4,150.8 234.7,174.5 248.1,152.5 253.1,174.5 261.3,174.8 298.2,175.8 313.9,169.0 325.4,191.2 330.2,178.2 346.9,152.8 577.9,152.5 583.6,173.8 629.2,168.2 649.1,171.0 651.9,154.0 660.3,167.8 671.3,275.8 677.6,275.8 705.6,274.8 715.5,274.0 719.1,276.8 736.7,276.0 739.8,268.2 742.2,275.8 777.7,273.8 790.0,273.2" fill="none" stroke="#2a78d6" stroke-width="1.5" stroke-opacity="0.45"/>
+<polyline points="-17482.5,167.8 -17473.7,162.0 -17467.3,186.8 -17461.2,169.5 -17455.0,153.0 -17428.3,165.8 -17411.9,168.8 -17409.8,163.5 -17071.6,169.0 -15479.5,199.0 -14940.4,167.0 -13937.3,194.0 -13888.2,164.5 -13885.5,165.5 -12625.4,201.5 -11124.4,170.8 -11117.4,183.5 -11114.4,195.2 -10401.3,171.5 -8617.0,204.5 -8613.0,193.2 -8291.0,189.5 -8036.4,170.2 -8033.5,184.5 -8029.2,151.8 -7858.5,155.5 -7855.8,157.0 -7852.7,150.5 -7850.2,188.8 -7847.2,143.5 -7094.0,155.5 -7090.8,228.2 -6332.2,154.2 -6118.3,195.8 -6097.9,153.0 -6090.8,190.8 -5957.3,194.8 -5777.7,191.8 -5772.8,174.0 -5755.0,156.5 -4406.2,175.2 -4185.5,152.5 -4182.9,154.2 -4179.8,175.8 -4177.0,155.2 -4164.6,179.2 -4161.7,174.8 -4154.1,178.2 -4072.8,174.5 -3732.0,155.5 -1508.8,174.8 -867.4,151.8 -658.0,215.8 -653.3,177.2 -387.6,176.2 -357.1,175.5 111.5,174.5 158.6,173.0 231.4,150.8 234.7,174.5 248.1,152.5 253.1,174.5 261.3,174.8 298.2,175.8 313.9,169.0 325.4,191.2 330.2,178.2 346.9,152.8 577.9,152.5 583.6,173.8 629.2,168.2 649.1,171.0 651.9,154.0 660.3,167.8 671.3,275.8 677.6,275.8 705.6,274.8 715.5,274.0 719.1,276.8 736.7,276.0 739.8,268.2 742.2,275.8 777.7,273.8 790.0,273.2 811.6,275.5 821.5,266.8 830.2,265.0 850.4,276.5 867.5,276.0 880.3,278.5 917.9,271.2 2168.6,266.0 2183.0,274.8 2188.5,278.0 2200.0,266.2 2242.3,275.8 2249.8,276.5 2279.0,273.8 2327.9,266.2 2332.0,276.8 2344.6,275.0 2401.0,275.0 2407.3,275.5 2430.8,276.2 2462.4,275.8 2469.3,275.5 2488.9,273.2 2505.5,276.5 2524.5,268.0 2535.1,264.2 2547.5,275.8 2585.0,276.5 2653.5,274.8 2715.7,276.8 2720.9,275.2 2733.9,275.5 2743.8,266.2 2749.0,273.8 2802.5,267.2 2815.3,272.8 2846.1,264.2 2851.9,272.5 2867.8,266.0 2897.0,274.8 2899.5,274.0 2916.3,265.0 2939.3,276.0 2981.5,265.2 3002.3,266.8" fill="none" stroke="#2a78d6" stroke-width="1.5" stroke-opacity="0.45"/>
 <circle cx="-17482.5" cy="167.8" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 37163370629 at e2470d4: 545 s</title></circle>
 <circle cx="-17473.7" cy="162.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37165474544 at ec0de54: 568 s</title></circle>
 <circle cx="-17467.3" cy="186.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 37166952090 at 99a63a6: 469 s</title></circle>
@@ -226,6 +271,51 @@
 <circle cx="742.2" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46383389602 at 2292568: 113 s</title></circle>
 <circle cx="777.7" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46408171701 at efd1337: 121 s</title></circle>
 <circle cx="790.0" cy="273.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46416767265 at e012fdb: 123 s</title></circle>
+<circle cx="811.6" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46432870293 at 9bf339e: 114 s</title></circle>
+<circle cx="821.5" cy="266.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46441030909 at d22a3f2: 149 s</title></circle>
+<circle cx="830.2" cy="265.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46448465754 at 8165b29: 156 s</title></circle>
+<circle cx="850.4" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46466076112 at 6ce1bef: 110 s</title></circle>
+<circle cx="867.5" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46480575249 at c56edc0: 112 s</title></circle>
+<circle cx="880.3" cy="278.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46491073527 at d2e69a6: 102 s</title></circle>
+<circle cx="917.9" cy="271.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 46521594183 at 176cbd4: 131 s</title></circle>
+<circle cx="2168.6" cy="266.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47418049823 at db34ff3: 152 s</title></circle>
+<circle cx="2183.0" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47428907802 at 480e759: 117 s</title></circle>
+<circle cx="2188.5" cy="278.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47432938516 at a97d259: 104 s</title></circle>
+<circle cx="2200.0" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47440966197 at 3f410eb: 151 s</title></circle>
+<circle cx="2242.3" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47464526769 at 341c39d: 113 s</title></circle>
+<circle cx="2249.8" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47467998969 at b917d64: 110 s</title></circle>
+<circle cx="2279.0" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47480159023 at e487812: 121 s</title></circle>
+<circle cx="2327.9" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47498963896 at 25d25ad: 151 s</title></circle>
+<circle cx="2332.0" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47500566925 at 55b29fe: 109 s</title></circle>
+<circle cx="2344.6" cy="275.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47505464735 at da01905: 116 s</title></circle>
+<circle cx="2401.0" cy="275.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47527713732 at 29a67cd: 116 s</title></circle>
+<circle cx="2407.3" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47530402524 at a5ea422: 114 s</title></circle>
+<circle cx="2430.8" cy="276.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47540517355 at 91151de: 111 s</title></circle>
+<circle cx="2462.4" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47554523030 at 6c10ccb: 113 s</title></circle>
+<circle cx="2469.3" cy="275.5" r="4" fill="#fcfcfb" stroke="#2a78d6" stroke-width="1.5"><title>run 47557579468 at 65bc8f5: 114 s</title></circle>
+<circle cx="2488.9" cy="273.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47566223433 at 1e1ca0f: 123 s</title></circle>
+<circle cx="2505.5" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47573396608 at 8da45b9: 110 s</title></circle>
+<circle cx="2524.5" cy="268.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47581467652 at 8f74481: 144 s</title></circle>
+<circle cx="2535.1" cy="264.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47585768941 at ff2c3eb: 159 s</title></circle>
+<circle cx="2547.5" cy="275.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47590784180 at d70886a: 113 s</title></circle>
+<circle cx="2585.0" cy="276.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47605255688 at 2439ea8: 110 s</title></circle>
+<circle cx="2653.5" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47630799361 at b9cf76f: 117 s</title></circle>
+<circle cx="2715.7" cy="276.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47656574509 at cf23ec5: 109 s</title></circle>
+<circle cx="2720.9" cy="275.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47658814390 at a82f81a: 115 s</title></circle>
+<circle cx="2733.9" cy="275.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47664714735 at 824192e: 114 s</title></circle>
+<circle cx="2743.8" cy="266.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47669303265 at 38afd0f: 151 s</title></circle>
+<circle cx="2749.0" cy="273.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47671729865 at d5944f2: 121 s</title></circle>
+<circle cx="2802.5" cy="267.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47696565265 at b654df4: 147 s</title></circle>
+<circle cx="2815.3" cy="272.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47702570941 at 323ce6d: 125 s</title></circle>
+<circle cx="2846.1" cy="264.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47716937069 at 2e64951: 159 s</title></circle>
+<circle cx="2851.9" cy="272.5" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47719467911 at 6e66826: 126 s</title></circle>
+<circle cx="2867.8" cy="266.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47727422794 at d66c0ed: 152 s</title></circle>
+<circle cx="2897.0" cy="274.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47742150028 at b87f65e: 117 s</title></circle>
+<circle cx="2899.5" cy="274.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47743468907 at 5156e35: 120 s</title></circle>
+<circle cx="2916.3" cy="265.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47752185108 at 8f3513a: 156 s</title></circle>
+<circle cx="2939.3" cy="276.0" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47765036595 at 5071cbb: 112 s</title></circle>
+<circle cx="2981.5" cy="265.2" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47793496467 at 7c7a2f1: 155 s</title></circle>
+<circle cx="3002.3" cy="266.8" r="4" fill="#2a78d6" stroke="#2a78d6" stroke-width="1.5"><title>run 47809274201 at d9dbb02: 149 s</title></circle>
 </g>
 <line x1="64" y1="274.0" x2="478" y2="274.0" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="6 4"/>
 <line x1="522" y1="274.0" x2="800" y2="274.0" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="6 4"/>

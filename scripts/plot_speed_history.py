@@ -14,8 +14,10 @@ committed file, so a chart cannot drift from its data.
 
 "Before" and "now" follow one rule for every main-branch leg: the median of the last 5 successful
 main runs before the pull request that fixed the leg, and the median of the successful main runs
-after the last one (up to 5). `docs/speed.md` quotes those figures, and the sweep figures from
-`sweep_facts`. `scripts/fetch_speed_history.py` re-collects the CSVs.
+after the last one (up to 5). The sweep follows it within its own kinds of run: its "before" is
+the one-runner sweeps on a branch that finished, as the report's Before cell says, and its "now"
+is the sharded runs on `main` after #452. `docs/speed.md` quotes those figures, and the sweep
+figures from `sweep_facts`. `scripts/fetch_speed_history.py` re-collects the CSVs.
 """
 
 from __future__ import annotations
@@ -48,7 +50,11 @@ WIDTH, HEIGHT = 820, 390
 TOP, BOTTOM = 104, 304
 LEFT_X = (64, 478)
 RIGHT_X = (522, 800)
-WINDOW = (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 11, 30, 13, tzinfo=UTC))
+# The window ends where `fetch_speed_history.UNTIL` does.
+WINDOW = (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 12, 7, 11, 30, tzinfo=UTC))
+# Where the data ended before GM-83 added the runs since. The report's sweep history (its runs on
+# `main` up to the 20 min budget, in `sweep_facts`) is the story up to here and does not move.
+HISTORY_END = "2026-11-30T13:00:00Z"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 # The sharded runs from this one on keep the known timeouts in shards of their own: the design the
 # pull request now proposes. Earlier runs tried other designs.
@@ -66,6 +72,10 @@ class Chart:
     budget: float
     unit: str  # "s" or "min": the y axis unit; the CSVs always hold seconds
     fixing_prs: tuple[int, ...] = ()  # the PRs that fixed the leg, for the before/now rule
+    # The sweep's runs come in kinds (`source`) that must not be mixed: its "before" is the finished
+    # one-runner sweeps, and its "now" is the sharded runs on `main`. "" means every run.
+    before_source: str = ""
+    now_source: str = ""
     # Direct labels in the zoomed panel: (run id, text, dx, dy, anchor) from that run's point.
     notes: tuple[tuple[str, str, int, int, str], ...] = ()
 
@@ -109,6 +119,9 @@ CHARTS = (
         "mutmut step on one runner, or start to score across shards; ubuntu-24.04",
         20 * 60,
         "min",
+        (423, 427, 432, 452),
+        before_source="branch-one-runner",
+        now_source="main-sharded",
         notes=(
             ("46318750461", "one runner", -8, 4, "end"),
             ("46342472675", "sharded", 0, -10, "middle"),
@@ -187,7 +200,7 @@ def _day(moment: datetime) -> str:
 def _x_ticks(panel: str) -> list[tuple[datetime, str]]:
     if panel == "left":
         days = [datetime(2026, m, d, tzinfo=UTC) for m, d in ((10, 1), (10, 15), (11, 1), (11, 15))]
-        days.append(datetime(2026, 11, 30, tzinfo=UTC))
+        days.append(datetime(2026, 12, 7, tzinfo=UTC))
         return [(day, _day(day)) for day in days]
     ticks = []
     moment = ZOOM[0]
@@ -276,7 +289,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
             )
             # The tick at each panel's inner edge is anchored inward, so the two never touch.
             anchor = "middle"
-            if name == "left" and when == WINDOW[1].replace(hour=0):
+            if name == "left" and when == WINDOW[1].replace(hour=0, minute=0):
                 anchor = "end"
             elif name == "right" and when == ZOOM[0]:
                 anchor = "start"
@@ -295,7 +308,7 @@ def render(chart: Chart, rows: list[dict[str, str]], markers: list[dict[str, str
             if chart.name not in marker["charts"].split():
                 continue
             when = _when(marker["merged_utc"])
-            if not t0 <= when <= t1 or (name == "left" and ZOOM[0] <= when):
+            if not t0 <= when <= t1 or (name == "left" and ZOOM[0] <= when <= ZOOM[1]):
                 continue
             x = x_of(name, when)
             row = next((i for i, last in enumerate(last_in_row) if x - last > 34), 0)
@@ -421,8 +434,16 @@ def summary() -> dict[str, tuple[float, int, float, int]]:
         ok = [r for r in read_rows(chart.name) if r["run_conclusion"] == "success"]
         first = min(merged[pr] for pr in chart.fixing_prs)
         last = max(merged[pr] for pr in chart.fixing_prs)
-        before = [float(r["seconds"]) for r in ok if _when(r["date_utc"]) < first][-5:]
-        now = [float(r["seconds"]) for r in ok if _when(r["date_utc"]) > last][:5]
+        before = [
+            float(r["seconds"])
+            for r in ok
+            if _when(r["date_utc"]) < first and chart.before_source in ("", r.get("source"))
+        ][-5:]
+        now = [
+            float(r["seconds"])
+            for r in ok
+            if _when(r["date_utc"]) > last and chart.now_source in ("", r.get("source"))
+        ][:5]
         result[chart.name] = (_median(before), len(before), _median(now), len(now))
     return result
 
@@ -443,7 +464,7 @@ def sweep_facts() -> dict[str, list[str]]:
     done = [r for r in sharded if r["run_conclusion"] == "success"]
     current = [r for r in done if r["date_utc"] >= CURRENT_SHARD_DESIGN]
     stopped = [r for r in rows if r["source"] == "main" and r["timed_out"] == "yes"]
-    on_main = [r for r in rows if r["source"] == "main-sharded"]
+    on_main = [r for r in rows if r["source"] == "main-sharded" and r["date_utc"] <= HISTORY_END]
     main_done = [r for r in on_main if r["run_conclusion"] == "success"]
     return {
         "one-runner finished": [

@@ -174,3 +174,58 @@ def test_month_names_do_not_follow_the_locale(plot: ModuleType) -> None:
     from datetime import UTC, datetime
 
     assert plot._day(datetime(2026, 11, 3, tzinfo=UTC)) == "3 Nov"
+
+
+def test_the_report_quotes_the_sweeps_before_and_now_figures(plot: ModuleType) -> None:
+    """The sweep follows the same rule as the other legs, within its own kinds of run: the
+    finished one-runner sweeps are its "before" and the sharded runs on `main` after #452 its
+    "now", never a mix (GM-83)."""
+    before, n_before, now, n_now = plot.summary()["sweep"]
+    assert n_before == 2  # the two one-runner sweeps that tested every mutant
+    assert n_now == 5
+    cells = _row("sweep")
+    facts = plot.sweep_facts()
+    assert cells[1].startswith(" and ".join(facts["one-runner finished"]) + " min, ")
+    fives = [f"{float(r['seconds']) / 60:.1f}" for r in _now_rows(plot)]
+    assert cells[2] == (
+        f"{now / 60:.1f} min, median of the 5 sharded runs on `main` since #452 "
+        f"({', '.join(fives)})"
+    )
+
+
+def _now_rows(plot: ModuleType) -> list[dict[str, str]]:
+    """The first five finished sharded runs on `main` after #452, read from the CSV."""
+    merged = next(m["merged_utc"] for m in plot.read_markers() if m["pr"] == "452")
+    rows = [
+        r
+        for r in plot.read_rows("sweep")
+        if r["source"] == "main-sharded"
+        and r["run_conclusion"] == "success"
+        and r["date_utc"] > merged
+    ]
+    return rows[:5]
+
+
+def test_the_sweeps_history_figures_stop_where_the_data_stopped_before_gm_83(
+    plot: ModuleType,
+) -> None:
+    """Runs added after 2026-11-30 13:00 UTC must not change the report's story of the runs on
+    `main` up to then (`sweep_facts` reads only up to `HISTORY_END`)."""
+    late = [
+        r
+        for r in plot.read_rows("sweep")
+        if r["source"] == "main-sharded" and r["date_utc"] > plot.HISTORY_END
+    ]
+    assert late, "the CSV should hold sharded runs on main after the old end"
+    assert len(plot.sweep_facts()["main sharded finished"]) == 5
+    assert plot.WINDOW[1] > max(plot._when(r["date_utc"]) for r in late)
+
+
+def test_every_marker_is_drawn_in_the_panel_that_covers_its_time(plot: ModuleType) -> None:
+    """A marker inside the zoomed panel's hours is drawn there; every other one is drawn in the
+    whole-window panel, including the ones after the zoomed hours (#452, #503, #527)."""
+    charts = {path.name: text for path, text in plot.render_all().items()}
+    for marker in plot.read_markers():
+        for name in marker["charts"].split():
+            title = f"<title>#{marker['pr']}: {marker['what']}</title>"
+            assert charts[f"speed-{name}.svg"].count(title) == 1, (name, marker["pr"])
