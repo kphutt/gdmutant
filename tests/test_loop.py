@@ -3276,6 +3276,44 @@ def test_a_worker_waiting_on_an_empty_queue_still_sees_the_stop(
         )
 
 
+def test_a_feeder_waiting_on_a_full_queue_still_sees_the_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The twin of the empty-queue case: once every worker has stopped, nothing takes from the
+    # queue again, so a feeder already waiting to put on a full one must see the stop from inside
+    # its wait, or the pool never returns. Here each worker fails only once the feeder waits on a
+    # full queue, so the order is fixed, not raced. A put with no timeout was caught only when
+    # another test's error happened to land while the feeder waited, so a loaded sweep killed it
+    # and a quiet re-test of the same mutant saw it survive (GM-10). The worker's own wait has no
+    # bound of its own: the whole pool is already bounded at 10 s (`_pool_returns_in_time`).
+    root = tmp_path / "p"
+    root.mkdir()
+    sources = {_write(root, "a.gd", _MANY): _MANY}
+    catalog = (TableOperator("gt", {">": (">=",)}),)
+    feeder_waiting = threading.Event()
+
+    class Watched(queue.Queue[Any]):
+        def put(self, item: Any, block: bool = True, timeout: float | None = None) -> None:
+            if self.full():
+                feeder_waiting.set()
+            super().put(item, block, timeout)
+
+    def fail_once_the_feeder_waits(*_args: Any, **_kwargs: Any) -> Any:
+        feeder_waiting.wait()
+        raise OSError("could not write the source back")
+
+    monkeypatch.setattr(
+        loop_mod, "queue", SimpleNamespace(Queue=Watched, Empty=queue.Empty, Full=queue.Full)
+    )
+    monkeypatch.setattr(loop_mod, "_evaluate", fail_once_the_feeder_waits)
+    # Ten mutants, two workers, four queue places: the feeder fills the queue whatever the order.
+    with pytest.raises(OSError, match="could not write the source back"):
+        _run_paths(
+            str(root), sources, ProjectDirRecordingRunner(), ADAPTER, catalog=catalog, jobs=2
+        )
+    assert feeder_waiting.is_set()
+
+
 def test_the_pool_line_counts_only_files_with_mutants_to_run(tmp_path: Path) -> None:
     sources = _pool_project(tmp_path / "p")  # c.gd has no ">" for this catalog to change
     lines: list[str] = []
