@@ -274,7 +274,8 @@ def test_dry_run_notes_that_report_is_ignored(
 # A large diff would otherwise flood the job summary. The cap trims only what the summary shows: the
 # score, the tally, the console summary and the JSON and HTML reports keep every survivor.
 
-_NOTE = "more survivors not shown"
+# The count line in both forms: "+1 more survivor not shown" and "+3 more survivors not shown".
+_NOTE = re.compile(r"\+\d+ more survivors? not shown")
 
 
 def _survivors(count: int) -> MutationRun:
@@ -346,20 +347,20 @@ def test_the_count_of_hidden_survivors_comes_before_the_unreached_pointer() -> N
     whole = job_summary_markdown(run, max_per_file=10)
     assert whole.endswith(f"{pointer}\n\n")
     assert f"\n\n\n{pointer}" not in whole  # one blank line before it, not two
-    assert _NOTE not in whole
+    assert not _NOTE.search(whole)
 
 
 def test_cap_adds_no_note_when_the_survivors_fit_or_exactly_fill_it() -> None:
-    assert _NOTE not in job_summary_markdown(_survivors(2), max_per_file=3)
+    assert not _NOTE.search(job_summary_markdown(_survivors(2), max_per_file=3))
     exact = job_summary_markdown(_survivors(3), max_per_file=3)
-    assert _NOTE not in exact
+    assert not _NOTE.search(exact)
     assert _survivor_headings(exact) == 3
 
 
 def test_cap_is_off_without_a_cap_given() -> None:
     md = job_summary_markdown(_survivors(10))
     assert _survivor_headings(md) == 10
-    assert _NOTE not in md
+    assert not _NOTE.search(md)
 
 
 def test_cap_leaves_the_score_and_tally_unchanged() -> None:
@@ -446,7 +447,7 @@ def test_cap_does_not_apply_without_since(tmp_path: Path, monkeypatch: pytest.Mo
     assert rc == 0
     written = summary.read_text(encoding="utf-8")
     assert _survivor_headings(written) > 7
-    assert _NOTE not in written
+    assert not _NOTE.search(written)
 
 
 def test_cap_leaves_the_console_summary_whole(
@@ -463,7 +464,7 @@ def test_cap_leaves_the_console_summary_whole(
     )
     assert rc == 0
     out = capsys.readouterr().out
-    assert _NOTE not in out
+    assert not _NOTE.search(out)
     listed = out.count("  gap")
     heading = re.search(r"Survivors \((\d+)\)", out)
     assert heading is not None
