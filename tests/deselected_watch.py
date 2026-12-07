@@ -82,7 +82,7 @@ class CodeWatch:
 
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
-        self._prefix = os.path.normcase(str(self.root)) + os.sep
+        self._prefix = os.path.join(os.path.normcase(str(self.root)), "")
         self.seen: dict[CodeType, None] = {}
         self._tool: int | None = None
 

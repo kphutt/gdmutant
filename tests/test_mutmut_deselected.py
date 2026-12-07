@@ -10,6 +10,7 @@ so they start no process of their own.
 from __future__ import annotations
 
 import ast
+import os
 import sys
 import threading
 from collections.abc import Iterator
@@ -136,8 +137,19 @@ def test_the_watch_never_matches_a_name_that_is_not_an_absolute_path() -> None:
     for f in functions:
         assert callable(f)
         f()
-    ran = watch.stop()  # the watch's own code is under the repository root too
+    ran = watch.stop()  # the watch's own code can be under the working directory too
     assert not any(entry.endswith(" f") for entry in ran), ran
+
+
+def test_the_watch_matches_code_when_its_root_is_a_filesystem_root() -> None:
+    # A root that already ends in a separator (`/`, `C:\`) must not get a second one, or no
+    # name could ever start with the prefix.
+    anchor = Path(Path.cwd().anchor)
+    watch = CodeWatch(anchor)
+    assert watch._prefix == os.path.normcase(str(anchor)), watch._prefix
+    name = str(anchor / "somewhere" / "module.py")
+    code = compile("x = 1", name, "exec")
+    assert watch._under_root(code)
 
 
 def test_the_watch_sees_a_generator_started_before_it_and_resumed_during_it(
