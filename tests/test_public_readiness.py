@@ -2229,6 +2229,27 @@ def test_the_name_anywhere_else_is_still_a_hit(tree: Path, line: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        "thanks to Widgeteer/Alice for the idea\n",
+        "ask widgeteer/ the maintainer\n",
+        "the owner widgeteer said\n",
+        "un-\ncopyright 2026 widgeteer\n",
+    ],
+)
+def test_the_accepted_edges_are_not_a_hit(tree: Path, text: str) -> None:
+    """Four named limits of the roles, accepted on purpose and pinned here.
+
+    A slash after the name reads as an owner path, a prose "owner" before the name reads as a
+    publisher table's owner row, and a hyphenated line join can make a lookalike prefix read as
+    the copyright role. None of these is a bug the roles hide by accident. If a later change
+    tightens one, this test fails, and the change is then a deliberate one.
+    """
+    planted = _plant(tree, "docs/where.md", text)
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "ask the repository owner\nWidgeteer before you cut a release\n",
         "# Ask the owner\n# Widgeteer knows why this is here\n",
         "Copyright 2026\nWidgeteer wrote this part\n",
