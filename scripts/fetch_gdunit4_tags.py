@@ -118,7 +118,6 @@ def fetch_objects(upstream: str, pins: dict[str, str], objects: Path) -> None:
                     f"upstream tag {tag} resolves to {got or 'nothing'}, not the pinned {sha}. "
                     "If the pin moved on purpose, update PINS; if not, do not trust this download."
                 )
-        objects.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(staging / "objects", objects, dirs_exist_ok=True)
 
 

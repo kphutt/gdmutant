@@ -54,11 +54,16 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _build_upstream(root: Path) -> dict[str, str]:
-    """``root/upstream``: tag v1 holds ``old.gd``, tag v2 holds ``new.gd``. Returns the pins."""
+    """``root/upstream``: tag v1 holds ``old.gd``, tag v2 holds ``new.gd``. Returns the pins.
+
+    v1 has a parent, an empty commit named in ``root/zero-commit``, which a depth-1 fetch of the
+    two tags must not bring along."""
     repo = root / "upstream"
     src = repo / ADDON_SRC
     src.mkdir(parents=True)
     _git(repo, "init", "-q")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "zero")
+    (root / "zero-commit").write_bytes(_git(repo, "rev-parse", "HEAD").encode())
     (src / "old.gd").write_bytes(_V1_CONTENT)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "one")
@@ -73,10 +78,12 @@ def _build_upstream(root: Path) -> dict[str, str]:
 
 def _build_stores(root: Path) -> dict[str, str]:
     """The fake upstream, plus the object store a fetch of it leaves (``root/loose``) and the same
-    objects packed (``root/packed``). Built once per process; returns the pins."""
+    objects packed (``root/packed``), and v1's root tree in ``root/v1-tree``. Built once per
+    process; returns the pins."""
     import fetch_gdunit4_tags as fetch
 
     pins = _build_upstream(root)
+    (root / "v1-tree").write_bytes(_git(root / "upstream", "rev-parse", "v1^{tree}").encode())
     fetch.fetch_objects((root / "upstream").as_uri(), pins, root / "loose")
     packer = root / "packer.git"
     fetch.assemble(root / "loose", packer, pins)
@@ -134,6 +141,31 @@ def test_a_fetched_store_builds_a_clone_the_dogfood_reads_at_each_tag(
     assert (clone / "shallow").read_bytes() == "".join(
         sha + "\n" for sha in sorted(pins.values())
     ).encode("ascii")
+
+
+def test_the_fetch_takes_the_tag_commits_and_not_their_history(
+    stores: tuple[Path, dict[str, str]],
+) -> None:
+    root, pins = stores
+    loose = root / "loose"
+
+    def stored(sha: str) -> bool:
+        return (loose / sha[:2] / sha[2:]).is_file()
+
+    # The store is loose here (a fetch this small is not packed), so a missing file means a
+    # missing object.
+    assert all(stored(sha) for sha in pins.values())
+    assert not stored((root / "zero-commit").read_bytes().decode())
+
+
+def test_a_clone_git_cannot_create_fails_with_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch = _script(monkeypatch, "fetch_gdunit4_tags")
+    (tmp_path / "objects").mkdir()
+    (tmp_path / "a-file").write_bytes(b"")
+    with pytest.raises(fetch.CloneError, match="git init failed"):
+        fetch.assemble(tmp_path / "objects", tmp_path / "a-file" / "clone.git", {"v1": "0" * 40})
 
 
 def test_a_packed_store_builds_the_same_clone(
@@ -205,6 +237,17 @@ def test_a_store_without_a_pinned_commit_fails(
     other = {**pins, "v2": "1" * 40}
     with pytest.raises(fetch.CloneError, match="is not there"):
         fetch.assemble(root / "loose", tmp_path / "clone.git", other)
+
+
+def test_a_pin_that_names_a_tree_not_a_commit_fails(
+    stores: tuple[Path, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git will point a ref at any object it has; the clone's tags must point at commits."""
+    fetch = _script(monkeypatch, "fetch_gdunit4_tags")
+    root, pins = stores
+    tree = (root / "v1-tree").read_bytes().decode()
+    with pytest.raises(fetch.CloneError, match="is not a commit"):
+        fetch.assemble(root / "loose", tmp_path / "clone.git", {**pins, "v1": tree})
 
 
 def test_a_store_that_names_other_object_stores_is_refused(

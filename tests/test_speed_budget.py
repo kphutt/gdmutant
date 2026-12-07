@@ -147,13 +147,14 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     ),
     (
         "2026-12-07",
-        {"posix": (364, 2, 68), "nt": (364, 2, 68)},
-        "GM-93: 39 more git calls by tests and 20 more once per process. The script that builds "
+        {"posix": (368, 2, 71), "nt": (368, 2, 71)},
+        "GM-93: 43 more git calls by tests and 23 more once per process. The script that builds "
         "CI's gdUnit4 dogfood clone is checked against real git, because only a real git shows "
-        "that a moved tag fails the fetch and that git fsck rejects a cached object store with a "
-        "changed byte, loose or packed. A template built once per process (20 calls) makes a "
-        "fake upstream, fetches it and packs a copy; each test that builds a clone from a store "
-        "pays that build's 6 calls (init, two ref writes, two tag reads, fsck).",
+        "that a moved tag fails the fetch, that a depth-1 fetch leaves the tags' history out, "
+        "and that git fsck rejects a cached object store with a changed byte, loose or packed. "
+        "A template built once per process (23 calls) makes a fake upstream, fetches it and "
+        "packs a copy; each test that builds a clone from a store pays that build's 6 calls "
+        "(init, two ref writes, two tag reads, fsck).",
     ),
 )
 
