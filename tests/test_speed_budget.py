@@ -50,7 +50,7 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeGuard
 
 import launch_budget
 import pytest
@@ -958,40 +958,48 @@ _WAIT_PLACES = {"wait": 0, "wait_for": 1, "communicate": 1}
 #: The `subprocess` functions that wait for the child they start. Their bound is ``timeout=``,
 #: which they take only by keyword.
 _SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
-#: The clocks a polling deadline is set from, as ``<clock>() + seconds``.
-_CLOCKS = frozenset(
-    {"time.monotonic", "time.perf_counter", "time.time", "monotonic", "perf_counter"}
-)
+#: The `time` clocks a polling deadline is set from, as ``<clock>() + seconds``.
+_CLOCKS = frozenset({"monotonic", "perf_counter", "time"})
 
 
-def _subprocess_spellings(tree: ast.Module) -> set[str]:
-    """How `tree` spells a call to one of `_SUBPROCESS_WAITS`, read off its own imports, so
-    ``import subprocess as sp`` and ``from subprocess import run`` are found, and a ``run`` from
-    elsewhere is not."""
+def _spellings(tree: ast.Module, module: str, functions: frozenset[str]) -> set[str]:
+    """How `tree` spells a call to one of `functions` from `module`, read off its own imports, so
+    ``import subprocess as sp`` and ``from time import time`` are found, and a same-named function
+    from elsewhere is not."""
     spellings: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "subprocess":
-                    bound = alias.asname or "subprocess"
-                    spellings.update(f"{bound}.{function}" for function in _SUBPROCESS_WAITS)
-        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                if alias.name == module:
+                    bound = alias.asname or module
+                    spellings.update(f"{bound}.{function}" for function in functions)
+        elif isinstance(node, ast.ImportFrom) and node.module == module:
             spellings.update(
-                alias.asname or alias.name
-                for alias in node.names
-                if alias.name in _SUBPROCESS_WAITS
+                alias.asname or alias.name for alias in node.names if alias.name in functions
             )
     return spellings
 
 
-def _bounds_of(node: ast.AST, spellings: set[str], path: Path) -> list[ast.expr]:
-    """The bounds `node` sets: the seconds of a clock deadline, or the timeout a wait is given.
-    A splat (``*args`` up to the bound's place, or any ``**opts``) may carry the bound out of
-    sight, so it fails with file and line rather than count as no bound."""
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        for clock, seconds in ((node.left, node.right), (node.right, node.left)):
-            if isinstance(clock, ast.Call) and ast.unparse(clock.func) in _CLOCKS:
-                return [seconds]
+def _is_sum(node: ast.AST) -> TypeGuard[ast.BinOp]:
+    return isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+
+
+def _terms(node: ast.expr) -> list[ast.expr]:
+    """The terms of a ``+`` chain, however it is grouped: ``a + (b + c)`` gives ``a, b, c``."""
+    if _is_sum(node):
+        return [*_terms(node.left), *_terms(node.right)]
+    return [node]
+
+
+def _bounds_of(node: ast.AST, spellings: set[str], clocks: set[str], path: Path) -> list[ast.expr]:
+    """The bounds `node` sets: the timeout a wait is given, or, for a whole ``+`` chain with a
+    clock call among its terms, every other term. A splat (``*args`` up to the bound's place, or
+    any ``**opts``) may carry the bound out of sight, so it fails with file and line rather than
+    count as no bound."""
+    if _is_sum(node):
+        terms = _terms(node)
+        clock = [t for t in terms if isinstance(t, ast.Call) and ast.unparse(t.func) in clocks]
+        return [t for t in terms if not any(t is c for c in clock)] if clock else []
     if not isinstance(node, ast.Call):
         return []
     func = node.func
@@ -1015,7 +1023,9 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
     """Seconds of wait bounds (`_bounds_of`) in every file under `tests` the suite's ratchet counts
     (`_measured_sources`), and how many met each `_PASSED_ON_BOUNDS` entry. A wait bound is the
     timeout of a ``wait``, ``wait_for`` or ``communicate`` call or of a `subprocess` call that
-    waits for its child, or the seconds of a ``<clock>() + seconds`` deadline. A bound counts as
+    waits for its child, or the seconds of a ``<clock>() + seconds`` deadline, where the clock is
+    a `time` function found through the file's imports and every other term of the ``+`` chain
+    counts. A bound counts as
     `_amount` reads it: a literal, a parameter's ``parametrize`` cases, or a module constant; one
     it cannot read fails with its file and line, unless it is a listed pass-through.
 
@@ -1028,9 +1038,20 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         owners = _owners(tree)
         numbers = _module_numbers(tree)
-        spellings = _subprocess_spellings(tree)
+        spellings = _spellings(tree, "subprocess", _SUBPROCESS_WAITS)
+        clocks = _spellings(tree, "time", _CLOCKS)
+        # A sum inside a larger sum is read as part of the whole chain, never on its own.
+        inner = {
+            id(side)
+            for n in ast.walk(tree)
+            if _is_sum(n)
+            for side in (n.left, n.right)
+            if _is_sum(side)
+        }
         for node in ast.walk(tree):
-            values = _bounds_of(node, spellings, path)
+            if id(node) in inner:
+                continue
+            values = _bounds_of(node, spellings, clocks, path)
             owner = owners.get(id(node))
             for value in values:
                 key = (path.name, owner.name if owner else "", ast.unparse(value))
@@ -1994,9 +2015,48 @@ def test_a_deadline_set_from_a_clock_counts_its_seconds(tmp_path: Path) -> None:
     assert _literal_wait_bounds(tmp_path) == 38.75
 
 
+def test_a_deadline_with_several_added_terms_counts_each_of_them_once(tmp_path: Path) -> None:
+    """The whole ``+`` chain around a clock is the deadline: every term but the clock counts,
+    however the chain is grouped, and its inner sums are not counted a second time."""
+    source = (
+        "import time\n"
+        "GRACE = 5\n"
+        "def test_a():\n"
+        "    d = time.monotonic() + 30 + GRACE\n"
+        "    e = 2 + (time.monotonic() + 3)\n"
+        "    f = 1 + time.monotonic() + 4\n"
+        "    g = (6 + 7) + time.monotonic()\n"
+        "    h = 100 + 200\n"
+    )
+    (tmp_path / "test_deadlines.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 58.0
+
+
+def test_clocks_are_found_through_the_files_own_imports(tmp_path: Path) -> None:
+    """As with `subprocess`, the imports decide which names are clocks: an alias counts, and a
+    clock-like name from another module does not."""
+    source = (
+        "import time as clock\n"
+        "from time import time as now, monotonic\n"
+        "from fake import perf_counter\n"
+        "def test_a():\n"
+        "    a = clock.monotonic() + 30\n"
+        "    b = now() + 2\n"
+        "    c = monotonic() + 1\n"
+        "    d = clock.perf_counter() + 4\n"
+        "    e = clock.time() + 8\n"
+        "    f = perf_counter() + 100\n"
+        "    g = time.monotonic() + 100\n"
+        "    h = other.monotonic() + 100\n"
+    )
+    (tmp_path / "test_clocks.py").write_text(source)
+    assert _literal_wait_bounds(tmp_path) == 45.0
+
+
 @pytest.mark.parametrize(
     ("line", "why"),
     [
+        ("deadline = time.monotonic() + 30 + limit", "is not a literal number"),
         ("subprocess.run(cmd, timeout=limit)", "is not a literal number"),
         ("child.communicate(timeout=limit)", "is not a literal number"),
         ("child.communicate(b'', limit)", "is not a literal number"),
