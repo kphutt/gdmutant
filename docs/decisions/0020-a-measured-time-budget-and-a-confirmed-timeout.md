@@ -327,7 +327,7 @@ The 2026-11-29 correction said "the one tool that was checked". That overstated 
 What was read was one tool's documentation page,
 [its command-line options](https://infection.github.io/guide/command-line-options.html). Nobody ran
 the tool, so nothing is claimed about how it behaves beyond what that page says. The wording of the
-earlier correction was edited in place in three spots: its opening sentence now says one tool's
+earlier correction was edited in place in three spots: its opening sentence now names one tool's
 documentation page as its source (it said "the tools' own pages"), it now reads "the one tool whose
 documentation was read", and it now says "the other three tools were not read" (it said
 "re-checked"). The pointer in Context names this correction too. The decision stands.
