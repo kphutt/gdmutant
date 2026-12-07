@@ -82,9 +82,15 @@ def _project(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The command line's runner and marker, swapped for in-process fakes. Which suite runs is
-    picked by what the project holds."""
-    target = _project(tmp_path) / "t.gd"
+    """The command line's runner and marker, swapped for in-process fakes, for the project in this
+    test's own folder."""
+    _install_fakes(monkeypatch, _project(tmp_path))
+
+
+def _install_fakes(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Swap the command line's runner and marker for in-process fakes. Which suite runs is picked
+    by what the project at `root` holds."""
+    target = root / "t.gd"
 
     def runner(command: list[str], timeout: float) -> Any:
         if target.exists():
@@ -125,38 +131,94 @@ def _argv(tmp_path: Path, case: str) -> list[str]:
     return ["run", *make(root), "--project", str(root), *_COMMAND, *extra]
 
 
-def _slices(tmp_path: Path, n: int, case: str = "two files, coverage off") -> list[Path]:
-    """Save one baseline, then run each of the n slices loading it, each writing its --json
-    report. The reports, in slice order."""
-    argv = _argv(tmp_path, case)
-    baseline = tmp_path / f"baseline-{n}.json"
-    assert main([*argv, "--save-baseline", str(baseline)]) == 0
-    reports = []
-    for k in range(1, n + 1):
-        report = tmp_path / f"shard-{n}-{k}.json"
-        slice_argv = [*argv, "--shard", f"{k}/{n}", "--load-baseline", str(baseline)]
-        assert main([*slice_argv, "--json", str(report)]) == 0
-        reports.append(report)
-    return reports
+_OFF = "two files, coverage off"
 
 
-def _whole(tmp_path: Path, case: str) -> str:
-    """The report text of an unsharded run of the same mutants."""
-    whole = tmp_path / "whole.json"
-    assert main([*_argv(tmp_path, case), "--json", str(whole)]) == 0
-    return whole.read_text(encoding="utf-8")
+class _Runs:
+    """Each case's unsharded run and its slices, each run at most once by one `_Runs`.
+
+    Each case has a project folder of its own, because the fakes pick the suite by what the project
+    holds. All the slices of a case load the one baseline that case saved, as a sharded CI run
+    does."""
+
+    def __init__(self, factory: pytest.TempPathFactory) -> None:
+        self._factory = factory
+        self._folders: dict[str, Path] = {}
+        self._wholes: dict[str, str] = {}
+        self._baselines: dict[str, Path] = {}
+        self._slices: dict[tuple[str, int], list[Path]] = {}
+
+    def _folder(self, case: str) -> Path:
+        if case not in self._folders:
+            self._folders[case] = self._factory.mktemp("case")
+        return self._folders[case]
+
+    def _main(self, case: str, argv: list[str]) -> None:
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            _install_fakes(monkeypatch, _project(self._folder(case)))
+            assert main([*_argv(self._folder(case), case), *argv]) == 0
+
+    def whole(self, case: str) -> str:
+        """The report text of an unsharded run of the case's mutants."""
+        if case not in self._wholes:
+            whole = self._folder(case) / "whole.json"
+            self._main(case, ["--json", str(whole)])
+            self._wholes[case] = whole.read_text(encoding="utf-8")
+        return self._wholes[case]
+
+    def slices(self, case: str, n: int) -> list[Path]:
+        """Run each of the n slices loading the case's one saved baseline, each writing its --json
+        report. The reports, in slice order."""
+        if case not in self._baselines:
+            baseline = self._folder(case) / "baseline.json"
+            self._main(case, ["--save-baseline", str(baseline)])
+            self._baselines[case] = baseline
+        if (case, n) not in self._slices:
+            reports = []
+            for k in range(1, n + 1):
+                report = self._folder(case) / f"shard-{n}-{k}.json"
+                load = ["--shard", f"{k}/{n}", "--load-baseline", str(self._baselines[case])]
+                self._main(case, [*load, "--json", str(report)])
+                reports.append(report)
+            self._slices[case, n] = reports
+        return self._slices[case, n]
+
+
+@pytest.fixture
+def runs(tmp_path_factory: pytest.TempPathFactory) -> _Runs:
+    """Runs of this test's own, for a test whose assertions are about what the runs wrote.
+
+    mutmut picks the tests to run against a mutant by which tests called the mutated function in its
+    stats run, and a run made once and read by many tests counts only for the test that made it.
+    So a test that checks a run's output makes its own runs, or a mutant there would skip it."""
+    return _Runs(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def shared_runs(tmp_path_factory: pytest.TempPathFactory) -> _Runs:
+    """Runs made once a module, only for the refusal tests below, which check what the merge says
+    about reports and break copies of them (`_copies`), never the shared files. mutmut starts a new
+    session for every mutant, so these are still made under that mutant. Making them in each of
+    those tests' setup was most of the cost of every mutant in the command line's run path, and
+    mutmut's cost of a test leaves its setup out, so it ran those tests first."""
+    return _Runs(tmp_path_factory)
+
+
+def _copies(reports: list[Path], folder: Path) -> list[Path]:
+    """Copies of shared reports in a test's own folder, under the same names, to edit."""
+    return [Path(shutil.copy(report, folder / report.name)) for report in reports]
 
 
 # --- the row's promise ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("case", list(_CASES))
-@pytest.mark.parametrize("n", [1, 2, 3, 7, 25])
-@pytest.mark.usefixtures("fakes")
+# 12 is one more slice than the largest case has mutants (11), so every case has an empty slice.
+@pytest.mark.parametrize("n", [1, 2, 3, 7, 12])
 def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int, case: str
+    tmp_path: Path, runs: _Runs, n: int, case: str
 ) -> None:
-    whole = _whole(tmp_path, case)
+    whole = runs.whole(case)
     statuses = {m["status"] for f in json.loads(whole)["files"].values() for m in f["mutants"]}
     assert {"Killed", "Survived"} <= statuses  # a merge that mixed them up would show
     if case == "coverage analysis on":
@@ -170,13 +232,13 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
             for m in f["mutants"]
         }
         assert kept == {2, 4}  # some of f.gd's mutants, not all of them
-    reports = _slices(tmp_path, n, case)
+    reports = runs.slices(case, n)
     sizes = [
         sum(len(f["mutants"]) for f in json.loads(r.read_text(encoding="utf-8"))["files"].values())
         for r in reports
     ]
     assert max(sizes) - min(sizes) <= 1 and sum(sizes) > 5
-    if n == 25:
+    if n == 12:
         assert 0 in sizes  # more slices than mutants: an empty slice is still a slice
     merged = tmp_path / "merged.json"
     argv = ["merge-reports", *map(str, reports), "--json", str(merged)]
@@ -184,12 +246,9 @@ def test_merging_the_slices_that_shared_a_saved_baseline_gives_the_unsharded_rep
     assert merged.read_text(encoding="utf-8") == whole
 
 
-@pytest.mark.usefixtures("fakes")
-def test_the_order_the_reports_are_given_in_does_not_matter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    whole = _whole(tmp_path, "two files, coverage off")
-    reports = _slices(tmp_path, 3)
+def test_the_order_the_reports_are_given_in_does_not_matter(tmp_path: Path, runs: _Runs) -> None:
+    whole = runs.whole(_OFF)
+    reports = runs.slices(_OFF, 3)
     merged = tmp_path / "merged.json"
     argv = ["merge-reports", *map(str, reversed(reports)), "--json", str(merged)]
     assert main(argv) == 0
@@ -204,11 +263,10 @@ def _read(path: Path) -> dict[str, Any]:
     return data
 
 
-@pytest.mark.usefixtures("fakes")
 def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    runs: _Runs,
 ) -> None:
-    first, second = (_read(r) for r in _slices(tmp_path, 2))
+    first, second = (_read(r) for r in runs.slices(_OFF, 2))
     assert first["config"] == {
         KEY: {
             "version": __version__,
@@ -231,15 +289,12 @@ def test_a_slice_says_which_it_is_and_what_it_ran_under_and_a_whole_run_does_not
     assert {f["language"] for f in first["files"].values()} == {"gdscript"}
     held = [m for r in (first, second) for f in r["files"].values() for m in f["mutants"]]
     assert first["config"][KEY]["mutants"] == len(held)
-    assert "config" not in json.loads(_whole(tmp_path, "two files, coverage off"))
+    assert "config" not in json.loads(runs.whole(_OFF))
 
 
-@pytest.mark.usefixtures("fakes")
-def test_a_slices_mutant_keeps_the_id_the_whole_run_gives_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    whole = json.loads(_whole(tmp_path, "two files, coverage off"))
-    for report in _slices(tmp_path, 3):
+def test_a_slices_mutant_keeps_the_id_the_whole_run_gives_it(runs: _Runs) -> None:
+    whole = json.loads(runs.whole(_OFF))
+    for report in runs.slices(_OFF, 3):
         for name, entry in _read(report)["files"].items():
             ids = [m["id"] for m in entry["mutants"]]
             by_id = {m["id"]: m for m in whole["files"][name]["mutants"]}
@@ -355,11 +410,11 @@ def test_a_slice_of_a_run_whose_diff_touched_nothing_starts_no_process(
 
 
 @pytest.fixture
-def three(tmp_path: Path, fakes: None) -> list[Path]:
-    """The three slice reports of one run, to break in the tests below. Each report names its files
-    by full path, so the files are renamed to their short names in all three alike, which leaves a
-    set that still merges and messages short enough to read."""
-    return [_short_names(report) for report in _slices(tmp_path, 3)]
+def three(tmp_path: Path, shared_runs: _Runs) -> list[Path]:
+    """Copies of the three slice reports of one run, to break in the tests below. Each report names
+    its files by full path, so the files are renamed to their short names in all three alike, which
+    leaves a set that still merges and messages short enough to read."""
+    return [_short_names(report) for report in _copies(shared_runs.slices(_OFF, 3), tmp_path)]
 
 
 def _short_names(report: Path) -> Path:
@@ -510,9 +565,9 @@ def test_a_slice_from_another_version_is_refused(three: list[Path]) -> None:
 
 
 def test_slices_of_different_splits_are_refused_and_each_is_named(
-    tmp_path: Path, three: list[Path]
+    tmp_path: Path, three: list[Path], shared_runs: _Runs
 ) -> None:
-    two = [_short_names(report) for report in _slices(tmp_path, 2)]
+    two = [_short_names(report) for report in _copies(shared_runs.slices(_OFF, 2), tmp_path)]
     problems = _refused([three[0], two[1]])
     assert problems[0] == (
         "the reports split the run into different numbers of shards: "
