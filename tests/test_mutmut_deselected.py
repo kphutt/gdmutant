@@ -152,6 +152,19 @@ def test_the_watch_matches_code_when_its_root_is_a_filesystem_root() -> None:
     assert watch._under_root(code)
 
 
+def test_the_watch_does_not_match_a_sibling_directory_that_shares_the_roots_name(
+    tmp_path: Path,
+) -> None:
+    # Without the trailing separator in the prefix, `pkg_extra` would read as being under `pkg`.
+    root = tmp_path / "pkg"
+    root.mkdir()
+    watch = CodeWatch(root)
+    inside = compile("x = 1", str(root / "m.py"), "exec")
+    sibling = compile("x = 1", str(tmp_path / "pkg_extra" / "m.py"), "exec")
+    assert watch._under_root(inside)
+    assert not watch._under_root(sibling)
+
+
 def test_the_watch_sees_a_generator_started_before_it_and_resumed_during_it(
     tmp_path: Path,
 ) -> None:
