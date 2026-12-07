@@ -653,7 +653,8 @@ def _matches_in(
     """Every place `pattern` hits in one tracked file: its name first, then its text.
 
     A hit that lies wholly inside a span of `allowed`, found in the same projection the hit came
-    from, is left out. A hit that only exists after joining lines has no span of its own to hide in.
+    from, is left out. A hit that only exists after joining lines has no span of its own to hide in,
+    and a role that began on an earlier line than the hit hides nothing.
     """
     rel = path.relative_to(REPO_ROOT).as_posix()
     found: list[Match] = []
@@ -673,9 +674,16 @@ def _matches_in(
         projection = _projection(lines, joiner)
         spans = [role.span() for role in allowed.finditer(projection.text)] if allowed else []
         for match in pattern.finditer(projection.text):
-            if any(start <= match.start() and match.end() <= end for start, end in spans):
-                continue
             number = projection.line_of[match.start()]
+            # A role hides a hit only when it starts on the hit's own line. One that began on an
+            # earlier line reached the hit only across the joined line break.
+            if any(
+                start <= match.start()
+                and match.end() <= end
+                and projection.line_of[start] == number
+                for start, end in spans
+            ):
+                continue
             key = (number, match.group(0))
             if key in seen:
                 continue
@@ -2099,6 +2107,22 @@ def test_the_owners_public_roles_are_not_a_hit(tree: Path, line: str) -> None:
 )
 def test_the_name_anywhere_else_is_still_a_hit(tree: Path, line: str) -> None:
     planted = _plant(tree, "docs/where.md", line + "\n")
+    assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ask the repository owner\nWidgeteer before you cut a release\n",
+        "# Ask the owner\n# Widgeteer knows why this is here\n",
+        "Copyright 2026\nWidgeteer wrote this part\n",
+        "| Owner | `widgeteer` |\nWidgeteer set this up by hand\n",
+    ],
+)
+def test_a_name_opening_a_line_is_not_hidden_by_a_role_on_the_line_before(
+    tree: Path, text: str
+) -> None:
+    planted = _plant(tree, "docs/where.md", text)
     assert _identity_hits("Widgeteer", "widgeteer", [planted]) != []
 
 
