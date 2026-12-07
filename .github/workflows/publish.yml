@@ -477,8 +477,10 @@ jobs:
 
   # --- Guard 6: both Godot self-tests, live -------------------------------------
   # Mirrors ci.yml's selftest-godot-run / selftest-gut-run steps, minus the path filter (release
-  # time always runs the full suite — there is no "docs-only tag" worth optimizing for) and minus
-  # the report-upload artifact (nothing downstream reads it here; pass/fail is all that matters).
+  # time always runs the full suite — there is no "docs-only tag" worth optimizing for), minus
+  # the report-upload artifact (nothing downstream reads it here; pass/fail is all that matters),
+  # and minus the gdUnit4 dogfood and the download caches (CI-only: a release downloads each
+  # addon fresh, and the README's "Verified at every release" row names only the pinned gdUnit4).
   # The GdUnit4 job runs the same Godot matrix as ci.yml's worker, so every version the README lists
   # under "Verified at every release" is verified at every release; GUT stays on the latest, as in
   # ci.yml (the pinned GUT supports 4.7.x only). `publish-pypi` needs this job, and a matrix job in

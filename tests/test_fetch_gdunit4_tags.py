@@ -168,6 +168,26 @@ def test_a_clone_git_cannot_create_fails_with_why(
         fetch.assemble(tmp_path / "objects", tmp_path / "a-file" / "clone.git", {"v1": "0" * 40})
 
 
+def test_a_staging_repository_git_cannot_create_fails_with_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fetch's staging repository lives in a fresh temp folder, so git refusing to create it
+    is stood in for: the first ``git init`` answers as a failed one would, and nothing runs."""
+    fetch = _script(monkeypatch, "fetch_gdunit4_tags")
+    real = fetch._git
+
+    def refuse_init(*args: str) -> subprocess.CompletedProcess[str]:
+        if args[0] == "init":
+            return subprocess.CompletedProcess(["git", *args], 128, "", "cannot create")
+        result: subprocess.CompletedProcess[str] = real(*args)
+        return result
+
+    monkeypatch.setattr(fetch, "_git", refuse_init)
+    with pytest.raises(fetch.CloneError, match="git init failed: cannot create"):
+        fetch.fetch_objects("file:///nowhere", {"v1": "0" * 40}, tmp_path / "objects")
+    assert not (tmp_path / "objects").exists()
+
+
 def test_a_packed_store_builds_the_same_clone(
     stores: tuple[Path, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

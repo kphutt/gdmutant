@@ -157,10 +157,11 @@ jobs:
 
       # --- Path filter: does this PR touch anything the real-Godot self-tests could care about? ----
       # Consumed by both self-test worker jobs below via `needs.secret-scan.outputs.godot`.
-      # "Godot-relevant" = source, tests, the corpus fixture, the addon-install scripts the worker
-      # jobs run, locked deps, or this workflow file itself. A docs-only PR (README, ROADMAP,
-      # decisions/) changes none of these, so the heavy jobs can be skipped. The filter list is
-      # byte-for-byte the one from the standalone `changes` job this replaces.
+      # "Godot-relevant" = source, tests, the corpus fixture, every script the worker jobs run
+      # (the addon installers and the gdUnit4 clone builder), locked deps, or this workflow file
+      # itself. A docs-only PR (README, ROADMAP, decisions/) changes none of these, so the heavy
+      # jobs can be skipped. The list started as the one from the standalone `changes` job this
+      # replaces, plus every script the workers run.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
