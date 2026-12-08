@@ -111,8 +111,8 @@ def test_a_real_version_tag_derives_the_matching_pypi_release(
 
 
 def test_a_sha_pin_falls_back_to_git_install(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The documented, recommended way to pin (README/guide both show a commit SHA). PyPI has no
-    # notion of an arbitrary commit, so this must still work via git-install, with no config.
+    # A commit-ID pin, allowed where a policy requires one (the guide's Pinning section). PyPI
+    # has no notion of an arbitrary commit, so this must still work via git-install, no config.
     sha = "05728864a1c9330d632e2aab2348ff4442f3d61d"
     cmd, code = _resolve(monkeypatch, GDMUTANT_ACTION_REF=sha)
     assert code == 0
