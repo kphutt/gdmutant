@@ -296,7 +296,11 @@ Closes #377
 3. Move each closed row to the top of the archive, with the PR number and the full commit hash. For an
    outside contributor's PR, also credit them by @handle in What wrapped up. A PR with no `Closes:`
    line at all is a finding: report it in the sync PR body. Drop each archived row's ID from its
-   feature's Rows cell.
+   feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
+   in the PR's "Features for review" list, and hold the PR until they do. In the same PR, add its
+   line under `## Features done` in `gdmutant-notes.md` (the date, the feature name, the IDs of the
+   rows it shipped, and the PR or check that showed the Done when holds) and remove its row from
+   the Features table.
 4. If a tag now contains a row's commit (`git merge-base --is-ancestor <commit> <tag>`), set the
    row's Release cell to that version's CHANGELOG heading.
 5. Mirror In progress from our own open PRs: read `gh pr list --state open --json number,body,author`
@@ -320,6 +324,11 @@ Closes #377
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
 8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, backlog status only`
    and `Closes: none, a sync with no row of its own`. Only one sync PR is open at a time.
+   If the sync adds, changes, reorders or finishes a feature, the body starts with a short
+   "Features for review" list: each feature, what changed and why. The body also carries the line
+   `Rules block from kphutt/skills backlogs at <sha>`, naming the kit commit that
+   `gdmutant-backlog.md`'s rules block and `scripts/check_backlog.py` copy. That sha goes in the PR
+   body only, never in the squash commit message.
    A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
    lines, and `check_backlog.py` passing), not for wording or style.
 

@@ -1,7 +1,7 @@
 """The leg report: each speed leg with a budget, slowest first, warning when one is over.
 
 Each leg is one timed part of gdmutant's own checks (see docs/speed.md). Its budget is read from
-the one place budgets live, the "Budget" column of the leg table in the Decisions section of
+the one place budgets live, the "Budget" column of the leg table in the Speed budgets section of
 `gdmutant-notes.md`. Nothing here restates a budget.
 
 Timing is too noisy to gate on (20 back-to-back runs on a loaded Windows machine spread 1.7x to
