@@ -343,6 +343,12 @@ pass your own commit message: GitHub's default squash message adds a `Co-authore
 trailer itself. Set it on the merge command (`gh merge-safe <pr> --squash --body …` where that
 alias is installed), and merge only once every review thread is resolved.
 
+After `gh merge-safe` succeeds, run `git pull --ff-only` in the main checkout, then
+`git worktree remove <the PR's worktree>` from it. Never pass `--force`. Remove the worktree only
+when `git status` there is clean, its PR reads merged, and its `HEAD` (`git rev-parse HEAD`)
+equals the PR's final head (`gh pr view <pr> --json headRefOid`). A worktree that fails any of
+these stays, and your report names it.
+
 ## Release notes
 
 Facts about this repo for the scripts that check release notes and CHANGELOG entries.
