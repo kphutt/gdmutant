@@ -39,7 +39,6 @@ jobs:
           import re
           import sys
           import time
-          import urllib.error
           import urllib.request
 
           text = open(".github/workflows/action-published.yml", encoding="utf-8").read()
@@ -52,7 +51,7 @@ jobs:
                   urllib.request.urlopen(url, timeout=30).close()
                   print(f"gdmutant {match[1]} is on the index")
                   sys.exit(0)
-              except urllib.error.URLError as exc:
+              except OSError as exc:
                   print(f"attempt {attempt + 1}: {exc}")
               time.sleep(60)
           sys.exit(f"gdmutant {match[1]} never reached the index")
@@ -108,8 +107,16 @@ jobs:
           html = open("report.html", encoding="utf-8").read()
           if '"status": "Survived"' not in html:
               sys.exit("report.html lists no survivor")
-          if re.search(r"<(script|link)\b[^>]*\b(src|href)=[\"']?https?:", html):
-              sys.exit("report.html loads a script or stylesheet from the network")
+          # The same rules as tests/test_htmlreport.py's offline test, on the published page.
+          for src in re.findall(r'\bsrc\s*=\s*"([^"]*)"', html):
+              if src.startswith(("http://", "https://", "//")):
+                  sys.exit(f"report.html loads {src!r} from the network")
+          links = re.findall(r"<link\b[^>]*>", html)
+          if len(links) != 1 or 'href="data:' not in links[0]:
+              sys.exit(f"report.html has a <link> that is not an inline icon: {links}")
+          for banned in ("@import", "url(http", "fetch(", "XMLHttpRequest", "importScripts", "WebSocket"):
+              if banned in html:
+                  sys.exit(f"report.html contains {banned!r}")
           print("OK: the published action ran and reported survivors")
           PY
 
