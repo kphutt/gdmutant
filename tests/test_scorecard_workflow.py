@@ -72,7 +72,7 @@ def _strings(node: Any) -> list[str]:
 def test_it_reads_no_secret_and_uploads_no_sarif() -> None:
     # Read the parsed document, not the file text: YAML escapes and quoting styles decode here.
     assert not any(re.search(r"\bsecrets\b", s, re.IGNORECASE) for s in _strings(DOC))
-    assert "upload-sarif" not in TEXT
+    assert not any("upload-sarif" in s for s in _strings(DOC))
 
 
 def test_every_action_is_pinned_by_a_full_commit_id() -> None:
