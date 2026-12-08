@@ -62,7 +62,7 @@ def test_it_holds_neither_publish_nor_upload_scope() -> None:
 
 
 def test_it_reads_no_secret_and_uploads_no_sarif() -> None:
-    assert not re.search(r"\bsecrets\b", TEXT)
+    assert not re.search(r"\bsecrets\b", TEXT, re.IGNORECASE)
     assert "upload-sarif" not in TEXT
 
 
