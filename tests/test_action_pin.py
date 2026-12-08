@@ -447,21 +447,88 @@ def test_the_published_action_workflow_can_only_read_and_holds_no_secret() -> No
     assert "secrets." not in _PUBLISHED.read_text(encoding="utf-8")
 
 
-def test_the_published_action_workflow_runs_the_published_ref_and_pins_the_rest_by_commit() -> None:
+def _step(name: str) -> dict[str, Any]:
+    step: dict[str, Any] = next(s for s in _published_steps() if s.get("name") == name)
+    return step
+
+
+def test_the_published_action_workflow_runs_the_release_tag_and_pins_the_rest_by_commit() -> None:
+    # The repository's Actions policy refuses a remote `uses:` that is not a full commit ID, and
+    # the release commit cannot name its own commit. So the workflow checks the release tag out
+    # and runs it from a local path, and every remote action stays pinned by commit.
     uses = [step["uses"] for step in _published_steps() if "uses" in step]
-    published = [u for u in uses if u.startswith("kphutt/gdmutant@")]
-    assert len(published) == 1, "the workflow must consume the action through its published ref"
-    for ref in (u.split("@", 1)[1] for u in uses if u not in published):
-        assert _SHA.match(ref), f"a third-party action is pinned by `@{ref}`, not a commit ID"
+    assert [u for u in uses if u.startswith("./")] == ["./published"]
+    for ref in (u.split("@", 1)[1] for u in uses if not u.startswith("./")):
+        assert _SHA.match(ref), f"a remote action is pinned by `@{ref}`, not a commit ID"
+    checkout = _step("Check out the release tag")["with"]
+    assert checkout == {
+        "repository": "kphutt/gdmutant",
+        "ref": "${{ steps.pin.outputs.tag }}",
+        "path": "published",
+        "persist-credentials": False,
+    }
 
 
-def test_the_index_wait_reads_the_version_the_workflow_pins() -> None:
-    # `release: published` fires before the upload, so the first step waits for the pinned version
-    # to appear on the index. It finds that version with its own pattern, which must pick out the
-    # same version the `uses:` line pins.
-    script = next(s["run"] for s in _published_steps() if "index" in s.get("name", ""))
-    pattern = re.search(r're\.search\(r"([^"]+)"', script)
-    assert pattern, "the wait step no longer reads the pinned version with a pattern"
-    text = _PUBLISHED.read_text(encoding="utf-8")
-    found = re.search(pattern[1], text)
-    assert found and f"v{found[1]}" == bump_action_pins.pins(text)[0]
+def _run_pin_step(published: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
+    """Run the workflow's own pin step text with `PUBLISHED` set to `published`.
+
+    In-process, not a `python -` child: the step's script is the same text either way, and a
+    child per case would cost the launch budget six processes. Returns what the script passed to
+    `sys.exit`, or None when it ran to the end."""
+    script = _step("Read the release tag and version from the pin")["run"]
+    lines = script.splitlines()
+    assert (lines[0], lines[-1]) == ("python - <<'PY'", "PY")
+    output = tmp_path / "github_output"
+    output.write_text("", encoding="utf-8")
+    monkeypatch.setenv("PUBLISHED", published)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    try:
+        exec(compile("\n".join(lines[1:-1]), "pin-step", "exec"), {"__name__": "__main__"})
+    except SystemExit as exited:
+        return exited.code
+    return None
+
+
+def test_the_pin_step_reads_the_tag_and_version_the_release_bump_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One place names the release: `PUBLISHED`, which scripts/bump_action_pins.py rewrites. The
+    # pin step turns it into the tag to check out and the version to wait for and install.
+    published = _published_workflow()["env"]["PUBLISHED"]
+    [pin] = bump_action_pins.pins(_PUBLISHED.read_text(encoding="utf-8"))
+    assert published == f"kphutt/gdmutant@{pin}"
+    assert _run_pin_step(published, tmp_path, monkeypatch) is None
+    written = (tmp_path / "github_output").read_text(encoding="utf-8")
+    assert written == f"tag=refs/tags/{pin}\nversion={pin.removeprefix('v')}\n"
+
+
+@pytest.mark.parametrize(
+    ("repo", "ref"),
+    [
+        ("kphutt/gdmutant", "main"),
+        ("kphutt/gdmutant", "v0.1"),
+        ("kphutt/gdmutant", "v0.1.10x"),
+        ("other/gdmutant", "v0.1.10"),
+        ("xkphutt/gdmutant", "v0.1.10"),
+    ],
+)
+def test_the_pin_step_refuses_anything_but_an_exact_release_tag(
+    repo: str, ref: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Built from parts, so this file never holds a pin the scan above would find.
+    exited = _run_pin_step(f"{repo}@{ref}", tmp_path, monkeypatch)
+    assert isinstance(exited, str)
+    assert "not an exact release tag" in exited
+    assert (tmp_path / "github_output").read_text(encoding="utf-8") == ""
+
+
+def test_every_step_reads_the_version_from_the_pin_step() -> None:
+    # The index wait, the install and the installed-version check must name one version, the one
+    # the checked-out tag carries, or a run could wait for one release and run another.
+    wanted = "${{ steps.pin.outputs.version }}"
+    assert _step("Wait for the pinned release to reach the index")["env"]["VERSION"] == wanted
+    assert _step("Run the published action")["with"]["gdmutant-version"] == wanted
+    assert (
+        _step("Assert the report, the survivor block and the offline HTML")["env"]["VERSION"]
+        == wanted
+    )
