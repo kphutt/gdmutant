@@ -162,6 +162,12 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   Ask of any gate: what happens when its input is missing, empty, or unreadable, or a bypass
   switch is left on? Make it fail. A gate never passes by skipping, unless it is documented as
   allowed-empty.
+  A second shape is a check that undercounts: it reads only some of the cases, so it passes
+  because it missed the rest, not because they are fine. The wait-bounds measure in the speed
+  budget read only `wait` and `wait_for` calls, and a later change made it also read process
+  timeouts and clock deadlines, which took the total from 320.8 s to 880.8 s with no test changed.
+  When you add or change a count, list every way the thing counted can be written, and make the
+  check fail on a form it cannot read, instead of counting it as zero.
   `tests/test_gates_fail_on_empty_input.py` holds the offline probes for the gate scripts
   `check_mutation_baseline`, `verify_local`, `license_check_local`, `check_licenses`,
   `check_release_tag`, `check_rehearsal`, `check_published_package`, `check_readme_images`, `harden_github` (offline
@@ -177,7 +183,9 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   fourth read `git ls-files` answering empty inside `mutants/` as a failure and aborted the
   mutation baseline instead of skipping it). A test that reads the repository through git or a
   path has to expect that copy, and treat an empty answer there as the copy talking, not a bug to
-  chase.
+  chase. A test proves its claim only in the condition where it happened to run, so run a
+  path-reading test from another working directory, from a filesystem root and
+  from a sibling directory before you trust it.
 - **Recurring bug four: a check that reads untrusted text by matching known spellings.** Each round
   finds another variant (markup, invisible or combining characters, entities, look-alike letters).
   Accept one exact form and refuse the rest, or read a machine-readable field. The backlog step's
@@ -186,11 +194,20 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   `none` included.
 - **Recurring bug five: the doc form of bug two.** A figure or claim stated in a summary, a table
   cell and a note goes stale in the twin a fix missed. Grep the doc and the docs linking to it for
-  the figure, run ID or claim before editing, and update every hit.
+  the figure, run ID or claim before editing, and update every hit. A PR-body line tied to one
+  commit (a head SHA, a run ID, a test count) goes stale at the next push, so keep those figures
+  in the merge record (a comment on the PR), not in the body.
 - **Recurring bug six: a backlog row whose Next step, followed literally, misses its Done when.**
   Examples: a script with a fixed window, or a hand-written list of places to edit that misses one.
   Walk each step against the code, and name a search, not a list. A row with an open design choice
   is Needs definition, not Ready to build.
+- The launch ratchet's verdict is not a pytest test. `pytest_sessionfinish` in `tests/conftest.py`
+  flips the exit status and prints under a "launch ratchet" banner, never a `FAILED tests/...`
+  line, so a run can show only passes and still fail (a PR was once reported as passing at 370
+  against a committed 368). Read the exit code and that banner, not only the short summary.
+- Keep a PR under about 150 changed lines where the work splits into separately reviewable parts.
+- When a change touches code lines, run the mutation check on them (`uv run pre-commit run gdmutant-mutation --hook-stage manual`)
+  before the PR opens, and again after each later change to code lines.
 - mutmut runs several pytest sessions in one process; any test cache that outlives a session
   (`functools.cache`, `lru_cache`, module globals) must reset per session, or later sessions test
   stale results. Key it on `template_cache.session_root()`, which is new for every session. Only a
