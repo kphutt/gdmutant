@@ -73,9 +73,9 @@ inputs:
     description: >-
       Install gdmutant from this git ref (tag/branch/SHA) instead of PyPI — the escape hatch for
       testing an unreleased commit. Most consumers never need this: pinning a real `vX.Y.Z` tag
-      in the `uses:` line installs the matching PyPI release automatically, and a commit-SHA pin
-      (the documented, recommended way to pin) falls back to this same git-install path on its
-      own, with no config needed.
+      in the `uses:` line installs the matching PyPI release automatically. Pin the exact release
+      tag; where a policy requires a commit ID, pin the release's commit with the tag as a comment.
+      A commit-ID pin falls back to this same git-install path on its own, with no config needed.
     required: false
     default: ""
   since:
