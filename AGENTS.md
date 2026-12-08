@@ -345,8 +345,8 @@ alias is installed), and merge only once every review thread is resolved.
 
 After `gh merge-safe` succeeds, run `git pull --ff-only` in the main checkout, then
 `git worktree remove <the PR's worktree>` from it. Never pass `--force`. Remove the worktree only
-when `git status` there is clean and its PR reads merged. A worktree that fails either test stays,
-and your report names it.
+when `git status` there is clean and not ahead of its upstream, and its PR reads merged. A
+worktree that fails either test stays, and your report names it.
 
 ## Release notes
 
