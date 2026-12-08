@@ -196,7 +196,7 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   cell and a note goes stale in the twin a fix missed. Grep the doc and the docs linking to it for
   the figure, run ID or claim before editing, and update every hit. A PR-body line tied to one
   commit (a head SHA, a run ID, a test count) goes stale at the next push, so keep those figures
-  in the merge record, not in the body.
+  in the merge record (a comment on the PR), not in the body.
 - **Recurring bug six: a backlog row whose Next step, followed literally, misses its Done when.**
   Examples: a script with a fixed window, or a hand-written list of places to edit that misses one.
   Walk each step against the code, and name a search, not a list. A row with an open design choice
@@ -206,8 +206,8 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   line, so a run can show only passes and still fail (a PR was once reported as passing at 370
   against a committed 368). Read the exit code and that banner, not only the short summary.
 - Keep a PR under about 150 changed lines where the work splits into separately reviewable parts.
-- Run the mutation check on the changed lines (`uv run pre-commit run gdmutant-mutation --hook-stage manual`)
-  before a PR opens, and again after each later change to code lines.
+- When a change touches code lines, run the mutation check on them (`uv run pre-commit run gdmutant-mutation --hook-stage manual`)
+  before the PR opens, and again after each later change to code lines.
 - mutmut runs several pytest sessions in one process; any test cache that outlives a session
   (`functools.cache`, `lru_cache`, module globals) must reset per session, or later sessions test
   stale results. Key it on `template_cache.session_root()`, which is new for every session. Only a
