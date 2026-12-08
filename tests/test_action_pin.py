@@ -25,7 +25,6 @@ requires commit IDs can still pin the release's commit, which the guide says.
 from __future__ import annotations
 
 import importlib.util
-import os
 import re
 import subprocess
 import sys
@@ -470,27 +469,35 @@ def test_the_published_action_workflow_runs_the_release_tag_and_pins_the_rest_by
     }
 
 
-def _run_pin_step(published: str, tmp_path: Path) -> subprocess.CompletedProcess[str]:
-    """Run the workflow's own pin step, as the runner would, with `PUBLISHED` set to `published`."""
+def _run_pin_step(published: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
+    """Run the workflow's own pin step text with `PUBLISHED` set to `published`.
+
+    In-process, not a `python -` child: the step's script is the same text either way, and a
+    child per case would cost the launch budget six processes. Returns what the script passed to
+    `sys.exit`, or None when it ran to the end."""
     script = _step("Read the release tag and version from the pin")["run"]
     lines = script.splitlines()
     assert (lines[0], lines[-1]) == ("python - <<'PY'", "PY")
     output = tmp_path / "github_output"
     output.write_text("", encoding="utf-8")
-    env = {**os.environ, "PUBLISHED": published, "GITHUB_OUTPUT": str(output)}
-    return subprocess.run(
-        [sys.executable, "-"], input="\n".join(lines[1:-1]), text=True, capture_output=True, env=env
-    )
+    monkeypatch.setenv("PUBLISHED", published)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    try:
+        exec(compile("\n".join(lines[1:-1]), "pin-step", "exec"), {"__name__": "__main__"})
+    except SystemExit as exited:
+        return exited.code
+    return None
 
 
-def test_the_pin_step_reads_the_tag_and_version_the_release_bump_moves(tmp_path: Path) -> None:
+def test_the_pin_step_reads_the_tag_and_version_the_release_bump_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # One place names the release: `PUBLISHED`, which scripts/bump_action_pins.py rewrites. The
     # pin step turns it into the tag to check out and the version to wait for and install.
     published = _published_workflow()["env"]["PUBLISHED"]
     [pin] = bump_action_pins.pins(_PUBLISHED.read_text(encoding="utf-8"))
     assert published == f"kphutt/gdmutant@{pin}"
-    result = _run_pin_step(published, tmp_path)
-    assert result.returncode == 0, result.stderr
+    assert _run_pin_step(published, tmp_path, monkeypatch) is None
     written = (tmp_path / "github_output").read_text(encoding="utf-8")
     assert written == f"tag=refs/tags/{pin}\nversion={pin.removeprefix('v')}\n"
 
@@ -506,12 +513,12 @@ def test_the_pin_step_reads_the_tag_and_version_the_release_bump_moves(tmp_path:
     ],
 )
 def test_the_pin_step_refuses_anything_but_an_exact_release_tag(
-    repo: str, ref: str, tmp_path: Path
+    repo: str, ref: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Built from parts, so this file never holds a pin the scan above would find.
-    result = _run_pin_step(f"{repo}@{ref}", tmp_path)
-    assert result.returncode != 0
-    assert "not an exact release tag" in result.stderr
+    exited = _run_pin_step(f"{repo}@{ref}", tmp_path, monkeypatch)
+    assert isinstance(exited, str)
+    assert "not an exact release tag" in exited
     assert (tmp_path / "github_output").read_text(encoding="utf-8") == ""
 
 
