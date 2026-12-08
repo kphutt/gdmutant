@@ -303,11 +303,17 @@ manual version becomes the way to reproduce a failure by hand.
    about a published ref resolving for somebody else, or about what the published package renders.
 
    *Automated:* `action-published.yml` does this when the release is published, and on
-   `workflow_dispatch`. It pins `kphutt/gdmutant@<the release tag>` (the release commit moves that
-   pin with the others, through `scripts/bump_action_pins.py`), waits for the version to reach the
-   index, runs the action on the corpus with `args: --html report.html`, checks the survivor block
-   and that `report.html` loads nothing from the network, and uploads `report.html`. Because this
-   repository is public, the pin resolves the way a consumer's does. What it leaves to you: a
+   `workflow_dispatch`. It names `kphutt/gdmutant@<the release tag>` once, in its `PUBLISHED`
+   setting (the release commit moves that pin with the others, through
+   `scripts/bump_action_pins.py`), waits for the version to reach the index, checks the tag out as
+   `refs/tags/<tag>`, runs the action from that checkout on the corpus with
+   `args: --html report.html`, checks that the installed version is the release, the survivor block,
+   and that `report.html` loads nothing from the network, and uploads `report.html`. It runs the
+   checkout rather than `uses: kphutt/gdmutant@<tag>` because this repository's Actions policy
+   runs a remote action only when it is pinned by commit, and the release commit cannot name its
+   own. Two things differ from a consumer's run: the step passes `gdmutant-version` itself, since
+   a local path gives the action no ref to read the version from, and nothing here proves that
+   GitHub resolves the tag for somebody else's repository. What it leaves to you: a
    failed run, and opening the uploaded `report.html` with the network switched off to read the
    survivors' explanations.
 
