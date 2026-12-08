@@ -53,7 +53,7 @@ def no_real_suite_run(
 
 
 TABLE = """\
-## Decisions
+## Speed budgets
 
 Some text | with a pipe that is not a table row.
 
