@@ -18,9 +18,9 @@ worker copies leave out `.git`, so projects with large histories start faster.
 
 ### Before you upgrade
 
-Parallel runs now copy your project without any `.git` folder, for the baseline and every
-worker. Only a `--runner command` harness that reads the git history is affected. Its
-baseline now fails, so run it with `--jobs 1`. Tests that do not read the git history are
+Parallel runs now copy your project without any `.git` folder or file, for the baseline and
+every worker. Only a test run that reads the git history from the project folder is affected.
+Its baseline now fails, so run it with `--jobs 1`. Tests that do not read the git history are
 unaffected. (#482)
 
 ### Added
