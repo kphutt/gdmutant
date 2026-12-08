@@ -18,21 +18,19 @@ worker copies leave out `.git`, so projects with large histories start faster.
 
 ### Before you upgrade
 
-Parallel runs now copy your project without any `.git` folder or file, for the baseline and
-every worker. Only a test run that reads the git history from the project folder is affected.
-Its baseline now fails, so run it with `--jobs 1`. Tests that do not read the git history are
-unaffected. (#482)
+Parallel runs now copy your project without a `.git` folder or file, for the baseline and
+every worker. This makes `--jobs` runs start faster on projects with large histories. Only a
+test run that reads the git history from the project folder breaks: its baseline now fails,
+so run it with `--jobs 1`. Tests that do not read the git history work as before. (#482)
 
 ### Added
 
-- `--shard k/n` runs the k-th of n slices of a run's mutants, so several machines can split a
-  run. Each slice writes its own report and score. (#491)
-- `gdmutant merge-reports REPORT...` merges the `--json` reports of every `--shard` slice into
-  the whole run's report and score, and refuses an incomplete or mixed set. It takes
-  `--json JSON_PATH` and `--html HTML_PATH`. (#503)
-- `--save-baseline FILE` runs coverage analysis's marker runs once and stops. `--load-baseline
-  FILE` lets each `--shard` slice use that coverage map instead of running its own. Each slice
-  still runs its own baseline. (#501)
+- `--shard k/n` runs the k-th of n slices of a run's mutants, so machines can split a run.
+  `gdmutant merge-reports REPORT...` merges the slices' `--json` reports into the whole run's
+  report and score, and refuses an incomplete or mixed set. It takes `--json JSON_PATH` and
+  `--html HTML_PATH`. `--save-baseline FILE` and `--load-baseline FILE` share one coverage map
+  between slices, but each slice still runs its own baseline.
+  [See the guide](docs/gdmutant-guide.md#splitting-a-run-across-machines). (#491, #503, #501)
 - The run summary prints one time line per verdict (killed, survived, timeout), such as
   `time per killed mutant:`, each with a median and a 90th percentile. A verdict resumed from the
   journal has no time in this run and is left out. (#421)
@@ -41,10 +39,6 @@ unaffected. (#482)
 
 ### Changed
 
-- Worker and baseline copies no longer include `.git`, so `--jobs` runs start faster on projects
-  with large histories. (#482)
-- Under `--jobs` with `--coverage-analysis per-file`, the costliest mutants start first, so a
-  slow mutant no longer finishes the run alone. Verdicts are unchanged. (#493)
 - With `--since`, `--report step-summary` lists at most 7 survivors for each changed file and
   ends with a `+K more survivors not shown` line. The score and the JSON and HTML reports are
   unchanged. [See the guide](docs/gdmutant-guide.md#job-summary). (#525)
@@ -52,6 +46,8 @@ unaffected. (#482)
   reaches, and that `--coverage-analysis all` tells the two apart. (#524)
 - `gdmutant --help` points to `gdmutant run --help` for the run options and to the README
   Quickstart. (#523)
+- Under `--jobs` with `--coverage-analysis per-file`, the costliest mutants start first, so a
+  slow mutant no longer finishes the run alone. (#493)
 - gdmutant is now verified against Godot 4.5.2 with gdUnit4 at every release, alongside Godot
   4.7.2 with gdUnit4 and GUT. (#510)
 
