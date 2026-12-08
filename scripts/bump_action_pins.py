@@ -32,7 +32,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 #: Every file that shows a `uses: kphutt/gdmutant@...` line, relative to the repo root.
-PIN_FILES = ("README.md", "action.yml", "docs/gdmutant-guide.md")
+PIN_FILES = (
+    ".github/workflows/action-published.yml",
+    "README.md",
+    "action.yml",
+    "docs/gdmutant-guide.md",
+)
 
 #: Any `kphutt/gdmutant@<ref>` a reader could copy, wherever it appears in a pin file. The ref
 #: must start with a letter or digit, so a templated ref in code (`@{action_ref}`) is not a pin.
