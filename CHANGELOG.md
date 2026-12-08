@@ -25,12 +25,13 @@ so run it with `--jobs 1`. Tests that do not read the git history work as before
 
 ### Added
 
-- `--shard k/n` runs the k-th of n slices of a run's mutants, so machines can split a run.
+- `--shard k/n` runs slice k of n of a run's mutants, so machines can split a run.
   `gdmutant merge-reports REPORT...` merges the slices' `--json` reports into the whole run's
   report and score, and refuses an incomplete or mixed set. It takes `--json JSON_PATH` and
-  `--html HTML_PATH`. `--save-baseline FILE` and `--load-baseline FILE` share one coverage map
-  between slices, but each slice still runs its own baseline.
-  [See the guide](docs/gdmutant-guide.md#splitting-a-run-across-machines). (#491, #503, #501)
+  `--html HTML_PATH`. [See the guide](docs/gdmutant-guide.md#splitting-a-run-across-machines).
+  (#491, #503)
+- `--save-baseline FILE` and `--load-baseline FILE` share one coverage map between `--shard`
+  slices, but each slice still runs its own baseline. (#501)
 - The run summary prints one time line per verdict (killed, survived, timeout), such as
   `time per killed mutant:`, each with a median and a 90th percentile. A verdict resumed from the
   journal has no time in this run and is left out. (#421)
