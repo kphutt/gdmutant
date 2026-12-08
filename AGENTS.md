@@ -329,7 +329,8 @@ Closes #377
    `Rules block from kphutt/skills backlogs at <sha>`, naming the kit commit that
    `gdmutant-backlog.md`'s rules block and `scripts/check_backlog.py` copy. That sha goes in the PR
    body only, never in the squash commit message: put it in an HTML comment or inside the body's
-   `<details>` block, which the squash body leaves out.
+   `<details>` block. The squash body `gh merge-safe <pr> --squash` derives (no `--body`) leaves
+   both out; a hand-written `--body` must leave the line out itself.
    A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
    lines, and `check_backlog.py` passing), not for wording or style.
 
