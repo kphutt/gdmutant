@@ -1159,6 +1159,8 @@ def test_drift_verify_names_every_retested_mutant_with_both_verdicts(
     assert f"- re-tested `{timeout}`: sweep timeout, re-test survived" in out
     assert f"- re-tested `{again}`: sweep killed, re-test killed" in out
     assert out.count("- re-tested `") == 3
+    named = [line.split("`")[1] for line in out.splitlines() if line.startswith("- re-tested `")]
+    assert named == [false_kill, timeout, again]  # the listing's order
     # What was already reported stays: the error line and the summary counts.
     assert f"::error::{false_kill}: the sweep reported it killed" in out
     assert "3 re-tested; 1 still do not survive (real changes); 1 killed but survive" in out
