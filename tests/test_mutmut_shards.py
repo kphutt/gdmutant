@@ -1167,15 +1167,18 @@ def test_drift_verify_names_every_retested_mutant_with_both_verdicts(
 def test_drift_verify_names_a_mutant_the_retest_never_judged_or_the_sweep_never_listed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    unjudged, unlisted = f"{F}__mutmut_0", f"{F}__mutmut_1"
+    unjudged, unlisted, survives = (f"{F}__mutmut_{i}" for i in range(3))
     listing = tmp_path / "lost.txt"
-    listing.write_text(f"{unjudged}\n{unlisted}\n")  # no lost-survivors.json beside it
-    recheck = tmp_path / "recheck"
-    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({unjudged: None, unlisted: 1})})
+    listing.write_text("".join(f"{n}\n" for n in (unjudged, unlisted, survives)))
+    recheck = tmp_path / "recheck"  # no lost-survivors.json beside the listing
+    _write_tree(recheck, {"gdmutant/m.py.meta": _meta({unjudged: None, unlisted: 1, survives: 0})})
     assert shards.cmd_drift_verify(recheck, listing, tmp_path / "merged") == 1
     out = capsys.readouterr().out
-    assert f"- re-tested `{unjudged}`: sweep unknown, re-test no verdict" in out
-    assert f"- re-tested `{unlisted}`: sweep unknown, re-test killed" in out
+    assert f"- re-tested `{unjudged}`: sweep unknown, judged as killed, re-test no verdict" in out
+    assert f"- re-tested `{unlisted}`: sweep unknown, judged as killed, re-test killed" in out
+    # The error line below judges it as killed, so the line above says so instead of "unknown".
+    assert f"- re-tested `{survives}`: sweep unknown, judged as killed, re-test survived" in out
+    assert f"::error::{survives}: the sweep reported it killed" in out
 
 
 def test_drift_verify_fails_a_lost_survivor_the_retest_never_judged(tmp_path: Path) -> None:

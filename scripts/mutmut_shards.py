@@ -1346,7 +1346,9 @@ def cmd_drift_verify(recheck: Path, listing: Path, merged: Path) -> int:
     # One line per re-tested mutant, both verdicts side by side, so the whole drift reads at once.
     for name in lost:
         retest = "no verdict" if codes.get(name) is None else class_of(codes.get(name))
-        print(f"- re-tested `{name}`: sweep {swept.get(name, 'unknown')}, re-test {retest}")
+        # A mutant with no sweep verdict is judged as killed above, so the line says so.
+        said = swept.get(name, "unknown, judged as killed")
+        print(f"- re-tested `{name}`: sweep {said}, re-test {retest}")
     for name in false_kills[:50]:
         print(f"::error::{name}: the sweep reported it killed, a fresh re-test says it survives")
     if untested:
