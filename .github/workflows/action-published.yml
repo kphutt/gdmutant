@@ -112,9 +112,9 @@ jobs:
               if src.startswith(("http://", "https://", "//")):
                   sys.exit(f"report.html loads {src!r} from the network")
           links = re.findall(r"<link\b[^>]*>", html)
-          if len(links) != 1 or 'href="data:' not in links[0]:
+          if len(links) != 1 or 'href="data:image/svg+xml;base64,' not in links[0]:
               sys.exit(f"report.html has a <link> that is not an inline icon: {links}")
-          for banned in ("@import", "url(http", "fetch(", "XMLHttpRequest", "importScripts", "WebSocket"):
+          for banned in ("@import", "url(http", "fetch(", "XMLHttpRequest", "importScripts", "WebSocket", "unpkg"):
               if banned in html:
                   sys.exit(f"report.html contains {banned!r}")
           print("OK: the published action ran and reported survivors")
