@@ -324,11 +324,12 @@ Closes #377
    setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
 8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, backlog status only`
    and `Closes: none, a sync with no row of its own`. Only one sync PR is open at a time.
-   If the sync adds, changes, reorders or finishes a feature, the body starts with a short
-   "Features for review" list: each feature, what changed and why. The body also carries the line
+   If the sync adds, changes, reorders or finishes a feature, or moves a row out of On hold, the
+   body starts with a short "Features for review" list: each feature or move, what changed and why. The body also carries the line
    `Rules block from kphutt/skills backlogs at <sha>`, naming the kit commit that
    `gdmutant-backlog.md`'s rules block and `scripts/check_backlog.py` copy. That sha goes in the PR
-   body only, never in the squash commit message.
+   body only, never in the squash commit message: put it in an HTML comment or inside the body's
+   `<details>` block, which the squash body leaves out.
    A `chore(backlog):` PR is reviewed for facts and structure (IDs, links, PR states, Done when
    lines, and `check_backlog.py` passing), not for wording or style.
 
