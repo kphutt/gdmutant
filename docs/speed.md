@@ -45,7 +45,7 @@ own branch before it merged: different runs, in a different window.
 | Full mutation sweep <!-- sweep --> | 58.4 and 84.0 min, the 2 of 5 one-runner sweeps on a branch that finished | 12.5 min, median of the 5 sharded runs on `main` since #452 (12.5, 12.8, 11.9, 12.6, 12.4) | 25.7 min, median of the 7 finished sharded runs; 24.9 min, median of the 5 runs of the current design | 20 min, at most 3 timeouts | about 13 min | [#423](https://github.com/kphutt/gdmutant/pull/423), [#427](https://github.com/kphutt/gdmutant/pull/427), [#432](https://github.com/kphutt/gdmutant/pull/432), [#452](https://github.com/kphutt/gdmutant/pull/452) |
 
 Each **budget** is at most ten times the upper end of the leg's **floor**, the fastest that leg could
-run under any design. Both were recorded on 2026-11-29 in the decisions section of
+run under any design. Both were recorded on 2026-11-29 in the Speed budgets section of
 [`gdmutant-notes.md`](../gdmutant-notes.md). A budget is judged on the median of at least 3 runs,
 and a slow run only warns.
 
