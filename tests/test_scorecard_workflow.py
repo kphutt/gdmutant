@@ -61,8 +61,17 @@ def test_it_holds_neither_publish_nor_upload_scope() -> None:
         assert "security-events" not in granted
 
 
+def _strings(node: Any) -> list[str]:
+    if isinstance(node, dict):
+        return [s for k, v in node.items() for s in _strings(k) + _strings(v)]
+    if isinstance(node, list):
+        return [s for v in node for s in _strings(v)]
+    return [str(node)]
+
+
 def test_it_reads_no_secret_and_uploads_no_sarif() -> None:
-    assert not re.search(r"\bsecrets\b", TEXT, re.IGNORECASE)
+    # Read the parsed document, not the file text: YAML escapes and quoting styles decode here.
+    assert not any(re.search(r"\bsecrets\b", s, re.IGNORECASE) for s in _strings(DOC))
     assert "upload-sarif" not in TEXT
 
 
