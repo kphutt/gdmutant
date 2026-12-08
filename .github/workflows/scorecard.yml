@@ -1,0 +1,50 @@
+name: Scorecard (private, manual)
+
+# Measures this repository's OpenSSF Scorecard score without publishing it (GM-34). The result is
+# a JSON file kept as a run artifact, so the maintainer can read each check's score before deciding
+# whether to publish a score and a badge. Nothing here publishes, uploads to code scanning, or adds
+# a badge.
+#
+# Dispatch only: GitHub runs a `workflow_dispatch` workflow from the default branch, so the first
+# run happens after this file is merged. No schedule and no push or pull_request trigger, so it
+# never runs by itself.
+on:
+  workflow_dispatch:
+
+# Read-only. Each scope below is one Scorecard reads through the API; none is a write scope, and
+# there is no `id-token` (that scope exists only to publish results) and no `security-events`
+# (that scope exists only to upload to code scanning).
+permissions:
+  contents: read # read the repository, its workflows and its settings
+  actions: read # read the workflow runs and their token permissions
+  checks: read # read check runs, for the CI-Tests check
+  pull-requests: read # read merged pull requests, for the Code-Review check
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scorecard:
+    name: Scorecard analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.json
+          results_format: json
+          publish_results: false # keep the score private; publishing is the maintainer's call (GM-104)
+
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-result
+          path: results.json
+          if-no-files-found: error
+          retention-days: 30
