@@ -1,0 +1,128 @@
+name: Published action smoke test
+
+# Runs the action the way a consumer does: through its published ref, `kphutt/gdmutant@<release
+# tag>`, which installs the release from PyPI. `action-smoke.yml` cannot show this, because it
+# consumes `uses: ./` and installs the commit under test. This is item 3 of the after-release
+# checklist in docs/releasing.md, run by a workflow instead of by hand.
+#
+# The release commit moves the pin below with the others (scripts/bump_action_pins.py), so a run
+# started by `release: published` exercises the release that was just cut. `workflow_dispatch`
+# runs it again by hand against the pin on the chosen ref.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Least privilege: contents:read lets the checkout fetch the corpus. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  published:
+    name: Run the published action from a consumer's seat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # `release: published` fires before publish.yml has uploaded to the index, and the action
+      # installs the pinned version from there. Wait for it, so the run does not fail on a race.
+      - name: Wait for the pinned release to reach the index
+        run: |
+          python - <<'PY'
+          import re
+          import sys
+          import time
+          import urllib.request
+
+          text = open(".github/workflows/action-published.yml", encoding="utf-8").read()
+          match = re.search(r"gdmutant@v(\d+\.\d+\.\d+)", text)
+          if match is None:
+              sys.exit("found no published-action pin in this workflow")
+          url = f"https://pypi.org/pypi/gdmutant/{match[1]}/json"
+          for attempt in range(40):
+              try:
+                  urllib.request.urlopen(url, timeout=30).close()
+                  print(f"gdmutant {match[1]} is on the index")
+                  sys.exit(0)
+              except OSError as exc:
+                  print(f"attempt {attempt + 1}: {exc}")
+              time.sleep(60)
+          sys.exit(f"gdmutant {match[1]} never reached the index")
+          PY
+
+      - name: Install the GdUnit4 addon into the corpus
+        run: python scripts/install_gdunit4.py
+
+      - name: Run the published action
+        id: gdmutant
+        uses: kphutt/gdmutant@v0.1.10 # zizmor: ignore[unpinned-uses]
+        with:
+          godot-version: 4.7.2
+          project-path: corpus
+          paths: corpus/turn_order.gd
+          runner: gdunit4
+          job-summary: true
+          args: --html report.html
+
+      # A step cannot read the job summary it wrote, so re-run the installed release with
+      # $GITHUB_STEP_SUMMARY unset: the reporter then prints the same Markdown to stdout.
+      - name: Assert the report, the survivor block and the offline HTML
+        env:
+          REPORT_JSON: ${{ steps.gdmutant.outputs.report-json }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          path = os.environ["REPORT_JSON"]
+          if not path or not os.path.isfile(path):
+              sys.exit(f"no JSON report at {path!r}: the published action did not run to completion")
+          report = json.load(open(path, encoding="utf-8"))
+          statuses = [m["status"] for f in report["files"].values() for m in f["mutants"]]
+          if "Survived" not in statuses:
+              sys.exit(f"expected a Survived mutant in the corpus report, got {statuses}")
+
+          env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+          summary = subprocess.run(
+              ["gdmutant", "run", "corpus/turn_order.gd", "--project", "corpus",
+               "--runner", "command", "--command", "true", "--report", "step-summary"],
+              capture_output=True, text=True, env=env, check=True,
+          ).stdout
+          for needle in ("## gdmutant: mutation report", "Surviving mutants", "**The gap.**"):
+              if needle not in summary:
+                  sys.exit(f"the survivor block is missing {needle!r}")
+
+          if not os.path.isfile("report.html"):
+              sys.exit("the action wrote no report.html")
+          html = open("report.html", encoding="utf-8").read()
+          if '"status": "Survived"' not in html:
+              sys.exit("report.html lists no survivor")
+          # The same rules as tests/test_htmlreport.py's offline test, on the published page.
+          for src in re.findall(r'\bsrc\s*=\s*"([^"]*)"', html):
+              if src.startswith(("http://", "https://", "//")):
+                  sys.exit(f"report.html loads {src!r} from the network")
+          links = re.findall(r"<link\b[^>]*>", html)
+          if len(links) != 1 or 'href="data:image/svg+xml;base64,' not in links[0]:
+              sys.exit(f"report.html has a <link> that is not an inline icon: {links}")
+          for banned in ("@import", "url(http", "fetch(", "XMLHttpRequest", "importScripts", "WebSocket", "unpkg"):
+              if banned in html:
+                  sys.exit(f"report.html contains {banned!r}")
+          print("OK: the published action ran and reported survivors")
+          PY
+
+      - name: Upload report.html
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-html
+          path: report.html
+          if-no-files-found: error

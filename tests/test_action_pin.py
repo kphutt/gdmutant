@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import test_public_readiness
@@ -418,3 +419,49 @@ def test_a_tree_that_tracks_nothing_and_is_not_a_known_copy_fails(
     outcome, said = _outcome_of_scanning()
     assert outcome == "fail", f"an unexplained empty tree came back as {outcome!r}: {said}"
     assert "tracks no files" in said
+
+
+# --- the workflow that runs the published pin ---------------------------------------------------
+
+_PUBLISHED = REPO / ".github" / "workflows" / "action-published.yml"
+
+
+def _published_workflow() -> Any:
+    return yaml.safe_load(_PUBLISHED.read_text(encoding="utf-8"))
+
+
+def _published_steps() -> list[dict[str, str]]:
+    steps: list[dict[str, str]] = _published_workflow()["jobs"]["published"]["steps"]
+    return steps
+
+
+def test_the_published_action_workflow_runs_on_a_release_and_by_hand() -> None:
+    # YAML 1.1 reads the bare key `on` as the boolean True.
+    triggers = _published_workflow()[True]
+    assert set(triggers) == {"release", "workflow_dispatch"}
+    assert triggers["release"] == {"types": ["published"]}
+
+
+def test_the_published_action_workflow_can_only_read_and_holds_no_secret() -> None:
+    assert _published_workflow()["permissions"] == {"contents": "read"}
+    assert "secrets." not in _PUBLISHED.read_text(encoding="utf-8")
+
+
+def test_the_published_action_workflow_runs_the_published_ref_and_pins_the_rest_by_commit() -> None:
+    uses = [step["uses"] for step in _published_steps() if "uses" in step]
+    published = [u for u in uses if u.startswith("kphutt/gdmutant@")]
+    assert len(published) == 1, "the workflow must consume the action through its published ref"
+    for ref in (u.split("@", 1)[1] for u in uses if u not in published):
+        assert _SHA.match(ref), f"a third-party action is pinned by `@{ref}`, not a commit ID"
+
+
+def test_the_index_wait_reads_the_version_the_workflow_pins() -> None:
+    # `release: published` fires before the upload, so the first step waits for the pinned version
+    # to appear on the index. It finds that version with its own pattern, which must pick out the
+    # same version the `uses:` line pins.
+    script = next(s["run"] for s in _published_steps() if "index" in s.get("name", ""))
+    pattern = re.search(r're\.search\(r"([^"]+)"', script)
+    assert pattern, "the wait step no longer reads the pinned version with a pattern"
+    text = _PUBLISHED.read_text(encoding="utf-8")
+    found = re.search(pattern[1], text)
+    assert found and f"v{found[1]}" == bump_action_pins.pins(text)[0]

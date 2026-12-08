@@ -110,7 +110,7 @@ def test_main_points_every_listed_file_at_the_packaged_version(
     assert bump_action_pins.main([], root=root) == 0
     for text in _contents(root).values():
         assert text.decode("utf-8") == _tag("0.1.3")
-    assert "Updated 3 pin(s) in 3 file(s), 0 already current" in capsys.readouterr().out
+    assert "Updated 4 pin(s) in 4 file(s), 0 already current" in capsys.readouterr().out
 
 
 def test_a_second_run_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -120,7 +120,7 @@ def test_a_second_run_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixt
     capsys.readouterr()
     assert bump_action_pins.main([], root=root) == 0
     assert _contents(root) == after
-    assert "Updated 0 pin(s) in 0 file(s), 3 already current" in capsys.readouterr().out
+    assert "Updated 0 pin(s) in 0 file(s), 4 already current" in capsys.readouterr().out
 
 
 def test_one_bad_file_stops_every_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
