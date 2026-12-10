@@ -53,33 +53,23 @@ and its detail card: what it means, why it's risky, and how to close it.
 
 ## Quickstart
 
-This mutates `corpus/`, a small real Godot project bundled in this repo just for this: a real
-script and a real GUT/gdUnit4 suite to try gdmutant against before pointing it at your own.
+This copies `corpus/`, a small real Godot project kept in this repo for this, and mutates the
+copy: one script and its real gdUnit4 suite, to try gdmutant on before your own project. Run it
+in an empty folder. It takes about a minute once Godot and Python are installed.
 
 ```sh
-git clone https://github.com/kphutt/gdmutant   # for corpus/, the sample project you'll mutate
-
-cd gdmutant                                # corpus/ lives right here, at the repo root
-
-pip install 'gdmutant==0.1.*'              # the released CLI, from PyPI (0.x: pin the minor)
-
-gdmutant run corpus/turn_order.gd --dry-run
-# preview: lists the mutants gdmutant would try. No Godot needed, no test run, no survivors yet.
-```
-
-That's a preview, not the payoff: `--dry-run` only lists mutants, it never runs a test against
-them. The actual point of gdmutant is the **survivor**: a mutant whose test run still passed,
-meaning it marks a line where a real bug could hide and nothing would catch it. Seeing one for
-real means rerunning `corpus/`'s actual GUT/gdUnit4 suite:
-
-```sh
-python scripts/install_gdunit4.py          # gdUnit4 is a Godot addon that isn't vendored in git. This fetches it
-
-# The first run below goes quiet for a bit right after it starts: that's Godot importing every
-# asset in the project, a one-time cost, not a hang.
+git clone https://github.com/kphutt/gdmutant      # for corpus/ and the gdUnit4 installer
+python gdmutant/scripts/install_gdunit4.py        # gdUnit4 isn't in git: this fetches it into gdmutant/corpus/
+cp -r gdmutant/corpus corpus                      # your own copy of the example project
+pip install 'gdmutant==0.1.*'                     # the released CLI, from PyPI (0.x: pin the minor)
 gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --html
-# mutates one file, reruns corpus/'s real GdUnit4 tests against each mutant
 ```
+
+The last command reruns the copy's tests once per mutant. It goes quiet for a bit right after it
+starts: that's Godot importing the project, a one-time cost, not a hang. What it looks for is a
+**survivor**: a mutant whose test run still passed, a line where a real bug could hide and
+nothing would catch it. (`gdmutant run corpus/turn_order.gd --dry-run` lists the mutants without
+Godot or a test run.)
 
 Output:
 
