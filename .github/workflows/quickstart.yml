@@ -1,0 +1,111 @@
+name: README quickstart
+
+# Runs the README's Quickstart the way a newcomer does, on a copy of `corpus/`, with the released
+# CLI from PyPI, and fails unless the survivor the README shows is reported: `and` to `or` at
+# corpus/turn_order.gd:27. The checkout lands in `gdmutant/`, where the README's `git clone` puts
+# it, so the commands after that line run unchanged. tests/test_quickstart.py fails when the
+# README's commands and the "Run the README quickstart" step differ. The step's own duration in
+# the run log is the quickstart's time to a first result, Godot and Python already installed.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quickstart:
+    name: Run the README quickstart on a copy of corpus/
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gdmutant
+          persist-credentials: false
+
+      # 3.12 is gdmutant's requires-python floor, the oldest Python the README allows.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      # `release: published` fires before publish.yml has uploaded to the index, and the README
+      # installs from there. Wait for this release, so the run does not test the one before it.
+      - name: Wait for the release to reach the index
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import time
+          import urllib.request
+
+          url = f"https://pypi.org/pypi/gdmutant/{os.environ['TAG'].removeprefix('v')}/json"
+          for attempt in range(40):
+              try:
+                  urllib.request.urlopen(url, timeout=30).close()
+                  sys.exit(0)
+              except OSError as exc:
+                  print(f"attempt {attempt + 1}: {exc}")
+              time.sleep(60)
+          sys.exit(f"{url} never answered")
+          PY
+
+      - name: Run the README quickstart
+        run: |
+          python gdmutant/scripts/install_gdunit4.py
+          cp -r gdmutant/corpus corpus
+          pip install 'gdmutant==0.1.*'
+          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --html
+
+      - name: Check the README's survivor is reported
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import glob
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          pages = glob.glob("gdmutant-report-turn_order-*.html")
+          if len(pages) != 1:
+              sys.exit(f"expected one HTML report from the quickstart, found {pages}")
+          html = open(pages[0], encoding="utf-8").read()
+          blocks = re.findall(
+              r'<script type="application/json" id="mutation-test-report">(.*?)</script>', html, re.S
+          )
+          if len(blocks) != 1:
+              sys.exit(f"expected one embedded report in {pages[0]}, found {len(blocks)}")
+          mutants = json.loads(blocks[0])["files"].get("corpus/turn_order.gd", {}).get("mutants", [])
+          if not any(
+              m["status"] == "Survived"
+              and m["location"]["start"]["line"] == 27
+              and m["replacement"] == "or"
+              for m in mutants
+          ):
+              sys.exit(f"no `and` to `or` survivor at corpus/turn_order.gd:27 in {len(mutants)} mutants")
+          if os.environ.get("TAG"):
+              installed = subprocess.run(
+                  ["gdmutant", "--version"], capture_output=True, text=True, check=True
+              ).stdout.strip()
+              if installed != f"gdmutant {os.environ['TAG'].removeprefix('v')}":
+                  sys.exit(f"the README's pin installed {installed!r}, not the release")
+          print("OK: the quickstart reported the survivor at corpus/turn_order.gd:27")
+          PY
