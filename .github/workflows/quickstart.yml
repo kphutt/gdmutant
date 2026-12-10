@@ -10,6 +10,8 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  push:
+    branches: [gm128-measure]
 
 # Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
 permissions:
