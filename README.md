@@ -55,7 +55,7 @@ and its detail card: what it means, why it's risky, and how to close it.
 
 This copies `corpus/`, a small real Godot project kept in this repo for this, and mutates the
 copy: one script and its real gdUnit4 suite, to try gdmutant on before your own project. Run it
-in an empty folder. It takes about two minutes once Godot and Python are installed.
+in an empty folder. It takes about a minute once Godot and Python are installed.
 
 ```sh
 git clone https://github.com/kphutt/gdmutant      # for corpus/ and the gdUnit4 installer

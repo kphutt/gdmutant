@@ -41,6 +41,15 @@ def test_the_job_runs_the_readme_quickstart_commands() -> None:
     assert _STEPS["Run the README quickstart"]["run"].splitlines() == commands[1:]
 
 
+def test_only_a_release_waits_and_checks_the_installed_version() -> None:
+    wait = _STEPS["Wait for the release to reach the index"]
+    assert wait["if"] == "github.event_name == 'release'"
+    tag = "${{ github.event.release.tag_name }}"
+    assert (
+        wait["env"]["TAG"] == _STEPS["Check the README's survivor is reported"]["env"]["TAG"] == tag
+    )
+
+
 def _script(step: str) -> str:
     match = re.search(r"<<'PY'\n(.*?)\nPY\n", _STEPS[step]["run"], re.S)
     assert match
@@ -65,6 +74,8 @@ def _check(tmp: Path, monkeypatch: pytest.MonkeyPatch, *pages: str, tag: str = "
 
 
 def test_the_check_passes_on_the_readme_survivor(tmp_path: Path, monkeypatch: Any) -> None:
+    # A report on another file is not the quickstart's, so it neither counts nor gets in the way.
+    (tmp_path / "gdmutant-report-other-0.html").write_text(_page([]), encoding="utf-8")
     _check(tmp_path, monkeypatch, _page([_mutant(status="Killed"), _mutant()]))
 
 
@@ -107,6 +118,7 @@ def test_on_a_release_the_check_wants_that_release_installed(
 @pytest.mark.parametrize("answers", [1, 40, 41])
 def test_the_wait_polls_the_release_until_the_index_has_it(monkeypatch: Any, answers: int) -> None:
     asked: list[str] = []
+    slept: list[int] = []
 
     class Page:
         def close(self) -> None:
@@ -119,10 +131,11 @@ def test_the_wait_polls_the_release_until_the_index_has_it(monkeypatch: Any, ans
         return Page()
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr("time.sleep", slept.append)
     monkeypatch.setenv("TAG", "v0.2.0")
     with pytest.raises(SystemExit) as stop:
         exec(_script("Wait for the release to reach the index"), {"__name__": "__main__"})
     assert set(asked) == {"https://pypi.org/pypi/gdmutant/0.2.0/json"}
     assert len(asked) == min(answers, 40)
+    assert slept == [60] * min(answers - 1, 40)
     assert stop.value.code == (0 if answers <= 40 else f"{asked[0]} never answered")
