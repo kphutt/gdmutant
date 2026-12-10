@@ -23,7 +23,8 @@ jobs:
   quickstart:
     name: Run the README quickstart on a copy of corpus/
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Above the release wait's 40 tries of a minute or more each, so that wait can finish.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

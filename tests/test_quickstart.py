@@ -66,7 +66,9 @@ def _mutant(line: int = 27, replacement: str = "or", status: str = "Survived") -
 
 
 def _check(tmp: Path, monkeypatch: pytest.MonkeyPatch, *pages: str, tag: str = "") -> None:
-    monkeypatch.chdir(tmp)
+    # The step globs its working directory. Point it at `tmp` without a chdir, which would move
+    # mutmut's source paths (tests/test_mutation_baseline_inputs.py).
+    monkeypatch.setattr("glob.glob", lambda pattern: [str(p) for p in sorted(tmp.glob(pattern))])
     monkeypatch.setenv("TAG", tag)
     for i, page in enumerate(pages):
         (tmp / f"gdmutant-report-turn_order-{i}.html").write_text(page, encoding="utf-8")
