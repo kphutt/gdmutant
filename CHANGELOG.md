@@ -10,17 +10,24 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.11] - 2026-12-11
+
+gdmutant 0.1.11 lists each invalid mutant and the reason it never ran, where 0.1.10 printed only
+their count. A project that treats a Godot warning such as `unused_variable` as an error is where
+they show up.
 
 ### Changed
 
-- The console summary now lists `invalid` mutants under `Invalid (N):`, with their file and line,
-  the change and why each never ran, as it does for survivors. Both summaries show the first ten and
-  count the rest. The GitHub Actions job summary (`--report step-summary`) lists them too, under
-  `### Invalid (N)`. In the JSON report each
-  `CompileError` mutant carries that reason, such as Godot's parse error, as `statusReason`.
-  A project that treats a warning like `unused_variable` as an error shows its invalid mutants
-  this way.
+- The README Quickstart now copies the example project and mutates the copy. A CI job checks that
+  it still reports the survivor the README shows. (#551)
+
+### Fixed
+
+- Invalid mutants are now listed with their file and line, the change and why each never ran, as
+  survivors are. (#562)
+  - The console summary lists them under `Invalid (N):`, shows the first ten and counts the rest.
+  - The GitHub Actions job summary (`--report step-summary`) lists them under `### Invalid (N)`.
+  - In the JSON report each `CompileError` mutant carries the reason as `statusReason`.
 
 ## [0.1.10] - 2026-12-07
 
