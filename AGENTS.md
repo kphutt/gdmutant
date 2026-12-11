@@ -286,7 +286,8 @@ Closes #377
   same line when the PR finishes no row. A bare `none` is no longer valid.
 - `Closes #NNN` (no colon) is GitHub's own keyword for closing an issue, on its own line.
 - A hand-written squash message keeps these lines, so merge with `gh merge-safe <pr> --squash --body …`
-  and copy them over.
+  and copy them over. `gh merge-safe` is the maintainer's own `gh` alias and is not shipped in this
+  repo. An agent that does not have it stops before merging and reports that.
 
 **The backlog step.** Any agent can run it cold:
 
@@ -319,9 +320,13 @@ Closes #377
    find each one's row by its `#NNN`, and move it to the top of whichever of those two sections it
    is in, after step 5 has placed the rows. A row in In progress, Blocked, On hold or Research
    stays where its status puts it.
-7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan on the
-   three files. Run the checker locally a second time with the maintainer's private file, by
-   setting `CHECK_BACKLOG_PRIVATE_FILE` to a file kept outside the repo.
+7. Run `uv run python scripts/check_backlog.py gdmutant GM` and the public-readiness scan,
+   `uv run pytest tests/test_public_readiness.py --no-cov`. Without the maintainer's private word
+   list (`GDMUTANT_PRIVATE_TERMS`), the scan's private-vocabulary checks skip and say so. Every
+   other check in it still runs. Report each skip and its stated reason in the PR body. The
+   maintainer runs the checker a second time with `CHECK_BACKLOG_PRIVATE_FILE` set to a private
+   file kept outside the repo. An agent has no such file and does not run this step: say in the PR
+   body that it was not run.
 8. Open the sync PR, titled `chore(backlog): sync to <short hash of main>`, with `Release-note: none, backlog status only`
    and `Closes: none, a sync with no row of its own`. Only one sync PR is open at a time.
    If the sync adds, changes, reorders or finishes a feature, or moves a row out of On hold, the
