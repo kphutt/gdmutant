@@ -24,8 +24,9 @@ Enter
 
 Type "gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --html"
 Enter
-# The real run imports the project and reruns the tests once per mutant: about a minute. Its
-# closing line is `Done in ...` (finish() in gdmutant/engine/loop.py); the prompt then returns.
+# The real run imports the project and reruns the tests once per mutant: about a minute. Once
+# every mutant has run it prints `Done in ...` (finish() in gdmutant/engine/loop.py), before the
+# survivor list, so the line stays in view; the prompt then returns.
 Wait+Screen@5m /Done in/
 Wait@1m
 Sleep 5s

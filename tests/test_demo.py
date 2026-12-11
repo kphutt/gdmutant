@@ -66,8 +66,9 @@ def test_the_job_records_the_tape_in_the_quickstart_folder() -> None:
 
 def test_the_tape_waits_for_text_the_real_run_prints_when_it_ends() -> None:
     # Without this, the GIF would end mid-run. The wait must name text the run prints, or it never
-    # matches and the recording times out (it once waited for text only the shard merge prints).
-    (pattern,) = _tape("Wait\+Screen@5m")
+    # matches and the recording times out (it once waited for the score line, which prints below
+    # the survivor list, out of the part of the screen VHS reads).
+    (pattern,) = _tape(r"Wait\+Screen@5m")
     waited_for = pattern.strip("/")
     assert waited_for == "Done in"
     source = (REPO / "gdmutant/engine/loop.py").read_text(encoding="utf-8")
