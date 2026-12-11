@@ -1,5 +1,6 @@
 """Tests for the shared test helpers in conftest.py."""
 
+import fnmatch
 import os
 import subprocess
 from pathlib import Path
@@ -12,6 +13,26 @@ from launch_budget import COUNTER
 
 from gdmutant import cli
 from gdmutant.cli import _git_backup
+
+
+def test_a_cwd_scratch_folder_is_made_and_removed_below_a_folder_collection_skips(
+    request: pytest.FixtureRequest,
+) -> None:
+    # A pytest a test starts in the checkout lists every entry of the checkout while it collects.
+    # A scratch folder made and removed right there by another worker once failed that collection
+    # on a Windows runner. So the folder that comes and goes must sit one level down, under a kept
+    # folder whose name pytest's `norecursedirs` skips, and it must still be on the working
+    # directory's drive, which is what `relpath` needs.
+    parent = Path.cwd() / conftest.CWD_SCRATCH
+    with conftest.cwd_scratch_dir() as scratch:
+        assert scratch.parent == parent
+        assert scratch.is_dir()
+        assert not any(scratch.iterdir())
+        assert not Path(os.path.relpath(scratch)).is_absolute()
+    assert not scratch.exists()
+    assert parent.is_dir()
+    norecurse = request.config.getini("norecursedirs")
+    assert any(fnmatch.fnmatch(parent.name, pattern) for pattern in norecurse)
 
 
 def test_a_template_is_built_inside_pytests_own_temporary_directory(

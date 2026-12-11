@@ -8,6 +8,7 @@ import tempfile
 import threading
 import tracemalloc
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -37,6 +38,27 @@ def _template_root(tmp_path_factory: pytest.TempPathFactory) -> None:
 
 
 __all__ = ["copy_of_template", "start_template_session"]  # re-exported: tests import them here
+
+
+#: The one folder in the working directory that tests make scratch folders in (`cwd_scratch_dir`).
+CWD_SCRATCH = ".test-scratch"
+
+
+@contextmanager
+def cwd_scratch_dir() -> Iterator[Path]:
+    """A new, empty folder on the working directory's drive, removed on exit.
+
+    For a test that needs `os.path.relpath` from the working directory, which raises when the
+    target is on another drive (a hosted Windows runner keeps the checkout on one drive and
+    `tmp_path` on another). The folder is made inside `CWD_SCRATCH`, never as a direct entry of the
+    working directory, and `CWD_SCRATCH` itself is kept. A pytest a test starts in the checkout
+    lists every entry of the checkout while it collects, and a folder another worker is removing
+    at that moment can fail that collection on Windows. A name starting with "." is in pytest's
+    default `norecursedirs`, so collection never lists inside `CWD_SCRATCH`."""
+    parent = Path(CWD_SCRATCH)
+    parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=parent) as scratch:
+        yield Path(scratch)
 
 
 #: Git settings for every git the suite starts, given through git's own ``GIT_CONFIG_COUNT``

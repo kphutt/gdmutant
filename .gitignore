@@ -58,3 +58,5 @@ Thumbs.db
 .mutmut-costs/
 # The mutation workflow's drift re-test copy of the tree (scripts/mutmut_shards.py)
 .recheck/
+# Scratch folders tests make on the working directory's drive (tests/conftest.py cwd_scratch_dir)
+.test-scratch/
