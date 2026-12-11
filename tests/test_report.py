@@ -638,6 +638,8 @@ def test_console_summary_lists_each_invalid_mutant_with_its_error() -> None:
     assert "  sub/f.gd:4:1  statement_deletion  " in out
     assert "\n    Parse Error: unused\n" in out
     assert out.index("Invalid (2)") < out.index("Results")
+    assert "judged them.\n\n  sub/f.gd:4:1" in out
+    assert re.search(r"statement_deletion  [^\n]*\n\n", out.split("Invalid (2)")[1])
     assert "invalid:  2" in out
 
 
