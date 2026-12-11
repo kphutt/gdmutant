@@ -1,15 +1,19 @@
-"""Measure the runner spread of a sweep: its slowest shard over its fastest.
+"""Measure the runner spread of a sweep: its slowest shard over its fastest, in mutant time only.
 
-The median over several sweeps is what `MUTATION_RUNNER_SPREAD` is set to.
+The median over several sweeps is what `MUTATION_RUNNER_SPREAD` is set to. `shard_budget` in
+`scripts/mutmut_shards.py` takes the per-shard overhead off first and divides only the time left
+for mutants by the spread, so this takes the same overhead off each shard's job time before the
+ratio. A fixed amount added to both times would pull their ratio toward 1 and size shards too big.
 
 Read only: it calls `gh run list` and `gh run view` and prints the median and the maximum over the
 last finished sweeps of `mutation.yml` on `main`. It needs a logged-in `gh` and network access, so
 no test runs that layer; `tests/test_runner_spread.py` feeds the pure functions job lists.
 
-    uv run python scripts/runner_spread.py [--sweeps 10]
+    uv run python scripts/runner_spread.py [--sweeps 10] [--overhead-minutes 1.5]
 
-A run whose plan job did not run is not a sweep and is skipped by name. A sweep with no shard jobs
-fails the script instead of counting as zero.
+`--overhead-minutes` defaults to `MUTATION_SHARD_OVERHEAD_MINUTES`'s default (a test holds them
+equal). A run whose plan job did not run is not a sweep and is skipped by name. A sweep with no
+shard jobs, or a shard no longer than the overhead, fails the script instead of counting.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ REPO = "kphutt/gdmutant"
 WORKFLOW = "mutation.yml"
 PLAN_JOB = "Mutation sweep \u2014 plan the shards"
 LOOKBACK = 100  # finished runs listed; most `main` runs do not sweep
+OVERHEAD_MINUTES = 1.5  # MUTATION_SHARD_OVERHEAD_MINUTES's default in mutmut_shards.py
 
 
 def gh(args: list[str]) -> Any:
@@ -69,12 +74,18 @@ def _seconds(job: dict[str, Any]) -> float:
     return seconds
 
 
-def sweep_ratio(jobs: list[dict[str, Any]]) -> float:
-    """The slowest shard's time over the fastest shard's, for one sweep's job list."""
+def sweep_ratio(jobs: list[dict[str, Any]], overhead_min: float) -> float:
+    """The slowest shard's mutant time over the fastest shard's, for one sweep's job list: each
+    shard's job time less `overhead_min`, what it spends before its first mutant."""
     shards = [j for j in jobs if re.search(r"\bshard \d+", j["name"])]
     if not shards:
         raise ValueError("sweep has no shard jobs")
-    times = [_seconds(j) for j in shards]
+    times = []
+    for job in shards:
+        left = _seconds(job) - overhead_min * 60
+        if left <= 0:
+            raise ValueError(f"shard job {job['name']!r} is no longer than the overhead")
+        times.append(left)
     return max(times) / min(times)
 
 
@@ -85,7 +96,10 @@ def summarize(ratios: Sequence[float]) -> tuple[float, float]:
 
 
 def collect(
-    run_ids: Sequence[int], jobs_of: Callable[[int], list[dict[str, Any]]], wanted: int
+    run_ids: Sequence[int],
+    jobs_of: Callable[[int], list[dict[str, Any]]],
+    wanted: int,
+    overhead_min: float,
 ) -> list[float]:
     """Ratios of the first `wanted` sweeps among `run_ids` (newest first)."""
     ratios: list[float] = []
@@ -93,7 +107,7 @@ def collect(
         jobs = jobs_of(run_id)
         if not is_sweep(jobs):
             continue
-        ratios.append(sweep_ratio(jobs))
+        ratios.append(sweep_ratio(jobs, overhead_min))
         if len(ratios) == wanted:
             return ratios
     raise ValueError(f"found {len(ratios)} sweeps, wanted {wanted}")
@@ -102,9 +116,15 @@ def collect(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sweeps", type=int, default=10, help="how many sweeps to measure")
+    parser.add_argument(
+        "--overhead-minutes",
+        type=float,
+        default=OVERHEAD_MINUTES,
+        help="what a shard spends before its first mutant, taken off each shard's time",
+    )
     args = parser.parse_args(argv)
     try:
-        ratios = collect(list_run_ids(), run_jobs, args.sweeps)
+        ratios = collect(list_run_ids(), run_jobs, args.sweeps, args.overhead_minutes)
         median, highest = summarize(ratios)
     except (ValueError, RuntimeError) as err:
         print(f"runner_spread: {err}", file=sys.stderr)
