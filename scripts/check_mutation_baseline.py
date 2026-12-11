@@ -515,13 +515,16 @@ def main(argv: list[str] | None = None) -> int:
     # per mutant, for a backstop that exists to guard real commits and that cannot change any
     # mutant's verdict. poodle's runner copies `os.environ` into each trial
     # (`run_env = os.environ.copy()`), so setting it here reaches every one of them.
+    # The hooks path is the null device, a path that can never hold a hook, and not an empty
+    # value: on Windows, Python writing an empty value back (a test's `monkeypatch` undo does)
+    # deletes the variable, and git then refuses every call over the missing GIT_CONFIG_VALUE_0.
     env = {
         **os.environ,
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "core.hooksPath",
-        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_VALUE_0": os.devnull,
     }
     # The ranges go in on stdin, as for the count: a long diff would not fit a command line.
     result = subprocess.run(
