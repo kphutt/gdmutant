@@ -946,6 +946,15 @@ def test_a_continued_piece_error_does_not_reuse_an_earlier_scripts_message() -> 
     assert errors.reasons()[str(Path("/p/b.gd"))] == ""
 
 
+def test_a_continued_piece_that_repeats_the_marker_keeps_the_first_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: first", False)
+    read("SCRIPT ERROR: Parse Error: second", True)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons()[str(Path("/p/a.gd"))] == "Parse Error: first"
+
+
 def test_an_error_found_only_in_a_continued_piece_has_no_message() -> None:
     errors = runner_mod._CompileErrors(Path("/p"))
     read = errors.stream()
