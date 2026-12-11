@@ -1,8 +1,8 @@
 """The README demo's tape, `demo.yml` that records it, and the README stay in step.
 
-The GIF is meant to show what a newcomer types, so the tape types the README's own commands, and
-the job runs them in the folder the README quickstart sets up. The job only reads the repo and
-uploads the GIF, so its permissions and pins are held here too.
+The GIF is meant to show what a newcomer types, so the tape types the README's own commands
+(plus a hidden `clear`), and the job runs them in the folder the README quickstart sets up. The
+job only reads the repo and uploads the GIF, so its permissions and pins are held here too.
 """
 
 from __future__ import annotations
@@ -36,7 +36,10 @@ def _readme() -> tuple[str, list[str]]:
 
 def test_the_tape_types_the_readme_dry_run_then_the_quickstart_run() -> None:
     dry_run, commands = _readme()
-    assert _tape("Type") == [f'"{dry_run}"', f'"{commands[-1]}"']
+    assert _tape("Type") == [f'"{dry_run}"', '"clear"', f'"{commands[-1]}"']
+    # The clear is hidden, so the GIF shows only what a newcomer types.
+    tape = (REPO / TAPE).read_text(encoding="utf-8")
+    assert re.search(r'^Hide\nType "clear"\nEnter\n(?:Sleep \S+\n)?Show$', tape, re.M)
 
 
 def test_the_job_records_the_tape_in_the_quickstart_folder() -> None:
@@ -64,10 +67,15 @@ def test_the_job_records_the_tape_in_the_quickstart_folder() -> None:
     assert upload["with"]["if-no-files-found"] == "error"
 
 
-def test_the_tape_waits_for_the_real_run_to_finish() -> None:
-    # Without this, the GIF would end mid-run. The run's last block opens with its score.
-    assert "Mutation score: " in (REPO / "README.md").read_text(encoding="utf-8")
-    assert _tape("Wait\\+Screen@5m") == ["/Mutation score/"]
+def test_the_tape_waits_for_text_the_real_run_prints_when_it_ends() -> None:
+    # Without this, the GIF would end mid-run. The wait must name text the run prints, or it never
+    # matches and the recording times out (it once waited for the score line, which prints below
+    # the survivor list, out of the part of the screen VHS reads).
+    (pattern,) = _tape(r"Wait\+Screen@5m")
+    waited_for = pattern.strip("/")
+    assert waited_for == "Done in"
+    source = (REPO / "gdmutant/engine/loop.py").read_text(encoding="utf-8")
+    assert f'f"{waited_for} ' in source
 
 
 def test_the_job_only_reads_and_runs_on_demand() -> None:
