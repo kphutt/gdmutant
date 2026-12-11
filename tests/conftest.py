@@ -350,6 +350,15 @@ def _isolate_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(var, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _not_under_pre_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: drop the PRE_COMMIT variable pre-commit gives a hook. A suite started by a hook
+    (the manual pytest hook, or each trial of the mutation hook) inherits it, and
+    `check_mutation_baseline.main` then asks git about the real tree, which would decide tests
+    that call it with fakes. A test that wants it sets it."""
+    monkeypatch.delenv("PRE_COMMIT", raising=False)
+
+
 #: `subprocess.run` as the suite found it, so a test that swapped it for a fake can be told apart.
 _REAL_RUN = subprocess.run
 

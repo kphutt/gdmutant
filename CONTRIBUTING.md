@@ -88,7 +88,7 @@ If your change adds or touches pure logic, run a local mutation-test pass too, a
 opt-in, not part of `verify_local.py`:
 
 ```sh
-uv run pre-commit run gdmutant-mutation --hook-stage manual
+uv run python scripts/check_mutation_baseline.py
 ```
 
 This is the same standard [`docs/mutation-testing.md`](docs/mutation-testing.md) holds this

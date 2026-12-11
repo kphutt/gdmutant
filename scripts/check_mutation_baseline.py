@@ -26,6 +26,10 @@ one-line edit to a large file costs a handful of mutants, not the file's whole c
 under the cap wherever it sits. A change with no added line (only deletions, or a rename with no
 edit) has no mutants, so it fails the zero-mutant rule below like any other run that measured
 nothing. A deleted file is not in the list at all, as before.
+
+Run it directly: `uv run python scripts/check_mutation_baseline.py`. Started by `pre-commit run`
+without `--all-files`, unstaged changes are set aside before it runs, so it fails unless the tree
+still shows one (see `pre_commit_may_have_hidden_changes`).
 """
 
 from __future__ import annotations
@@ -324,6 +328,24 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
     return ranges
 
 
+def pre_commit_may_have_hidden_changes() -> bool:
+    """True when pre-commit started this run and may have set unstaged changes aside first.
+
+    `pre-commit run` without `--all-files` or `--files` saves every unstaged change to a patch,
+    checks the tracked files out to match the index, runs the hooks, and then puts the changes
+    back. A change that was only unstaged is then missing from the tree this script reads, which
+    printed "nothing to mutate" and passed. pre-commit tells a hook neither way, but the set-aside
+    always leaves the tracked files equal to the index, so an unstaged change still in the tree
+    proves it did not happen. With none, the run cannot tell, and says so."""
+    if not os.environ.get("PRE_COMMIT"):
+        return False
+    cmd = ["git", "diff", "--quiet", "--ignore-submodules", "--no-ext-diff", "--no-textconv"]
+    result = subprocess.run(cmd, capture_output=True, env=_git_env())
+    if result.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(result.returncode, cmd, result.stdout, result.stderr)
+    return result.returncode == 0
+
+
 def resolve_max_mutants(cmd_line_value: int | None) -> int:
     """--max-mutants overrides GDMUTANT_MUTATION_BASELINE_MAX_MUTANTS, which overrides
     DEFAULT_MAX_MUTANTS."""
@@ -417,6 +439,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     max_mutants = resolve_max_mutants(args.max_mutants)
+
+    if pre_commit_may_have_hidden_changes():
+        print(
+            "check_mutation_baseline: pre-commit started this run, and the tracked files match the "
+            "index. pre-commit sets unstaged changes aside before a hook runs (unless given "
+            "--all-files or --files), so changed lines may be missing from this run, and it cannot "
+            "report a pass. Run it directly instead: "
+            "uv run python scripts/check_mutation_baseline.py"
+        )
+        return 1
 
     files = changed_gdmutant_files()
     if not files:
