@@ -342,7 +342,7 @@ class MutationRun:
     @property
     def invalid(self) -> int:
         """Count of mutants no test ran: they failed the re-parse guard (NF-5), or the run's output
-        said Godot could not compile the mutated file."""
+        said the mutated file did not compile."""
         return self._count(Verdict.INVALID)
 
     @property
@@ -3204,7 +3204,7 @@ def _relative_to(file: str, directory: str) -> str:
 
 #: Why an invalid mutant is invalid when nothing better is known.
 _NOT_PARSED = "the mutated source did not parse"
-_NOT_COMPILED = "Godot could not compile the mutated file"
+_NOT_COMPILED = "the mutated file did not compile"
 
 
 def _compile_reason(reasons: Mapping[str, str], target: Path) -> str:

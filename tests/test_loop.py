@@ -381,7 +381,7 @@ def test_a_mutant_whose_file_did_not_compile_is_invalid(tmp_path: Path, raised: 
     runner = ScriptedRunner([SuiteResult(tests=3, failures=0, errors=0), mutant_run])
     result = run(str(tmp_path), path, _ONE_MUTANT, runner)
     assert [(o.verdict, o.error) for o in result.outcomes] == [
-        (Verdict.INVALID, "Godot could not compile the mutated file")
+        (Verdict.INVALID, "the mutated file did not compile")
     ]
     assert result.mutation_score is None
 
