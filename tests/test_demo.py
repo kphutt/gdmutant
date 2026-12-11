@@ -95,4 +95,6 @@ def test_vhs_is_pinned_by_version_and_checksum() -> None:
         for word in ("curl ", 'echo "${VHS_SHA256}', "tar ")
     )
     assert fetch < check < unpack
-    assert not re.search(r"\|\s*(?:sudo\s+)?(?:ba)?sh\b", run)
+    assert [line for line in lines if "|" in line] == [
+        'echo "${VHS_SHA256}  $RUNNER_TEMP/vhs.tar.gz" | sha256sum --check'
+    ]
