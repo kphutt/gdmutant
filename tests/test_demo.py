@@ -42,17 +42,32 @@ def test_the_tape_types_the_readme_dry_run_then_the_quickstart_run() -> None:
 def test_the_job_records_the_tape_in_the_quickstart_folder() -> None:
     _, commands = _readme()
     setup = _NAMED["Set up the quickstart folder"]["run"].splitlines()
-    # The README's install and copy lines, with the clone's folder as the checkout's path.
-    assert setup[:2] == commands[1:3]
+    # The README's install and copy lines, with the clone's folder as the checkout's path. Then
+    # gdmutant from the lockfile, hashes checked, in place of the README's PyPI install.
+    assert setup == [
+        *commands[1:3],
+        "uv sync --frozen --no-dev --project gdmutant",
+        'echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"',
+    ]
     (checkout,) = [s for s in _STEPS if s.get("uses", "").startswith("actions/checkout@")]
     assert checkout["with"] == {"path": "gdmutant", "persist-credentials": False}
-    record = _NAMED["Record the demo"]["run"].splitlines()
-    assert record[0] == f"vhs gdmutant/{TAPE}"
     (output,) = _tape("Output")
+    # The step fails unless the real run wrote its report and the GIF is not empty, so a run that
+    # crashed on camera is not uploaded as the demo.
+    assert _NAMED["Record the demo"]["run"].splitlines() == [
+        f"vhs gdmutant/{TAPE}",
+        "ls gdmutant-report-turn_order-*.html",
+        f"test -s {output}",
+    ]
     (upload,) = [s for s in _STEPS if s.get("uses", "").startswith("actions/upload-artifact@")]
     assert upload["with"]["path"] == output
     assert upload["with"]["if-no-files-found"] == "error"
-    assert f"test -s {output}" in record
+
+
+def test_the_tape_waits_for_the_real_run_to_finish() -> None:
+    # Without this, the GIF would end mid-run. The run's last block opens with its score.
+    assert "Mutation score: " in (REPO / "README.md").read_text(encoding="utf-8")
+    assert _tape("Wait\\+Screen@5m") == ["/Mutation score/"]
 
 
 def test_the_job_only_reads_and_runs_on_demand() -> None:
