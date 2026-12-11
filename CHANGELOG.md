@@ -26,7 +26,7 @@ they show up.
 - Invalid mutants are now listed with their file and line, the change and why each never ran, as
   survivors are. (#562)
   - The console summary lists them under `Invalid (N):`, shows the first ten and counts the rest.
-  - The GitHub Actions job summary (`--report step-summary`) lists them under `### Invalid (N)`.
+  - The GitHub Actions job summary (`--report step-summary`) lists them under `### Invalid (N)`, also the first ten.
   - In the JSON report each `CompileError` mutant carries the reason as `statusReason`.
 
 ## [0.1.10] - 2026-12-07
