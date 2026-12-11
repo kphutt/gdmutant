@@ -18,6 +18,7 @@ Locations are 1-based line + column with an exclusive end column, which is exact
 from __future__ import annotations
 
 import math
+import re
 import statistics
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -292,11 +293,31 @@ def console_summary(run: MutationRun) -> str:
 _INVALID_SHOWN = 10
 
 
+def _invalid_outcomes(run: MutationRun) -> list[MutantOutcome]:
+    return [o for o in run.outcomes if o.verdict is Verdict.INVALID]
+
+
+def _more_invalid_line(rest: int) -> str:
+    """The line that counts the invalid mutants a summary does not list."""
+    mutants = "mutants" if rest > 1 else "mutant"
+    return f"and {rest} more invalid {mutants} (the JSON report lists them all)"
+
+
+def _code_span(text: str) -> str:
+    """`text` as one Markdown code span on one line, whatever it holds: a fence longer than any run
+    of backticks inside it, padded when the text starts or ends with a backtick. `<`, `|` and the
+    rest are inert inside a code span."""
+    text = " ".join(text.split())
+    fence = "`" * (max((len(run) for run in re.findall("`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
 def _invalid_lines(run: MutationRun) -> list[str]:
     """Each invalid mutant's location, change and the reason it never ran, like the survivors. A
     mutant can be invalid by design (a deleted statement left a variable unused, and the project
     treats that warning as an error), so this says which ones and why, not only how many."""
-    invalid = [o for o in run.outcomes if o.verdict is Verdict.INVALID]
+    invalid = _invalid_outcomes(run)
     if not invalid:
         return []
     lines = [f"Invalid ({len(invalid)}): these never ran, so no test judged them.", ""]
@@ -307,8 +328,7 @@ def _invalid_lines(run: MutationRun) -> list[str]:
             lines.append(f"    {o.error}")
     rest = len(invalid) - _INVALID_SHOWN
     if rest > 0:
-        mutants = "mutants" if rest > 1 else "mutant"
-        lines.append(f"  and {rest} more invalid {mutants} (the JSON report lists them all)")
+        lines.append(f"  {_more_invalid_line(rest)}")
     return [*lines, ""]
 
 
@@ -643,6 +663,7 @@ def job_summary_markdown(
             ),
             "",
         ]
+    out += _invalid_markdown(run)
     if not run.survivors:
         out.append("No surviving mutants. Every mutant your tests could catch, they caught.")
         return "\n".join(out) + "\n"
@@ -668,6 +689,29 @@ def job_summary_markdown(
         # all the survivors, so it comes last, set off by a blank line.
         out += ["", pointer, ""] if hidden else [pointer, ""]
     return "\n".join(out) + "\n"
+
+
+def _invalid_markdown(run: MutationRun) -> list[str]:
+    """The job summary's list of invalid mutants, capped like the console's: each one's location and
+    change, then the reason it never ran in a code span (the reason is Godot's own text)."""
+    invalid = _invalid_outcomes(run)
+    if not invalid:
+        return []
+    out = [
+        f"### Invalid ({len(invalid)})",
+        "",
+        "These never ran, so no test judged them:",
+        "",
+    ]
+    for o in invalid[:_INVALID_SHOWN]:
+        m = o.mutant
+        out.append(f"- `{_location(m)}` · {m.operator_id} · `{m.describe_change()}`")
+        if o.error:
+            out.append(f"  {_code_span(o.error)}")
+    rest = len(invalid) - _INVALID_SHOWN
+    if rest > 0:
+        out.append(_more_invalid_line(rest))
+    return [*out, ""]
 
 
 def _first_per_file(survivors: tuple[Mutant, ...], limit: int | None) -> list[Mutant]:

@@ -658,3 +658,66 @@ def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
 
 def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:
     assert "Invalid (" not in console_summary(MutationRun((_survivor("f.gd", 1),)))
+
+
+def _invalid_run(count: int, error: str | None = "e") -> MutationRun:
+    return MutationRun(tuple(_invalid(c, error) for c in range(1, count + 1)))
+
+
+def test_job_summary_has_no_invalid_section_without_invalid_mutants() -> None:
+    assert "Invalid (" not in job_summary_markdown(MutationRun((_survivor("f.gd", 1),)))
+
+
+def test_job_summary_lists_an_invalid_mutant_with_its_reason_above_the_closing_line() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "Parse Error: unused"),)))
+    assert "### Invalid (1)\n\nThese never ran, so no test judged them:\n\n" in md
+    assert "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n" in md
+    assert "\n  `Parse Error: unused`\n" in md
+    assert "1 invalid" in md
+    assert md.index("### Invalid (1)") < md.index("No surviving mutants.")
+    assert md.endswith("they caught.\n")
+
+
+def test_job_summary_lists_invalid_mutants_above_the_survivors() -> None:
+    run = MutationRun((_survivor("f.gd", 1), _invalid(1, "Parse Error: unused")))
+    md = job_summary_markdown(run)
+    assert md.index("### Invalid (1)") < md.index("### Surviving mutants (1)")
+
+
+def test_job_summary_lists_an_invalid_mutant_that_has_no_reason_without_an_empty_line() -> None:
+    md = job_summary_markdown(_invalid_run(1, None))
+    assert "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n\n" in md
+    assert "  ``" not in md
+
+
+def test_job_summary_shows_ten_invalid_mutants_and_no_more_line() -> None:
+    md = job_summary_markdown(_invalid_run(10))
+    assert md.count("statement_deletion") == 10
+    assert "more invalid" not in md
+
+
+def test_job_summary_says_one_more_invalid_mutant_in_the_singular() -> None:
+    md = job_summary_markdown(_invalid_run(11))
+    assert md.count("statement_deletion") == 10
+    assert "\nand 1 more invalid mutant (the JSON report lists them all)\n" in md
+
+
+def test_job_summary_says_more_invalid_mutants_in_the_plural() -> None:
+    md = job_summary_markdown(_invalid_run(12))
+    assert "\nand 2 more invalid mutants (the JSON report lists them all)\n" in md
+
+
+def test_job_summary_keeps_a_reason_with_markup_inert() -> None:
+    reason = "Parse Error: a <b>|</b> `tick` ``two``"
+    md = job_summary_markdown(MutationRun((_invalid(1, reason),)))
+    assert "\n  ``` " + reason + " ```\n" in md
+
+
+def test_job_summary_puts_a_multiline_reason_on_one_line() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "one\n  two"),)))
+    assert "\n  `one two`\n" in md
+
+
+def test_job_summary_of_a_shard_keeps_its_note_and_its_invalid_list() -> None:
+    md = job_summary_markdown(_invalid_run(1), note="Shard 1 of 2")
+    assert md.index("Shard 1 of 2") < md.index("### Invalid (1)")
