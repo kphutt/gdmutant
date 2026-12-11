@@ -234,6 +234,12 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-12-11. Decision: merge GM-97 into GM-96; GM-98, GM-112 and GM-114 into GM-38; and GM-116, GM-117, GM-118 and GM-100 into GM-115. Data: GM-96 and GM-97 are both waits the static measure cannot read, and the 2026-12-06 strings line says a fail-closed rule would need about 20 exceptions; the 2026-12-07 drift line puts 11 of the 15 unexplained under-load kills in three loop.py functions, so one shared cause is worth looking for first; GM-115's own text named GM-100 as an overlap to share a collector with, and GM-115 to GM-118 are one held feature. Cost accepted: each merged row is larger. Revisit: when a merged row's first PR shows its parts split cleanly.
 - 2026-12-11. Decision: GM-134 (the No coverage list's backtick rendering) sits after GM-136 and before GM-89 in Ready to build. Data: the Feature order rule ties Ready to the Features table, and Results a reviewer can act on is third there, after Docs and Proven compatibility and before Survivors that are real gaps. Cost accepted: none. Revisit: when the maintainer reorders the table.
 
+## Download counts
+
+One line per backlog step, read from the pypistats.org `recent` API for `gdmutant`.
+
+- 2026-12-11: last_day 9, last_week 185, last_month 911.
+
 ## Speed budgets
 
 Rules for every budget:
