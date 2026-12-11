@@ -207,6 +207,16 @@ def test_main_prints_the_median_and_maximum(
     assert "2 sweeps" in out
 
 
+def test_main_takes_a_fractional_overhead(
+    rs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Half a minute off 100 and 200 seconds leaves 70 and 170: 2.43.
+    monkeypatch.setattr(rs, "list_run_ids", lambda: [7])
+    monkeypatch.setattr(rs, "run_jobs", lambda _id: _sweep(100, 200))
+    assert rs.main(["--sweeps", "1", "--overhead-minutes", "0.5"]) == 0
+    assert "median 2.43" in capsys.readouterr().out
+
+
 def test_main_defaults_to_ten_sweeps_and_lists_each_ratio(
     rs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
