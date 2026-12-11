@@ -1,0 +1,80 @@
+name: README demo GIF
+
+# Records the README's terminal demo from .github/assets/demo.tape with VHS, in the folder the
+# README quickstart sets up, and uploads the GIF as an artifact. Regenerate it with
+# `gh workflow run demo.yml`. It never commits: a person reviews the GIF and commits it.
+# tests/test_demo.py pins the tape's commands to the README and this job's setup to the quickstart.
+on:
+  workflow_dispatch:
+
+# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record the README demo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gdmutant
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      # VHS drives a terminal (ttyd) in the runner's Chrome and encodes with ffmpeg. Its release
+      # archive is checked against the sha256 GitHub records for that asset. Chrome's sandbox is off
+      # because the runner's AppArmor blocks it, and the page it loads is VHS's own local terminal.
+      - name: Install VHS
+        env:
+          VHS_VERSION: 0.12.1
+          VHS_SHA256: eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg ttyd
+          curl -fsSLo "$RUNNER_TEMP/vhs.tar.gz" "https://github.com/charmbracelet/vhs/releases/download/v${VHS_VERSION}/vhs_${VHS_VERSION}_Linux_x86_64.tar.gz"
+          echo "${VHS_SHA256}  $RUNNER_TEMP/vhs.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/vhs"
+          tar -xzf "$RUNNER_TEMP/vhs.tar.gz" -C "$RUNNER_TEMP/vhs"
+          dirname "$(find "$RUNNER_TEMP/vhs" -type f -name vhs)" >> "$GITHUB_PATH"
+
+      # The quickstart's setup, with gdmutant from this checkout's lockfile instead of PyPI, so the
+      # GIF shows the code being reviewed.
+      - name: Set up the quickstart folder
+        run: |
+          python gdmutant/scripts/install_gdunit4.py
+          cp -r gdmutant/corpus corpus
+          uv sync --frozen --no-dev --project gdmutant
+          echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Record the demo
+        env:
+          VHS_NO_SANDBOX: "true"
+        run: |
+          vhs gdmutant/.github/assets/demo.tape
+          ls gdmutant-report-turn_order-*.html
+          test -s demo.gif
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-gif
+          path: demo.gif
+          if-no-files-found: error
