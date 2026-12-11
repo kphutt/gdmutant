@@ -30,7 +30,7 @@ concurrency:
 
 env:
   # The published ref, as a consumer's `uses:` line names it.
-  PUBLISHED: kphutt/gdmutant@v0.1.10
+  PUBLISHED: kphutt/gdmutant@v0.1.11
 
 jobs:
   published:

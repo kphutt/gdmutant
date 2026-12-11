@@ -953,7 +953,7 @@ save as-is (see GitHub's [Quickstart for GitHub
 Actions](https://docs.github.com/en/actions/quickstart) too, if you haven't written one before):
 
 ```yaml
-- uses: kphutt/gdmutant@v0.1.10
+- uses: kphutt/gdmutant@v0.1.11
   with:
     godot-version: "4.7.0"   # the only required input
     project-path: ./
@@ -964,7 +964,7 @@ already matches gdmutant's own default, `res://test`. For GUT, whose stock layou
 `test/unit/` instead, set both `runner` and `tests` explicitly:
 
 ```yaml
-- uses: kphutt/gdmutant@v0.1.10
+- uses: kphutt/gdmutant@v0.1.11
   with:
     godot-version: "4.7.0"
     project-path: ./
@@ -1058,7 +1058,7 @@ one or the other.
 takes:
 
 ```yaml
-- uses: kphutt/gdmutant@v0.1.10
+- uses: kphutt/gdmutant@v0.1.11
   with:
     godot-version: "4.7.0"
     project-path: ./
@@ -1094,7 +1094,7 @@ config](#project-config-gdmutanttoml) above.
 Give the gdmutant step an `id` to reach its output from a later step:
 
 ```yaml
-- uses: kphutt/gdmutant@v0.1.10
+- uses: kphutt/gdmutant@v0.1.11
   id: gdmutant
   with:
     godot-version: "4.7.0"
