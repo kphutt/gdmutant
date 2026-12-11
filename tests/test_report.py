@@ -766,7 +766,7 @@ def test_job_summary_pads_a_reason_that_starts_with_a_backtick() -> None:
     assert "\n  `` `x` is bad ``\n" in md
 
 
-@pytest.mark.parametrize("original", ['var s := "a  b"', "var x    = 1", "var s := \"a\tb\""])
+@pytest.mark.parametrize("original", ['var s := "a  b"', "var x    = 1", 'var s := "a\tb"'])
 def test_a_change_with_runs_of_blanks_reads_the_same_in_the_console_and_the_job_summary(
     original: str,
 ) -> None:
