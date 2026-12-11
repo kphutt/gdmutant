@@ -491,7 +491,7 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     merge_min = _env_float("MUTATION_MERGE_MINUTES", 2)
     shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 1.5)
     timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 2)
-    spread = _env_float("MUTATION_RUNNER_SPREAD", 1.7)
+    spread = _env_float("MUTATION_RUNNER_SPREAD", 2.16)
     overhead = plan_min + merge_min + shard_min
     cores = _env_int("MUTATION_CORES", 4)
     budget = shard_budget(target_min=target, overhead_min=overhead, cores=cores, spread=spread)

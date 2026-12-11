@@ -100,8 +100,10 @@ env:
   # in run 46387726905, where it was 2.8 in run 46379816778, plus a margin.
   MUTATION_SHARD_OVERHEAD_MINUTES: "1.5"
   # How much slower than its costs the slowest runner of a sweep runs (`shard_budget` in the
-  # script): in run 46379816778 the slowest shard's mutants took a median 1.69 times their cost.
-  MUTATION_RUNNER_SPREAD: "1.7"
+  # script): the median over the last 10 sweeps of the slowest shard's time over the fastest's, each
+  # less MUTATION_SHARD_OVERHEAD_MINUTES, from `scripts/runner_spread.py` (2.31 at most). The runner
+  # mix drifts, so measure it again there.
+  MUTATION_RUNNER_SPREAD: "2.16"
   # Known timeouts (last verdict a timeout) get shards of their own, as few as hold their measured
   # cost within one shard's budget (GM-72); counted apart from MUTATION_MAX_SHARDS.
   MUTATION_MAX_TIMEOUT_SHARDS: "2"
