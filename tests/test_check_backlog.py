@@ -3027,14 +3027,26 @@ def test_each_condition_word_counts(tmp_path, cell):
 
 
 @pytest.mark.parametrize(
-    "cell", ["`a/b`", "`../up`", "spec.md", "[s](s)", "http://x", "PR #7", "/pull/7"]
+    "cell", ["`a/b`", "`docs/`", "`../up`", "spec.md", "[s](s)", "http://x", "PR #7", "/pull/7"]
 )
 def test_each_kind_of_place_counts(tmp_path, cell):
     assert run(tmp_path, backlog(ready=f"| GM-2 | a | agent | {cell} | n | ok |\n"))[0] == 0
 
 
 @pytest.mark.parametrize(
-    "cell", ["e.g. this", "i.e. that", "PR", "a.b9", "ab.c9", "a/ b", "-x.md", "/c"]
+    "cell",
+    [
+        "e.g. this",
+        "i.e. that",
+        "PR",
+        "a.b9",
+        "ab.c9",
+        "a/ b",
+        "-x.md",
+        "/c",
+        "Fix the flaky test on Linux/Windows",
+        "Decide and/or build it",
+    ],
 )
 def test_text_that_only_looks_like_a_place_is_a_finding(tmp_path, cell):
     code, out = run(tmp_path, backlog(ready=f"| GM-2 | a | agent | {cell} | n | ok |\n"))
