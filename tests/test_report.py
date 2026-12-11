@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from gdmutant.engine.explain import ASSERT_SECTION, ENUM_SECTION, doc_url, render_survivor
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
@@ -613,3 +615,173 @@ def test_a_run_with_no_timeouts_says_nothing_about_budgets() -> None:
     summary = console_summary(_budget_run(MutantOutcome(_mutant(9), Verdict.SURVIVED)))
     assert "reprieved" not in summary
     assert "of the timeouts" not in summary
+
+
+def _invalid(column: int, error: str | None) -> MutantOutcome:
+    span = Span(4, column, 4, column + 7)
+    m = Mutant("sub/f.gd", span, "statement_deletion", "var x = 1", "pass")
+    return MutantOutcome(m, Verdict.INVALID, error=error)
+
+
+def test_an_invalid_mutant_carries_its_error_as_the_status_reason() -> None:
+    run = MutationRun((_invalid(1, "Parse Error: unused"), _invalid(2, None)))
+    report = stryker_report(run, "sub/f.gd", "x", "gdscript")
+    mutants = report["files"]["sub/f.gd"]["mutants"]
+    assert [(m["status"], m.get("statusReason")) for m in mutants] == [
+        ("CompileError", "Parse Error: unused"),
+        ("CompileError", None),
+    ]
+
+
+def test_console_summary_lists_each_invalid_mutant_with_its_error() -> None:
+    run = MutationRun((_invalid(1, "Parse Error: unused"), _invalid(2, None)))
+    out = console_summary(run)
+    assert "Invalid (2): these never ran, so no test judged them." in out
+    assert "  sub/f.gd:4:1  statement_deletion  " in out
+    assert "\n    Parse Error: unused\n" in out
+    assert out.index("Invalid (2)") < out.index("Results")
+    assert "judged them.\n\n  sub/f.gd:4:1" in out
+    assert re.search(r"statement_deletion  [^\n]*\n\n", out.split("Invalid (2)")[1])
+    assert "invalid:  2" in out
+
+
+def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
+    run = MutationRun(tuple(_invalid(c, "e") for c in range(1, 14)))
+    out = console_summary(run)
+    assert out.count("statement_deletion") == 10
+    assert "  and 3 more invalid mutants (run with --json to list them all)" in out
+    ten = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 11))))
+    assert "more invalid" not in ten
+    eleven = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 12))))
+    assert "  and 1 more invalid mutant (run with --json to list them all)" in eleven
+    twelve = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 13))))
+    assert "  and 2 more invalid mutants (run with --json to list them all)" in twelve
+
+
+def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:
+    assert "Invalid (" not in console_summary(MutationRun((_survivor("f.gd", 1),)))
+
+
+def _invalid_run(count: int, error: str | None = "e") -> MutationRun:
+    return MutationRun(tuple(_invalid(c, error) for c in range(1, count + 1)))
+
+
+def test_job_summary_has_no_invalid_section_without_invalid_mutants() -> None:
+    assert "Invalid (" not in job_summary_markdown(MutationRun((_survivor("f.gd", 1),)))
+
+
+def test_job_summary_lists_an_invalid_mutant_with_its_reason_above_the_closing_line() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "Parse Error: unused"),)))
+    assert "### Invalid (1)\n\nThese never ran, so no test judged them:\n\n" in md
+    assert "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n" in md
+    assert "\n  `Parse Error: unused`\n" in md
+    assert "1 invalid" in md
+    assert md.index("### Invalid (1)") < md.index("No surviving mutants.")
+    assert md.endswith("they caught.\n")
+
+
+def test_job_summary_lists_invalid_mutants_above_the_survivors() -> None:
+    run = MutationRun((_survivor("f.gd", 1), _invalid(1, "Parse Error: unused")))
+    md = job_summary_markdown(run)
+    assert md.index("### Invalid (1)") < md.index("### Surviving mutants (1)")
+
+
+def test_job_summary_lists_an_invalid_mutant_that_has_no_reason_without_an_empty_line() -> None:
+    md = job_summary_markdown(_invalid_run(1, None))
+    assert "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n\n" in md
+    assert "  ``" not in md
+
+
+def test_job_summary_shows_ten_invalid_mutants_and_no_more_line() -> None:
+    md = job_summary_markdown(_invalid_run(10))
+    assert md.count("statement_deletion") == 10
+    assert "more invalid" not in md
+
+
+def test_job_summary_says_one_more_invalid_mutant_in_the_singular() -> None:
+    md = job_summary_markdown(_invalid_run(11))
+    assert md.count("statement_deletion") == 10
+    assert "\nand 1 more invalid mutant (run with --json to list them all)\n" in md
+
+
+def test_job_summary_says_more_invalid_mutants_in_the_plural() -> None:
+    md = job_summary_markdown(_invalid_run(12))
+    assert "\nand 2 more invalid mutants (run with --json to list them all)\n" in md
+
+
+def _lines_around_more_invalid(md: str) -> tuple[list[str], int]:
+    lines = md.split("\n")
+    at = next(
+        i for i, line in enumerate(lines) if line.startswith("and ") and "more invalid" in line
+    )
+    return lines, at
+
+
+@pytest.mark.parametrize("error", ["e", None])
+@pytest.mark.parametrize("survivors", [False, True])
+def test_job_summary_sets_the_more_invalid_line_off_the_list_with_blank_lines(
+    error: str | None, survivors: bool
+) -> None:
+    mutants = tuple(_invalid(c, error) for c in range(1, 12))
+    run = MutationRun((*mutants, _survivor("f.gd", 1)) if survivors else mutants)
+    lines, at = _lines_around_more_invalid(job_summary_markdown(run))
+    # A non-blank line right after a list item is read as part of that item (lazy continuation),
+    # so the line sits alone: blank above it and blank below it.
+    assert lines[at - 1] == ""
+    assert lines[at - 2].startswith(("- ", "  "))
+    assert lines[at + 1] == ""
+    assert lines[at + 2] == (
+        "### Surviving mutants (1)"
+        if survivors
+        else "No surviving mutants. Every mutant your tests could catch, they caught."
+    )
+
+
+def test_job_summary_keeps_a_change_holding_a_backtick_in_one_code_span() -> None:
+    m = Mutant("a.gd", Span(1, 1, 1, 12), "string_literal", 'print("`")', "pass")
+    md = job_summary_markdown(
+        MutationRun((MutantOutcome(m, Verdict.INVALID, error="Parse Error: e"),))
+    )
+    assert '- `a.gd:1:1` · string_literal · ``print("`") -> pass``\n  `Parse Error: e`\n' in md
+
+
+def test_job_summary_keeps_a_reason_with_markup_inert() -> None:
+    reason = "Parse Error: a <b>|</b> `tick` ``two``"
+    md = job_summary_markdown(MutationRun((_invalid(1, reason),)))
+    assert "\n  ``` " + reason + " ```\n" in md
+
+
+def test_job_summary_puts_a_multiline_reason_on_one_line() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "one\n  two"),)))
+    assert "\n  `one two`\n" in md
+
+
+def test_job_summary_of_a_shard_keeps_its_note_and_its_invalid_list() -> None:
+    md = job_summary_markdown(_invalid_run(1), note="Shard 1 of 2")
+    assert md.index("Shard 1 of 2") < md.index("### Invalid (1)")
+
+
+def test_job_summary_pads_a_reason_that_starts_with_a_backtick() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "`x` is bad"),)))
+    assert "\n  `` `x` is bad ``\n" in md
+
+
+@pytest.mark.parametrize("original", ['var s := "a  b"', "var x    = 1", 'var s := "a\tb"'])
+def test_a_change_with_runs_of_blanks_reads_the_same_in_the_console_and_the_job_summary(
+    original: str,
+) -> None:
+    m = Mutant("a.gd", Span(1, 1, 1, 12), "statement_deletion", original, "pass")
+    run = MutationRun((MutantOutcome(m, Verdict.INVALID, error="Parse Error: e"),))
+    assert f"{original} -> pass" in console_summary(run)
+    assert f"`{original} -> pass`" in job_summary_markdown(run)
+
+
+def test_job_summary_keeps_double_spaces_and_tabs_inside_a_reason() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "Parse Error: a  b\tc"),)))
+    assert "\n  `Parse Error: a  b\tc`\n" in md
+
+
+def test_job_summary_keeps_a_location_holding_a_backtick_in_one_code_span() -> None:
+    m = Mutant("sub/a`b.gd", Span(1, 1, 1, 5), "statement_deletion", "var x = 1", "pass")
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.INVALID, error="e"),)))
+    assert "- ``sub/a`b.gd:1:1`` · statement_deletion · `var x = 1 -> pass`\n" in md

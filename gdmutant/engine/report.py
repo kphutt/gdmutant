@@ -7,7 +7,8 @@ ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
     invalid -> CompileError, error -> RuntimeError, no coverage -> NoCoverage.
 
 A suppressed (ignored) mutant carries its ``# gdmutant: ignore`` reason as the schema's optional
-``statusReason`` field, so the viewer shows *why* it was ignored. A **survivor** carries the same
+``statusReason`` field, so the viewer shows *why* it was ignored. An invalid or errored mutant
+carries the reason it never ran or its run failed the same way. A **survivor** carries the same
 gap/risk/start narrative the console block shows, split across the schema's ``description`` (the
 gap) and ``statusReason`` (the risk + where to start), so the HTML viewer explains it too.
 
@@ -18,6 +19,7 @@ Locations are 1-based line + column with an exclusive end column, which is exact
 from __future__ import annotations
 
 import math
+import re
 import statistics
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -83,12 +85,12 @@ def _mutant_json(index: int, outcome: MutantOutcome, source_lines: list[str]) ->
     # statusReason — omitted when empty, so a bare `# gdmutant: ignore` adds no key.
     if outcome.verdict is Verdict.IGNORED and m.ignore_reason:
         mutant["statusReason"] = m.ignore_reason
-    if outcome.verdict is Verdict.ERROR and outcome.error:
+    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID) and outcome.error:
         mutant["statusReason"] = outcome.error
     # A survivor carries the same gap/risk/start narrative the console block shows, so the HTML
     # viewer explains *why it matters* and *where to start* — not just the diff. `description` gets
     # the gap; `statusReason` gets the risk + starting point. (Killed/timeout/invalid/error mutants
-    # need no such narrative; ignored and errored keep their own reasons above.)
+    # need no such narrative; ignored, invalid and errored keep their own reasons above.)
     if outcome.verdict is Verdict.SURVIVED:
         # The report carries the file's own source, so the narrative gets the mutated line for
         # free — which is what lets an assert survivor explain itself in the JSON and the HTML
@@ -255,6 +257,7 @@ def console_summary(run: MutationRun) -> str:
         pointer = unreached_survivors_pointer(run)
         if pointer is not None:
             lines += [pointer, ""]
+    lines += _invalid_lines(run)
     if run.uncovered:
         lines += [
             f"No coverage ({len(run.uncovered)}): no test reaches these lines, so start with a "
@@ -285,6 +288,50 @@ def console_summary(run: MutationRun) -> str:
         lines += _self_check_lines(run)
     lines += _slowest_file_lines(run)
     return "\n".join(lines)
+
+
+#: How many invalid mutants a summary lists before it counts the rest. A JSON report (`--json`)
+#: lists them all.
+_INVALID_SHOWN = 10
+
+
+def _invalid_outcomes(run: MutationRun) -> list[MutantOutcome]:
+    return [o for o in run.outcomes if o.verdict is Verdict.INVALID]
+
+
+def _more_invalid_line(rest: int) -> str:
+    """The line that counts the invalid mutants a summary does not list."""
+    mutants = "mutants" if rest > 1 else "mutant"
+    return f"and {rest} more invalid {mutants} (run with --json to list them all)"
+
+
+def _code_span(text: str) -> str:
+    """`text` as one Markdown code span on one line, whatever it holds: a fence longer than any run
+    of backticks inside it, padded when the text starts or ends with a backtick. `<`, `|` and the
+    rest are inert inside a code span."""
+    text = re.sub(r"\s*[\r\n]\s*", " ", text)
+    fence = "`" * (max((len(run) for run in re.findall("`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _invalid_lines(run: MutationRun) -> list[str]:
+    """Each invalid mutant's location, change and the reason it never ran, like the survivors. A
+    mutant can be invalid by design (a deleted statement left a variable unused, and the project
+    treats that warning as an error), so this says which ones and why, not only how many."""
+    invalid = _invalid_outcomes(run)
+    if not invalid:
+        return []
+    lines = [f"Invalid ({len(invalid)}): these never ran, so no test judged them.", ""]
+    for o in invalid[:_INVALID_SHOWN]:
+        m = o.mutant
+        lines.append(f"  {_location(m)}  {m.operator_id}  {m.describe_change()}")
+        if o.error:
+            lines.append(f"    {o.error}")
+    rest = len(invalid) - _INVALID_SHOWN
+    if rest > 0:
+        lines.append(f"  {_more_invalid_line(rest)}")
+    return [*lines, ""]
 
 
 #: How many order-coupled sets of test files the summary names before it stops and counts the rest.
@@ -618,6 +665,7 @@ def job_summary_markdown(
             ),
             "",
         ]
+    out += _invalid_markdown(run)
     if not run.survivors:
         out.append("No surviving mutants. Every mutant your tests could catch, they caught.")
         return "\n".join(out) + "\n"
@@ -643,6 +691,32 @@ def job_summary_markdown(
         # all the survivors, so it comes last, set off by a blank line.
         out += ["", pointer, ""] if hidden else [pointer, ""]
     return "\n".join(out) + "\n"
+
+
+def _invalid_markdown(run: MutationRun) -> list[str]:
+    """The job summary's list of invalid mutants, capped like the console's: each one's location and
+    change, then the reason it never ran in a code span (the reason is Godot's own text)."""
+    invalid = _invalid_outcomes(run)
+    if not invalid:
+        return []
+    out = [
+        f"### Invalid ({len(invalid)})",
+        "",
+        "These never ran, so no test judged them:",
+        "",
+    ]
+    for o in invalid[:_INVALID_SHOWN]:
+        m = o.mutant
+        out.append(
+            f"- {_code_span(_location(m))} · {m.operator_id} · {_code_span(m.describe_change())}"
+        )
+        if o.error:
+            out.append(f"  {_code_span(o.error)}")
+    rest = len(invalid) - _INVALID_SHOWN
+    if rest > 0:
+        # A blank line first: right after a list item the line would read as part of that item.
+        out += ["", _more_invalid_line(rest)]
+    return [*out, ""]
 
 
 def _first_per_file(survivors: tuple[Mutant, ...], limit: int | None) -> list[Mutant]:

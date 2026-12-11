@@ -16,8 +16,8 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import IO, Final, Protocol, runtime_checkable
 from xml.etree import ElementTree
 
@@ -124,9 +124,13 @@ class CompileFailed(RuntimeError):
     """A run that failed after its output said `files` (absolute paths) did not compile. A mutant
     whose own file is among them never ran, so the engine scores it invalid, not an error."""
 
-    def __init__(self, message: str, files: tuple[str, ...]) -> None:
+    def __init__(
+        self, message: str, files: tuple[str, ...], reasons: Mapping[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.files = files
+        #: What the output said for each of `files`, where it said anything.
+        self.reasons: Mapping[str, str] = reasons or {}
 
 
 @dataclass(frozen=True)
@@ -157,6 +161,9 @@ class SuiteResult:
     #: Source files the run's output said did not compile, as absolute paths. A mutant whose own
     #: file is among them never ran, so the engine scores it invalid whatever the tests reported.
     uncompiled: tuple[str, ...] = ()
+    #: The first error the output gave for each file in `uncompiled`, where it gave one. Read only
+    #: to say why a mutant is invalid, so it is not part of what makes two results equal.
+    uncompiled_reasons: Mapping[str, str] = field(default_factory=dict, compare=False)
 
     @property
     def failed(self) -> bool:

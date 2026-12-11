@@ -271,7 +271,8 @@ class MutantOutcome:
     budget would have called a hang and which turned out to be merely slow — the count that says
     out loud how often the tight budget was about to be wrong.
 
-    `error` is why the run failed, for an `ERROR` verdict, and ``None`` for every other verdict.
+    `error` is why an `ERROR` run failed or why an `INVALID` mutant never ran, and ``None`` for
+    every other verdict.
 
     `elapsed_secs` is the wall time this run spent evaluating the mutant, unrounded, including any
     confirmation re-run and whole-suite fallback. It is ``None`` for a mutant that did not run in
@@ -342,7 +343,7 @@ class MutationRun:
     @property
     def invalid(self) -> int:
         """Count of mutants no test ran: they failed the re-parse guard (NF-5), or the run's output
-        said Godot could not compile the mutated file."""
+        said the mutated file did not compile."""
         return self._count(Verdict.INVALID)
 
     @property
@@ -1996,6 +1997,8 @@ def _resumed(journal: Journal, mutant: Mutant, plan: MutantPlan) -> MutantOutcom
     # A selected mutant ran the files its plan names. An order-coupled one fell back to the whole
     # suite, which the journal records as `selected` None whatever the plan said.
     files = plan.files if selected is not None else None
+    if verdict is Verdict.INVALID and error is None:  # recorded before invalid mutants had one
+        error = _NOT_COMPILED
     return MutantOutcome(mutant, verdict, selected=selected, files=files, error=error, **flags)
 
 
@@ -2152,8 +2155,8 @@ _DETECTED = (Verdict.KILLED, Verdict.TIMEOUT)
 
 @dataclass(frozen=True)
 class _Ran:
-    """One suite run's answer, why it failed if it is `ERROR`, and whether the confirmation pass
-    had to be used to get it."""
+    """One suite run's answer, why it failed if it is `ERROR` (or why it never ran if it is
+    `INVALID`), and whether the confirmation pass had to be used to get it."""
 
     verdict: Verdict
     over_budget: bool = False
@@ -2428,7 +2431,7 @@ def _prepare(
         return MutantOutcome(mutant, Verdict.IGNORED), ""
     mutated, valid = adapter.apply_mutant(mutant, source)
     if not valid:
-        return MutantOutcome(mutant, Verdict.INVALID), ""
+        return MutantOutcome(mutant, Verdict.INVALID, error=_NOT_PARSED), ""
     if index in skip:
         return MutantOutcome(mutant, Verdict.NO_COVERAGE), ""
     return None, mutated
@@ -3136,8 +3139,8 @@ def _run_one(
     timeout: float,
     files: tuple[str, ...] | None = None,
 ) -> tuple[Verdict, str | None]:
-    """One mutant's verdict, and why the run failed if it is `ERROR`: write it, run the suite, read
-    the result, put the original back.
+    """One mutant's verdict, and why the run failed if it is `ERROR` or why it never ran if it is
+    `INVALID`: write it, run the suite, read the result, put the original back.
 
     `files` restricts the run to those test files (`engine.runner.FileSelecting.run_selected`); it
     is ``None`` for the whole suite, which is every run unless ``--coverage-analysis per-file``
@@ -3164,12 +3167,13 @@ def _run_one(
             return Verdict.TIMEOUT, None
         except Exception as failure:
             if isinstance(failure, CompileFailed) and _names(failure.files, target):
-                return Verdict.INVALID, None
+                return Verdict.INVALID, _compile_reason(failure.reasons, target)
             # The runner failed to execute this mutant (e.g. a Godot crash). Tally it as ERROR and
             # carry on — one bad run must not discard the whole pass (FG-4.1).
             return Verdict.ERROR, str(failure) or type(failure).__name__
         if _names(result.uncompiled, target):
-            return Verdict.INVALID, None  # the tests ran without it, so they say nothing about it
+            # The tests ran without it, so they say nothing about it.
+            return Verdict.INVALID, _compile_reason(result.uncompiled_reasons, target)
         if result.tests == 0 and not result.failed:
             # Zero tests, no failures — the same silent lie the baseline guard refuses, one mutant
             # at a time. The baseline already proved this project collects tests (`_run_baseline`
@@ -3199,6 +3203,20 @@ def _relative_to(file: str, directory: str) -> str:
     with suppress(ValueError):
         return Path(file).resolve().relative_to(Path(directory).resolve()).as_posix()
     return file
+
+
+#: Why an invalid mutant is invalid when nothing better is known.
+_NOT_PARSED = "the mutated source did not parse"
+_NOT_COMPILED = "the mutated file did not compile"
+
+
+def _compile_reason(reasons: Mapping[str, str], target: Path) -> str:
+    """What the output said about `target`'s own compile error, else a plain statement of it."""
+    resolved = target.resolve()
+    for file, reason in reasons.items():
+        if reason and Path(file).resolve() == resolved:
+            return reason
+    return _NOT_COMPILED
 
 
 def _names(files: tuple[str, ...], target: Path) -> bool:

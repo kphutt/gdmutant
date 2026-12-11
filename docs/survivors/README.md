@@ -31,7 +31,11 @@ test that checks it. Three more categories show in the summary but never enter t
   run against your tests.
 - invalid: the mutant didn't parse, and gdmutant's re-parse guard caught a broken mutation before it
   ever reached your tests. Or, under GdUnit4 and GUT, Godot could not compile the mutated file
-  (for example, when your project treats a warning as an error), so none of your tests ran it.
+  (for example, when your project treats a warning as an error), so none of your tests ran it. The
+  console summary lists each invalid mutant under `Invalid (N):` with its file:line, the change and
+  the reason (up to 10, then a count). The GitHub Actions job summary lists them too, under
+  `### Invalid (N)`, and the JSON report carries the same reason as the mutant's `statusReason`.
+  The HTML report does not show it.
 - error: your test runner failed to execute this mutant (a crash, not a pass or a fail), tallied
   on its own so one bad run doesn't discard the whole pass.
 

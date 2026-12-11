@@ -70,7 +70,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
 | `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
-| `--report step-summary` | off | Also write survivors to the GitHub Actions job summary (or stdout, if that variable is unset). |
+| `--report step-summary` | off | Also write survivors, and any invalid mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
 | `--save-baseline <file>` | off | Run the baseline (and coverage analysis's marker runs) once, save what they found in `<file>`, and stop without running any mutant. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
@@ -530,7 +530,8 @@ for the one run that has to go ahead on a dirty tree anyway.
 `--report step-summary` writes survivors, with their explanations, as Markdown to the GitHub Actions job summary
 (`$GITHUB_STEP_SUMMARY`), or to stdout when that variable is unset: see [Keeping stdout
 parseable](#keeping-stdout-parseable) for how that interacts with `--json -`. `step-summary` is the
-only value it takes, and repeating the flag changes nothing. It's advisory: a failed write only warns,
+only value it takes, and repeating the flag changes nothing. Invalid mutants get their own list above the
+survivors (the first 10, each with the reason it never ran, then a count of the rest). It's advisory: a failed write only warns,
 and never changes the score or exit code. [GitHub Actions](#github-actions) covers the common case,
 where the Action sets `$GITHUB_STEP_SUMMARY` itself.
 
@@ -772,6 +773,10 @@ two comes back entirely CRLF.
   the job summary use different names for these last two: `invalid` is `CompileError`, `error` is
   `RuntimeError`. Same counts, same meaning, just spelled differently between the human-facing
   summary and the JSON `status` enum.
+- A `CompileError` mutant carries `statusReason`: Godot's error message for the mutated file (for
+  example a warning your project treats as an error), cut to 400 characters, or a plain note when
+  the mutated source did not parse or the run gave no message for it. Read it as prose, not an
+  interface.
 - Every `Survived` mutant carries two prose fields, and they are the reason to read this report
   rather than only its locations: `description` states the gap, what no test pins, and
   `statusReason` states why that matters and where to start a test. Relay both to whoever writes

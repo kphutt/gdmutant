@@ -20,6 +20,12 @@ from gdmutant.engine.runner import (
 )
 
 
+def test_the_reasons_an_invalid_mutant_gave_do_not_change_what_two_results_equal() -> None:
+    bare = SuiteResult(tests=3, failures=0, errors=0)
+    reasoned = SuiteResult(tests=3, failures=0, errors=0, uncompiled_reasons={"a.gd": "why"})
+    assert bare == reasoned
+
+
 @dataclass
 class FakeRunner:
     """A Runner that returns a preset result (used to drive engine tests without Godot)."""

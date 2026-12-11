@@ -809,6 +809,9 @@ def test_a_report_carries_the_scripts_that_did_not_compile(
     patch_run(monkeypatch, runner_mod, fake_run)
     result = GdUnit4Runner().run(str(tmp_path))
     assert _names(result.uncompiled) == ["turn_order.gd", "test_turn_order.gd"]
+    assert result.uncompiled_reasons[result.uncompiled[0]] == (
+        'Parse Error: Cannot return a value of type "String" as "int".'
+    )
 
 
 def test_a_compile_error_is_found_after_another_and_before_a_flood(
@@ -819,6 +822,8 @@ def test_a_compile_error_is_found_after_another_and_before_a_flood(
     with pytest.raises(CompileFailed) as failed:
         GdUnit4Runner().run(str(tmp_path))
     assert _names(failed.value.files) == ["other.gd", "turn_order.gd", "test_turn_order.gd"]
+    assert set(failed.value.reasons) == set(failed.value.files)
+    assert all(failed.value.reasons.values())
 
 
 @pytest.mark.parametrize(
@@ -890,6 +895,147 @@ def test_the_scripts_godot_says_did_not_compile(stdout: str, stderr: str, named:
     errors = runner_mod._CompileErrors(project)
     bounded_output(1, stdout, stderr, lines=errors.stream)
     assert errors.scripts() == tuple(str(project / name) for name in named)
+
+
+def test_each_script_keeps_the_first_error_godot_gave_for_it() -> None:
+    project = Path("/project")
+    errors = runner_mod._CompileErrors(project)
+    unused = 'The local variable "x" is declared but never used. (Warning treated as error.)'
+    bounded_output(
+        1,
+        f"SCRIPT ERROR: Parse Error: {unused}\n   at: GDScript::reload (res://a.gd:3)\n"
+        "SCRIPT ERROR: Parse Error: second\n   at: GDScript::reload (res://a.gd:9)\n",
+        "SCRIPT ERROR: Parse Error: " + "y" * 500 + "\n   at: GDScript::reload (res://b.gd:1)\n",
+        lines=errors.stream,
+    )
+    reasons = errors.reasons()
+    assert reasons[str(project / "a.gd")] == f"Parse Error: {unused}"
+    assert reasons[str(project / "b.gd")] == "Parse Error: " + "y" * 384 + "..."
+    assert len(reasons[str(project / "b.gd")]) == 400
+
+
+@pytest.mark.parametrize("size", [399, 400, 401])
+def test_an_error_of_exactly_the_limit_is_kept_whole(size: int) -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    text = "z" * (size - len("Parse Error: "))
+    bounded_output(
+        1, f"SCRIPT ERROR: Parse Error: {text}\n   at: x (res://a.gd:1)\n", "", lines=errors.stream
+    )
+    (reason,) = errors.reasons().values()
+    assert reason == (f"Parse Error: {text}" if size <= 400 else f"Parse Error: {text[:384]}...")
+
+
+def test_godots_unused_variable_message_keeps_its_cause_for_a_long_name() -> None:
+    name = "selected_target_index"
+    message = (
+        f'Parse Error: The local variable "{name}" is declared but never used in the block. '
+        f'If this is intended, prefix it with an underscore: "_{name}". '
+        "(Warning treated as error.)"
+    )
+    errors = runner_mod._CompileErrors(Path("/p"))
+    bounded_output(
+        1, f"SCRIPT ERROR: {message}\n   at: x (res://a.gd:1)\n", "", lines=errors.stream
+    )
+    (reason,) = errors.reasons().values()
+    assert reason == message
+    assert reason.endswith("(Warning treated as error.)")
+
+
+def test_a_message_that_quotes_the_marker_is_kept_whole() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    bounded_output(
+        1,
+        "SCRIPT ERROR: Parse Error: saw SCRIPT ERROR: inside\n   at: x (res://a.gd:1)\n",
+        "",
+        lines=errors.stream,
+    )
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: saw SCRIPT ERROR: inside"}
+
+
+def test_a_continued_piece_error_does_not_reuse_an_earlier_scripts_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: about a.gd", False)
+    read("   at: x (res://a.gd:1)", False)
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://b.gd:1)", False)
+    assert errors.reasons()[str(Path("/p/b.gd"))] == ""
+
+
+def test_a_continued_piece_that_repeats_the_marker_keeps_the_first_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: first", False)
+    read("SCRIPT ERROR: Parse Error: second", True)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons()[str(Path("/p/a.gd"))] == "Parse Error: first"
+
+
+def test_an_error_found_only_in_a_continued_piece_has_no_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): ""}
+
+
+def test_an_empty_first_reason_does_not_hide_a_real_one_from_the_other_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    out, err = errors.stream(), errors.stream()
+    out("noise", False)
+    out("SCRIPT ERROR: Parse Error: cut", True)
+    out("   at: x (res://a.gd:1)", False)
+    err("SCRIPT ERROR: Parse Error: the real message", False)
+    err("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: the real message"}
+
+
+def test_an_empty_first_reason_does_not_hide_a_real_one_in_the_same_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: the real message", False)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: the real message"}
+
+
+def test_a_later_message_keeps_the_scripts_first_place_in_the_order() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: b", False)
+    read("   at: x (res://b.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: real a", False)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.scripts() == (str(Path("/p/a.gd")), str(Path("/p/b.gd")))
+
+
+def test_a_first_real_message_is_kept_over_a_later_one_in_the_same_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: first", False)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: second", False)
+    read("   at: x (res://a.gd:2)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: first"}
+
+
+def test_stdout_wins_when_both_streams_name_a_script() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    where = "\n   at: x (res://a.gd:1)\n"
+    bounded_output(
+        1,
+        "SCRIPT ERROR: Parse Error: out" + where,
+        "SCRIPT ERROR: Parse Error: err" + where,
+        lines=errors.stream,
+    )
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: out"}
 
 
 def test_a_message_cut_between_two_pieces_of_a_long_line_is_found() -> None:
