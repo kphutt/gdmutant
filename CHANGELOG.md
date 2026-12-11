@@ -10,6 +10,14 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The README now opens with a before-and-after example of one mutant, names the kinds of bug
+  gdmutant finds and the test runners it builds on, and says what `--json` writes, what each
+  exit code means, and how to work through survivors.
+
 ## [0.1.11] - 2026-12-11
 
 gdmutant 0.1.11 lists each invalid mutant and the reason it never ran, where 0.1.10 printed only

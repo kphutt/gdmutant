@@ -18,13 +18,41 @@
 
 ## What it is
 
-Coverage tells you a line *ran*. Mutations tell you if a bug there would be *caught*: a killed
-mutant means yes, a survivor means no. A standalone CLI, no AI required. You can use it to check whether AI-generated tests catch deliberately introduced bugs.
+gdmutant puts small, deliberate bugs into your GDScript and checks whether your tests notice. It
+runs on top of the test runner you already use: [GUT](https://github.com/bitwes/Gut),
+[gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4), or any headless test command that exits
+non-zero on failure. Say your code has this line:
 
-The same idea exists for other languages, such as [mutmut](https://github.com/boxed/mutmut) for Python.
+```gdscript
+if damage > armor:
+```
 
-gdmutant mutates your GDScript (flips `>`↔`>=`, `and`↔`or`, bumps a number, deletes a statement),
-reruns your tests once per change, and reports the survivors.
+gdmutant changes a copy of it to `>=` (the flip from `a > b` to `a >= b`):
+
+```gdscript
+if damage >= armor:
+```
+
+and runs your tests again. Each changed copy is a *mutant*. If a test now fails, your tests caught
+the change, and the mutant is *killed*. If every test still passes, the mutant *survived*: a real
+bug like it could sit on that line and your tests would not notice. Here, a survivor means no test
+checks the result when `damage` equals `armor`.
+
+Coverage tells you a line *ran*. A survivor shows you a change on that line that got past every
+test.
+
+gdmutant shows where your tests would miss these kinds of bug:
+
+- an off-by-one boundary: `>` against `>=`, `<` against `<=`
+- wrong logic: `and` against `or`, a dropped `not`
+- wrong math: `+` against `-`, `*` against `/`, `%` swapped for `*` or `/`
+- a wrong value: a number bumped one step, `true` against `false`
+- a missing line: a statement deleted, where no test checks what it did
+
+The [survivor reference](docs/survivors/README.md) lists every kind of change it makes.
+
+It is a plain command-line tool with no AI inside, and it makes the same mutants every time, so you
+can also use it to check tests an AI wrote.
 
 The `--html` report, open on `turn_order.gd`. A survivor in the source, `and` marked on line 27:
 
@@ -55,7 +83,8 @@ and its detail card: what it means, why it's risky, and how to close it.
 
 This copies `corpus/`, a small real Godot project kept in this repo for this, and mutates the
 copy: one script and its real gdUnit4 suite, to try gdmutant on before your own project. Run it
-in an empty folder. It takes about a minute once Godot and Python are installed.
+in an empty folder. It takes about a minute once Godot and Python are installed. The commands
+are for a POSIX shell such as bash (on Windows, Git Bash).
 
 ```sh
 git clone https://github.com/kphutt/gdmutant      # for corpus/ and the gdUnit4 installer
@@ -71,7 +100,7 @@ starts: that's Godot importing the project, a one-time cost, not a hang. What it
 nothing would catch it. (`gdmutant run corpus/turn_order.gd --dry-run` lists the mutants without
 Godot or a test run.)
 
-Output:
+Output, shortened (`...` marks the cut):
 
 ```
 ...
@@ -109,6 +138,10 @@ Mutation score: 61.1%
 Wrote HTML report to gdmutant-report-turn_order-<timestamp>.html. Open it in a browser.
 ```
 
+`survived: 7` means seven mutants got past every test. `--coverage-analysis all` also runs the
+suite once on a marked copy of the project, to find the lines no test reaches, and reports those
+mutants as "no coverage" instead of running each one (it still runs a few to check itself).
+
 ## Point it at your own project
 
 ```sh
@@ -134,33 +167,57 @@ gdmutant run ../my-project/src/module.gd --project ../my-project --runner gut --
 gdmutant run ../my-project/src/module.gd --project ../my-project --runner gdunit4 --json
 ```
 
+For a runner of your own, pass `--runner command --command "<your test command>"`.
+
+The path can also be a folder: gdmutant then mutates every `.gd` file under it, skipping
+`addons/`, folders whose names start with a dot, and GUT and gdUnit4 test scripts. Without
+`--project`, gdmutant takes a lone folder you name as the project, or else the first file's own
+folder. So pass `--project` with the project's top folder unless the path you give is that folder.
+
+A run costs about one run of your test suite per mutant. `--since main` mutates only the lines
+that `git diff main` shows as added or changed, and a file git does not track yet counts as all
+new. `--jobs N` runs up to N mutants at once, each worker on its own copy of the project
+(`--jobs auto` picks N from your processor count). See
+[the guide](docs/gdmutant-guide.md#parallelism) before you raise it: each copy takes disk space.
+
 Typing those flags every run gets old. `gdmutant init` writes a starter `.gdmutant.toml` in the
-current directory so you don't have to. It sets `tests` to the usual default and, if it finds a
-gdUnit4 or GUT addon already installed, sets `runner` to match. Every other setting is listed as a
-commented example. It won't overwrite a config you already have unless you pass `--force`.
+current directory so you don't have to. gdmutant reads that file from the folder you run it in. It
+sets `tests` to `res://test` and, if it finds a gdUnit4 or GUT addon already installed, sets
+`runner` to match. Every other setting it knows is listed as a commented example. The keys that
+name a program or another folder (`command`, `godot`, and a `project` other than the folder the
+file is in) stop the run unless you pass `--trust-config`. It won't overwrite a config you already
+have unless you pass `--force`.
 
 ```sh
-gdmutant init                   # writes .gdmutant.toml, then edit it and drop the flags
+gdmutant init                   # writes .gdmutant.toml; set its keys, then drop those flags
 ```
 
-On a project big enough for the run to take a while, `--jobs auto` picks a worker count for you
-instead of making you choose. It uses the machine's processor count as a ceiling, and on Linux and
-macOS it also watches the load average (a rolling measure of how busy the machine is) and waits
-up to 30 seconds before starting each extra worker while that is high, so a long run shares the
-machine rather than taking it over. After 30 seconds it starts the worker anyway. Windows has no
-load average, so there it just uses the ceiling.
+`--json` writes a report in the
+[`mutation-testing-elements`](https://github.com/stryker-mutator/mutation-testing-elements) schema,
+for scripts and other tools to read. A bare `--json` writes it to a file with a timestamp in its
+name, and `--json -` prints it to stdout. The
+[survivor reference](docs/survivors/README.md) explains the summary's `ignored`, `invalid` and
+`error` counts.
 
-`--json` follows the
-[`mutation-testing-elements`](https://github.com/stryker-mutator/mutation-testing-elements) schema
-
-See the [survivor reference](docs/survivors/README.md) for what
-`ignored`, `invalid` and `error` mean.
+A run exits `0` when it completes, survivors or not: there is no score that fails it. It exits `1`
+when your tests fail before any mutant runs, or a coverage-analysis check fails, and `2` on a
+setup or input error, with the reason on stderr.
+[The guide](docs/gdmutant-guide.md#exit-codes-the-contract) lists every cause.
 
 ## Killing Survivors
 
-Kill each survivor with a real test, or mark a genuine equivalent with `# gdmutant: ignore` and a
-reason ([annotation syntax](docs/gdmutant-guide.md#the-survivor--killing-test-loop)). Re-run until nothing survives. A mutation score
-isn't a target to hit, it's a direction to watch. There's no universal "good" number.
+1. Pick one file to work on.
+2. For each survivor, read the `gap` and `start` lines under it in the output, and write a test
+   that fails on the changed code and passes on yours.
+3. If a change cannot alter what the code does (an *equivalent* mutant), mark its line instead,
+   naming the kind of change and your reason, as in
+   `# gdmutant: ignore[comparison] equal case cannot happen`. A bare `# gdmutant: ignore` hides
+   every mutant on the line
+   ([annotation syntax](docs/gdmutant-guide.md#the-survivor--killing-test-loop)).
+4. Run gdmutant again on that file, and move on when every survivor is killed or marked.
+
+A mutation score isn't a target to hit, it's a direction to watch. There's no universal "good"
+number.
 
 ## GitHub Actions
 
