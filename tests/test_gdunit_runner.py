@@ -823,6 +823,7 @@ def test_a_compile_error_is_found_after_another_and_before_a_flood(
         GdUnit4Runner().run(str(tmp_path))
     assert _names(failed.value.files) == ["other.gd", "turn_order.gd", "test_turn_order.gd"]
     assert set(failed.value.reasons) == set(failed.value.files)
+    assert all(failed.value.reasons.values())
 
 
 @pytest.mark.parametrize(

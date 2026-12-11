@@ -707,7 +707,9 @@ def _invalid_markdown(run: MutationRun) -> list[str]:
     ]
     for o in invalid[:_INVALID_SHOWN]:
         m = o.mutant
-        out.append(f"- `{_location(m)}` · {m.operator_id} · {_code_span(m.describe_change())}")
+        out.append(
+            f"- {_code_span(_location(m))} · {m.operator_id} · {_code_span(m.describe_change())}"
+        )
         if o.error:
             out.append(f"  {_code_span(o.error)}")
     rest = len(invalid) - _INVALID_SHOWN

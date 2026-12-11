@@ -1997,6 +1997,8 @@ def _resumed(journal: Journal, mutant: Mutant, plan: MutantPlan) -> MutantOutcom
     # A selected mutant ran the files its plan names. An order-coupled one fell back to the whole
     # suite, which the journal records as `selected` None whatever the plan said.
     files = plan.files if selected is not None else None
+    if verdict is Verdict.INVALID and error is None:  # recorded before invalid mutants had one
+        error = _NOT_COMPILED
     return MutantOutcome(mutant, verdict, selected=selected, files=files, error=error, **flags)
 
 

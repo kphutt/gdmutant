@@ -225,7 +225,7 @@ def test_the_narrative_comes_from_the_first_angle_that_has_one() -> None:
     assert (finding.gap, finding.risk, finding.start) == ("the gap", "the risk", "the start")
 
 
-@pytest.mark.parametrize("status", ["RuntimeError", "Ignored"])
+@pytest.mark.parametrize("status", ["RuntimeError", "Ignored", "CompileError"])
 def test_a_reason_that_is_not_a_narrative_is_not_shown_as_one(status: str) -> None:
     view = report_view(
         _report(

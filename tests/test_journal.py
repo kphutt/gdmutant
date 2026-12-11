@@ -1094,3 +1094,18 @@ def test_a_resource_a_mutant_left_behind_does_not_refuse_the_journal(
     runner = _SavesTheSource()
     assert run_mutation(str(path), str(tmp_path), runner, resume=journal, jobs=jobs) == 0
     assert f"Resuming {journal}." in capsys.readouterr().err
+
+
+def test_an_invalid_verdict_recorded_without_a_reason_resumes_with_the_plain_note(
+    tmp_path: Path,
+) -> None:
+    sources = _project(tmp_path)
+    mutant = _mutant(tmp_path)
+    journal = _open(tmp_path, sources)
+    journal.record(mutant, _journal_entry(MutantOutcome(mutant, Verdict.INVALID), WHOLE_SUITE))
+    journal.close()
+    again = _open(tmp_path, sources)
+    resumed = _resumed(again, mutant, WHOLE_SUITE)
+    assert resumed is not None
+    assert resumed.error == "the mutated file did not compile"
+    again.close()

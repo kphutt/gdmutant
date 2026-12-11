@@ -779,3 +779,9 @@ def test_a_change_with_runs_of_blanks_reads_the_same_in_the_console_and_the_job_
 def test_job_summary_keeps_double_spaces_and_tabs_inside_a_reason() -> None:
     md = job_summary_markdown(MutationRun((_invalid(1, "Parse Error: a  b\tc"),)))
     assert "\n  `Parse Error: a  b\tc`\n" in md
+
+
+def test_job_summary_keeps_a_location_holding_a_backtick_in_one_code_span() -> None:
+    m = Mutant("sub/a`b.gd", Span(1, 1, 1, 5), "statement_deletion", "var x = 1", "pass")
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.INVALID, error="e"),)))
+    assert "- ``sub/a`b.gd:1:1`` · statement_deletion · `var x = 1 -> pass`\n" in md
