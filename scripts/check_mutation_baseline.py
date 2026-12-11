@@ -27,9 +27,9 @@ under the cap wherever it sits. A change with no added line (only deletions, or 
 edit) has no mutants, so it fails the zero-mutant rule below like any other run that measured
 nothing. A deleted file is not in the list at all, as before.
 
-Run it directly: `uv run python scripts/check_mutation_baseline.py`. Started by `pre-commit run`
-without `--all-files`, unstaged changes are set aside before it runs, so it fails unless the tree
-still shows one (see `pre_commit_may_have_hidden_changes`).
+Run it directly: `uv run python scripts/check_mutation_baseline.py`. Started by `pre-commit run`,
+`--all-files` or not, it fails unless the tree still shows an unstaged change (see
+`pre_commit_may_have_hidden_changes`).
 """
 
 from __future__ import annotations
@@ -443,9 +443,9 @@ def main(argv: list[str] | None = None) -> int:
     if pre_commit_may_have_hidden_changes():
         print(
             "check_mutation_baseline: pre-commit started this run, and the tracked files match the "
-            "index. pre-commit sets unstaged changes aside before a hook runs (unless given "
-            "--all-files or --files), so changed lines may be missing from this run, and it cannot "
-            "report a pass. Run it directly instead: "
+            "index. pre-commit may have set unstaged changes aside before this hook ran, so "
+            "changed lines may be missing from this run, and it cannot report a pass. --all-files "
+            "does not help on a tree with no unstaged change. Run it directly instead: "
             "uv run python scripts/check_mutation_baseline.py"
         )
         return 1

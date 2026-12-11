@@ -159,10 +159,10 @@ large file therefore runs its few mutants instead of being dropped with the whol
 that adds no line (it only deletes lines, or renames a file without editing it) has no mutants, and
 the hook fails it as a run that measured nothing. A change with no changed file at all passes.
 
-Run it as `uv run python scripts/check_mutation_baseline.py`. Started through `pre-commit run`
-without `--all-files`, it fails: pre-commit sets unstaged changes aside before a hook runs, so
-those lines would be missing from the run. It goes on only when the tree still shows an unstaged
-change, which proves nothing was set aside.
+Run it as `uv run python scripts/check_mutation_baseline.py`. Started through `pre-commit run`,
+it fails unless the tree still shows an unstaged change, `--all-files` or not: without
+`--all-files`, pre-commit sets unstaged changes aside before a hook runs, and the hook cannot
+tell whether that happened. An unstaged change still in the tree proves nothing was set aside.
 
 ## Current result
 
