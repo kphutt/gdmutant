@@ -809,6 +809,9 @@ def test_a_report_carries_the_scripts_that_did_not_compile(
     patch_run(monkeypatch, runner_mod, fake_run)
     result = GdUnit4Runner().run(str(tmp_path))
     assert _names(result.uncompiled) == ["turn_order.gd", "test_turn_order.gd"]
+    assert result.uncompiled_reasons[result.uncompiled[0]] == (
+        'Parse Error: Cannot return a value of type "String" as "int".'
+    )
 
 
 def test_a_compile_error_is_found_after_another_and_before_a_flood(
@@ -819,6 +822,7 @@ def test_a_compile_error_is_found_after_another_and_before_a_flood(
     with pytest.raises(CompileFailed) as failed:
         GdUnit4Runner().run(str(tmp_path))
     assert _names(failed.value.files) == ["other.gd", "turn_order.gd", "test_turn_order.gd"]
+    assert set(failed.value.reasons) == set(failed.value.files)
 
 
 @pytest.mark.parametrize(
@@ -907,6 +911,29 @@ def test_each_script_keeps_the_first_error_godot_gave_for_it() -> None:
     assert reasons[str(project / "a.gd")] == f"Parse Error: {unused}"
     assert reasons[str(project / "b.gd")] == "Parse Error: " + "y" * 184 + "..."
     assert len(reasons[str(project / "b.gd")]) == 200
+
+
+@pytest.mark.parametrize("size", [199, 200, 201])
+def test_an_error_of_exactly_the_limit_is_kept_whole(size: int) -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    text = "z" * (size - len("Parse Error: "))
+    bounded_output(
+        1, f"SCRIPT ERROR: Parse Error: {text}\n   at: x (res://a.gd:1)\n", "", lines=errors.stream
+    )
+    (reason,) = errors.reasons().values()
+    assert reason == (f"Parse Error: {text}" if size <= 200 else f"Parse Error: {text[:184]}...")
+
+
+def test_stdout_wins_when_both_streams_name_a_script() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    where = "\n   at: x (res://a.gd:1)\n"
+    bounded_output(
+        1,
+        "SCRIPT ERROR: Parse Error: out" + where,
+        "SCRIPT ERROR: Parse Error: err" + where,
+        lines=errors.stream,
+    )
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: out"}
 
 
 def test_a_message_cut_between_two_pieces_of_a_long_line_is_found() -> None:

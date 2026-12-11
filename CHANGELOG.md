@@ -10,6 +10,16 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The run summary now lists each `invalid` mutant under `Invalid (N):`, with its file and line,
+  the change and why it never ran, as it does for survivors. In the JSON report each
+  `CompileError` mutant carries that reason, such as Godot's parse error, as `statusReason`.
+  A project that treats a warning like `unused_variable` as an error shows its invalid mutants
+  this way.
+
 ## [0.1.10] - 2026-12-07
 
 gdmutant 0.1.10 helps long runs finish sooner and shows where their time goes. A run can now be

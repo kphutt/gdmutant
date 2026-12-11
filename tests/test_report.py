@@ -646,6 +646,10 @@ def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
     out = console_summary(run)
     assert out.count("statement_deletion") == 10
     assert "  and 3 more invalid mutants (the JSON report lists them all)" in out
+    ten = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 11))))
+    assert "more invalid" not in ten
+    eleven = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 12))))
+    assert "  and 1 more invalid mutants" in eleven
 
 
 def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:
