@@ -764,3 +764,18 @@ def test_job_summary_of_a_shard_keeps_its_note_and_its_invalid_list() -> None:
 def test_job_summary_pads_a_reason_that_starts_with_a_backtick() -> None:
     md = job_summary_markdown(MutationRun((_invalid(1, "`x` is bad"),)))
     assert "\n  `` `x` is bad ``\n" in md
+
+
+@pytest.mark.parametrize("original", ['var s := "a  b"', "var x    = 1", "var s := \"a\tb\""])
+def test_a_change_with_runs_of_blanks_reads_the_same_in_the_console_and_the_job_summary(
+    original: str,
+) -> None:
+    m = Mutant("a.gd", Span(1, 1, 1, 12), "statement_deletion", original, "pass")
+    run = MutationRun((MutantOutcome(m, Verdict.INVALID, error="Parse Error: e"),))
+    assert f"{original} -> pass" in console_summary(run)
+    assert f"`{original} -> pass`" in job_summary_markdown(run)
+
+
+def test_job_summary_keeps_double_spaces_and_tabs_inside_a_reason() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "Parse Error: a  b\tc"),)))
+    assert "\n  `Parse Error: a  b\tc`\n" in md

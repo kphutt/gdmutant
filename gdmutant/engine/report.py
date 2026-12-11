@@ -7,9 +7,8 @@ ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
     invalid -> CompileError, error -> RuntimeError, no coverage -> NoCoverage.
 
 A suppressed (ignored) mutant carries its ``# gdmutant: ignore`` reason as the schema's optional
-``statusReason`` field, so the viewer shows *why* it was ignored.
-An invalid or errored mutant carries the reason it never ran or its run failed the same way.
-A **survivor** carries the same
+``statusReason`` field, so the viewer shows *why* it was ignored. An invalid or errored mutant
+carries the reason it never ran or its run failed the same way. A **survivor** carries the same
 gap/risk/start narrative the console block shows, split across the schema's ``description`` (the
 gap) and ``statusReason`` (the risk + where to start), so the HTML viewer explains it too.
 
@@ -310,7 +309,7 @@ def _code_span(text: str) -> str:
     """`text` as one Markdown code span on one line, whatever it holds: a fence longer than any run
     of backticks inside it, padded when the text starts or ends with a backtick. `<`, `|` and the
     rest are inert inside a code span."""
-    text = " ".join(text.split())
+    text = re.sub(r"\s*[\r\n]\s*", " ", text)
     fence = "`" * (max((len(run) for run in re.findall("`+", text)), default=0) + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
     return f"{fence}{pad}{text}{pad}{fence}"
