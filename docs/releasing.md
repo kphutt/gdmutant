@@ -164,8 +164,8 @@ Two states worth knowing before you read a report:
 
    *Point every action pin at the new tag.* Run `uv run python scripts/bump_action_pins.py` after
    editing `pyproject.toml`, and commit what it changed. The pins are the
-   `kphutt/gdmutant@vX.Y.Z` lines in the files its `PIN_FILES` lists (`README.md`, `action.yml`
-   and `docs/gdmutant-guide.md`). It rewrites each one to the version `pyproject.toml` now
+   `kphutt/gdmutant@vX.Y.Z` lines in the files its `PIN_FILES` lists (`README.md`, `action.yml`,
+   `docs/gdmutant-guide.md` and `.github/workflows/action-published.yml`). It rewrites each one to the version `pyproject.toml` now
    declares, and needs no network. It writes nothing and says why when a listed file has no pin, a
    pin is not an exact release tag (a commit ID, a branch, a major-only tag such as `@v1`), or a
    pin names a later version. The release commit can name the tag before the tag exists, because
@@ -301,6 +301,21 @@ manual version becomes the way to reproduce a failure by hand.
    The in-repo smoke workflow cannot answer this. It consumes the action as `uses: ./` and installs
    gdmutant from the commit under test, so it exercises the composite steps while proving nothing
    about a published ref resolving for somebody else, or about what the published package renders.
+
+   *Automated:* `action-published.yml` does this when the release is published, and on
+   `workflow_dispatch`. It names `kphutt/gdmutant@<the release tag>` once, in its `PUBLISHED`
+   setting (the release commit moves that pin with the others, through
+   `scripts/bump_action_pins.py`), waits for the version to reach the index, checks the tag out as
+   `refs/tags/<tag>`, runs the action from that checkout on the corpus with
+   `args: --html report.html`, checks that the installed version is the release, the survivor block,
+   and that `report.html` loads nothing from the network, and uploads `report.html`. It runs the
+   checkout rather than `uses: kphutt/gdmutant@<tag>` because this repository's Actions policy
+   runs a remote action only when it is pinned by commit, and the release commit cannot name its
+   own. Two things differ from a consumer's run: the step passes `gdmutant-version` itself, since
+   a local path gives the action no ref to read the version from, and nothing here proves that
+   GitHub resolves the tag for somebody else's repository. What it leaves to you: a
+   failed run, and opening the uploaded `report.html` with the network switched off to read the
+   survivors' explanations.
 
    *Automated, and separate from "does it resolve":* `tests/test_action_pin.py` checks that every
    documented `uses:` pin names *this* release's tag, not just some real tag. A pin that resolves
