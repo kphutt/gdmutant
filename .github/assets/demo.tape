@@ -18,9 +18,14 @@ Enter
 Wait
 Sleep 3s
 
+# A clean screen, so the wait below can only match the real run's own output.
+Type "clear"
+Enter
+
 Type "gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --html"
 Enter
-# The real run imports the project and reruns the tests once per mutant: about a minute.
-Wait+Screen@5m /Mutation score/
+# The real run imports the project and reruns the tests once per mutant: about a minute. Its
+# closing line is `Done in ...` (finish() in gdmutant/engine/loop.py); the prompt then returns.
+Wait+Screen@5m /Done in/
 Wait@1m
 Sleep 5s
