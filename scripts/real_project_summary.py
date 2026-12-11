@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from gdmutant.cli import _drop_unparseable, _gd_files_under
+from gdmutant.engine.merge import _DETECTED, _UNDETECTED
 
-#: The statuses the mutation score counts as caught, and every status it scores.
-_CAUGHT = ("Killed", "Timeout")
-_SCORED = (*_CAUGHT, "Survived", "NoCoverage")
+#: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
+_CAUGHT = _DETECTED
+_SCORED = (*_DETECTED, *_UNDETECTED)
 
 
 def parse_failures(directories: list[str]) -> list[str]:
