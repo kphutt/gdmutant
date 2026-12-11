@@ -63,6 +63,15 @@ def test_a_shard_name_may_carry_more_after_its_number(rs: ModuleType) -> None:
     assert rs.sweep_ratio(jobs) == 1.5
 
 
+def test_a_job_that_only_ends_in_shard_and_a_number_is_not_a_shard(rs: ModuleType) -> None:
+    jobs = _sweep(100, 150) + [_job("reshard 3", 900)]
+    assert rs.sweep_ratio(jobs) == 1.5
+
+
+def test_a_one_shard_sweep_has_a_ratio_of_one(rs: ModuleType) -> None:
+    assert rs.sweep_ratio(_sweep(100)) == 1.0
+
+
 def test_two_sweeps_give_their_median_and_maximum(rs: ModuleType) -> None:
     ratios = [rs.sweep_ratio(_sweep(100, 200)), rs.sweep_ratio(_sweep(100, 150))]
     assert ratios == [2.0, 1.5]
@@ -121,6 +130,7 @@ def test_a_run_is_a_sweep_only_when_its_plan_job_ran(rs: ModuleType) -> None:
     renamed = [_job(PLAN + " (retry)", 30)]
     assert rs.is_sweep(renamed)
     assert not rs.is_sweep([_job("old " + PLAN, 30)])
+    assert not rs.is_sweep([_job("Mutation sweep — plan the shard", 30)])
 
 
 def test_collect_walks_runs_newest_first_and_stops_at_the_wanted_count(rs: ModuleType) -> None:
@@ -143,6 +153,11 @@ def test_collect_walks_runs_newest_first_and_stops_at_the_wanted_count(rs: Modul
 def test_collect_fails_when_there_are_fewer_sweeps_than_wanted(rs: ModuleType) -> None:
     with pytest.raises(ValueError, match="found 1 sweeps, wanted 2"):
         rs.collect([1], lambda _id: _sweep(100, 200), wanted=2)
+
+
+def test_collect_fails_when_asked_for_no_sweeps(rs: ModuleType) -> None:
+    with pytest.raises(ValueError, match="wanted 0"):
+        rs.collect([1], lambda _id: _sweep(100, 200), wanted=0)
 
 
 def test_collect_fails_on_a_sweep_with_no_shards(rs: ModuleType) -> None:
