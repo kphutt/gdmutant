@@ -175,10 +175,10 @@ The path can also be a folder: gdmutant then mutates every `.gd` file under it, 
 folder. So pass `--project` with the project's top folder unless the path you give is that folder.
 
 A run costs about one run of your test suite per mutant. `--since main` mutates only the lines
-that `git diff main` shows as added or changed (a file git does not track yet has none). `--jobs N`
-runs up to N mutants at once, each worker on its own copy of the project (`--jobs auto` picks N
-from your processor count). See [the guide](docs/gdmutant-guide.md#parallelism) before you raise
-it: each copy takes disk space.
+that `git diff main` shows as added or changed, and a file git does not track yet counts as all
+new. `--jobs N` runs up to N mutants at once, each worker on its own copy of the project
+(`--jobs auto` picks N from your processor count). See
+[the guide](docs/gdmutant-guide.md#parallelism) before you raise it: each copy takes disk space.
 
 Typing those flags every run gets old. `gdmutant init` writes a starter `.gdmutant.toml` in the
 current directory so you don't have to. gdmutant reads that file from the folder you run it in. It
