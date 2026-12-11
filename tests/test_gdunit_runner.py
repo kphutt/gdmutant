@@ -892,6 +892,23 @@ def test_the_scripts_godot_says_did_not_compile(stdout: str, stderr: str, named:
     assert errors.scripts() == tuple(str(project / name) for name in named)
 
 
+def test_each_script_keeps_the_first_error_godot_gave_for_it() -> None:
+    project = Path("/project")
+    errors = runner_mod._CompileErrors(project)
+    unused = 'The local variable "x" is declared but never used. (Warning treated as error.)'
+    bounded_output(
+        1,
+        f"SCRIPT ERROR: Parse Error: {unused}\n   at: GDScript::reload (res://a.gd:3)\n"
+        "SCRIPT ERROR: Parse Error: second\n   at: GDScript::reload (res://a.gd:9)\n",
+        "SCRIPT ERROR: Parse Error: " + "y" * 500 + "\n   at: GDScript::reload (res://b.gd:1)\n",
+        lines=errors.stream,
+    )
+    reasons = errors.reasons()
+    assert reasons[str(project / "a.gd")] == f"Parse Error: {unused}"
+    assert reasons[str(project / "b.gd")] == "Parse Error: " + "y" * 184 + "..."
+    assert len(reasons[str(project / "b.gd")]) == 200
+
+
 def test_a_message_cut_between_two_pieces_of_a_long_line_is_found() -> None:
     message = "SCRIPT ERROR: Compile Error: x"
     assert runner_mod._COMPILE_ERROR.search(message)

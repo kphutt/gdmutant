@@ -83,7 +83,7 @@ def _mutant_json(index: int, outcome: MutantOutcome, source_lines: list[str]) ->
     # statusReason — omitted when empty, so a bare `# gdmutant: ignore` adds no key.
     if outcome.verdict is Verdict.IGNORED and m.ignore_reason:
         mutant["statusReason"] = m.ignore_reason
-    if outcome.verdict is Verdict.ERROR and outcome.error:
+    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID) and outcome.error:
         mutant["statusReason"] = outcome.error
     # A survivor carries the same gap/risk/start narrative the console block shows, so the HTML
     # viewer explains *why it matters* and *where to start* — not just the diff. `description` gets
@@ -255,6 +255,7 @@ def console_summary(run: MutationRun) -> str:
         pointer = unreached_survivors_pointer(run)
         if pointer is not None:
             lines += [pointer, ""]
+    lines += _invalid_lines(run)
     if run.uncovered:
         lines += [
             f"No coverage ({len(run.uncovered)}): no test reaches these lines, so start with a "
@@ -285,6 +286,29 @@ def console_summary(run: MutationRun) -> str:
         lines += _self_check_lines(run)
     lines += _slowest_file_lines(run)
     return "\n".join(lines)
+
+
+#: How many invalid mutants the console lists before it counts the rest. The JSON lists them all.
+_INVALID_SHOWN = 10
+
+
+def _invalid_lines(run: MutationRun) -> list[str]:
+    """Each invalid mutant's location, change and the reason it never ran, like the survivors. A
+    mutant can be invalid by design (a deleted statement left a variable unused, and the project
+    treats that warning as an error), so this says which ones and why, not only how many."""
+    invalid = [o for o in run.outcomes if o.verdict is Verdict.INVALID]
+    if not invalid:
+        return []
+    lines = [f"Invalid ({len(invalid)}): these never ran, so no test judged them.", ""]
+    for o in invalid[:_INVALID_SHOWN]:
+        m = o.mutant
+        lines.append(f"  {_location(m)}  {m.operator_id}  {m.describe_change()}")
+        if o.error:
+            lines.append(f"    {o.error}")
+    rest = len(invalid) - _INVALID_SHOWN
+    if rest > 0:
+        lines.append(f"  and {rest} more invalid mutants (the JSON report lists them all)")
+    return [*lines, ""]
 
 
 #: How many order-coupled sets of test files the summary names before it stops and counts the rest.

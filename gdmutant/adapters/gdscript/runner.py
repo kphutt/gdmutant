@@ -66,6 +66,9 @@ _GDUNIT_NO_TESTS_MARKER = "No test cases found"
 #: script that loads a broken one gets its own "Failed to compile depended scripts" error.
 _COMPILE_ERROR = re.compile(r"SCRIPT ERROR: (?:Parse|Compile) Error: ")
 _ERROR_AT = re.compile(r"^\s*at: .*\((res://.+):\d+\)\s*$")
+#: The most of Godot's message an invalid mutant's report keeps. A parse error is one line, so this
+#: only bites on a message that quotes a long expression.
+_REASON_CHARS = 200
 
 #: How much of a failed run's output its message quotes: of a ``SCRIPT ERROR`` from its start,
 #: else from the end of the output.
@@ -173,30 +176,42 @@ class _CompileErrors:
 
     def __init__(self, project: Path) -> None:
         self._project = project
-        self._streams: list[dict[str, None]] = []
+        self._streams: list[dict[str, str]] = []
 
     def stream(self) -> Callable[[str, bool], None]:
         """What reads one stream's lines (`run_bounded` makes one per stream)."""
-        found: dict[str, None] = {}
+        found: dict[str, str] = {}
         self._streams.append(found)
         after_error = False
+        message = ""
 
         def read(line: str, continued: bool) -> None:
-            nonlocal after_error
+            nonlocal after_error, message
             # `in` first: every line of a flood passes here, and most hold no error.
             error = "SCRIPT ERROR" in line and _COMPILE_ERROR.search(line) is not None
             if continued:  # more of the same line: it cannot name the script, only hold the error
                 after_error = after_error or error
                 return
             if after_error and (script := _ERROR_AT.match(line)):
-                found[str(self._project / script[1].removeprefix("res://"))] = None
+                found.setdefault(str(self._project / script[1].removeprefix("res://")), message)
             after_error = error
+            if error:
+                text = line.split("SCRIPT ERROR: ", 1)[1].strip()
+                message = text if len(text) <= _REASON_CHARS else text[: _REASON_CHARS - 3] + "..."
 
         return read
 
     def scripts(self) -> tuple[str, ...]:
         """Each script once, as an absolute path, stdout's first, in the order first named."""
         return tuple(dict.fromkeys(file for found in self._streams for file in found))
+
+    def reasons(self) -> dict[str, str]:
+        """Each script's first error message, from the first stream that named it."""
+        reasons: dict[str, str] = {}
+        for found in self._streams:
+            for file, message in found.items():
+                reasons.setdefault(file, message)
+        return reasons
 
 
 @dataclass
@@ -455,8 +470,8 @@ class _GodotJUnitRunner:
         except Exception as failure:
             if not uncompiled:
                 raise
-            raise CompileFailed(str(failure), uncompiled) from failure
-        result = replace(result, uncompiled=uncompiled)
+            raise CompileFailed(str(failure), uncompiled, compile_errors.reasons()) from failure
+        result = replace(result, uncompiled=uncompiled, uncompiled_reasons=compile_errors.reasons())
         if not markers:
             return result
         return replace(result, runtime_error=completed.script_error())

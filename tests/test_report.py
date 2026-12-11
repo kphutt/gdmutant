@@ -613,3 +613,40 @@ def test_a_run_with_no_timeouts_says_nothing_about_budgets() -> None:
     summary = console_summary(_budget_run(MutantOutcome(_mutant(9), Verdict.SURVIVED)))
     assert "reprieved" not in summary
     assert "of the timeouts" not in summary
+
+
+def _invalid(column: int, error: str | None) -> MutantOutcome:
+    span = Span(4, column, 4, column + 7)
+    m = Mutant("sub/f.gd", span, "statement_deletion", "var x = 1", "pass")
+    return MutantOutcome(m, Verdict.INVALID, error=error)
+
+
+def test_an_invalid_mutant_carries_its_error_as_the_status_reason() -> None:
+    run = MutationRun((_invalid(1, "Parse Error: unused"), _invalid(2, None)))
+    report = stryker_report(run, "sub/f.gd", "x", "gdscript")
+    mutants = report["files"]["sub/f.gd"]["mutants"]
+    assert [(m["status"], m.get("statusReason")) for m in mutants] == [
+        ("CompileError", "Parse Error: unused"),
+        ("CompileError", None),
+    ]
+
+
+def test_console_summary_lists_each_invalid_mutant_with_its_error() -> None:
+    run = MutationRun((_invalid(1, "Parse Error: unused"), _invalid(2, None)))
+    out = console_summary(run)
+    assert "Invalid (2): these never ran, so no test judged them." in out
+    assert "  sub/f.gd:4:1  statement_deletion  " in out
+    assert "\n    Parse Error: unused\n" in out
+    assert out.index("Invalid (2)") < out.index("Results")
+    assert "invalid:  2" in out
+
+
+def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
+    run = MutationRun(tuple(_invalid(c, "e") for c in range(1, 14)))
+    out = console_summary(run)
+    assert out.count("statement_deletion") == 10
+    assert "  and 3 more invalid mutants (the JSON report lists them all)" in out
+
+
+def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:
+    assert "Invalid (" not in console_summary(MutationRun((_survivor("f.gd", 1),)))

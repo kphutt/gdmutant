@@ -380,8 +380,42 @@ def test_a_mutant_whose_file_did_not_compile_is_invalid(tmp_path: Path, raised: 
     )
     runner = ScriptedRunner([SuiteResult(tests=3, failures=0, errors=0), mutant_run])
     result = run(str(tmp_path), path, _ONE_MUTANT, runner)
-    assert [(o.verdict, o.error) for o in result.outcomes] == [(Verdict.INVALID, None)]
+    assert [(o.verdict, o.error) for o in result.outcomes] == [
+        (Verdict.INVALID, "Godot could not compile the mutated file")
+    ]
     assert result.mutation_score is None
+
+
+@pytest.mark.parametrize("raised", [True, False], ids=["no report", "tests failed"])
+def test_an_invalid_mutant_carries_godots_error_for_its_own_file(
+    tmp_path: Path, raised: bool
+) -> None:
+    path = _write(tmp_path, "f.gd", _ONE_MUTANT)
+    mine, other = str(tmp_path / "f.gd"), str(tmp_path / "test_f.gd")
+    reasons = {other: "Parse Error: not mine", mine: "Parse Error: unused variable"}
+    mutant_run: SuiteResult | Exception = (
+        CompileFailed("no report", (other, mine), reasons)
+        if raised
+        else SuiteResult(
+            tests=3, failures=3, errors=0, uncompiled=(other, mine), uncompiled_reasons=reasons
+        )
+    )
+    runner = ScriptedRunner([SuiteResult(tests=3, failures=0, errors=0), mutant_run])
+    result = run(str(tmp_path), path, _ONE_MUTANT, runner)
+    assert [(o.verdict, o.error) for o in result.outcomes] == [
+        (Verdict.INVALID, "Parse Error: unused variable")
+    ]
+
+
+def test_a_mutant_that_does_not_parse_says_so() -> None:
+    mutant = Mutant("f.gd", Span(2, 9, 2, 14), "x", "a > b", "a >")
+    adapter = replace(ADAPTER, apply_mutant=lambda m, source: (source, False))
+    outcome, _ = loop_mod._prepare(adapter, mutant, 0, "src", frozenset())
+    assert outcome is not None
+    assert (outcome.verdict, outcome.error) == (
+        Verdict.INVALID,
+        "the mutated source did not parse",
+    )
 
 
 @dataclass

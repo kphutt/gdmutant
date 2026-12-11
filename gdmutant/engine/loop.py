@@ -2428,7 +2428,7 @@ def _prepare(
         return MutantOutcome(mutant, Verdict.IGNORED), ""
     mutated, valid = adapter.apply_mutant(mutant, source)
     if not valid:
-        return MutantOutcome(mutant, Verdict.INVALID), ""
+        return MutantOutcome(mutant, Verdict.INVALID, error=_NOT_PARSED), ""
     if index in skip:
         return MutantOutcome(mutant, Verdict.NO_COVERAGE), ""
     return None, mutated
@@ -3164,12 +3164,13 @@ def _run_one(
             return Verdict.TIMEOUT, None
         except Exception as failure:
             if isinstance(failure, CompileFailed) and _names(failure.files, target):
-                return Verdict.INVALID, None
+                return Verdict.INVALID, _compile_reason(failure.reasons, target)
             # The runner failed to execute this mutant (e.g. a Godot crash). Tally it as ERROR and
             # carry on — one bad run must not discard the whole pass (FG-4.1).
             return Verdict.ERROR, str(failure) or type(failure).__name__
         if _names(result.uncompiled, target):
-            return Verdict.INVALID, None  # the tests ran without it, so they say nothing about it
+            # The tests ran without it, so they say nothing about it.
+            return Verdict.INVALID, _compile_reason(result.uncompiled_reasons, target)
         if result.tests == 0 and not result.failed:
             # Zero tests, no failures — the same silent lie the baseline guard refuses, one mutant
             # at a time. The baseline already proved this project collects tests (`_run_baseline`
@@ -3199,6 +3200,20 @@ def _relative_to(file: str, directory: str) -> str:
     with suppress(ValueError):
         return Path(file).resolve().relative_to(Path(directory).resolve()).as_posix()
     return file
+
+
+#: Why an invalid mutant is invalid when nothing better is known.
+_NOT_PARSED = "the mutated source did not parse"
+_NOT_COMPILED = "Godot could not compile the mutated file"
+
+
+def _compile_reason(reasons: Mapping[str, str], target: Path) -> str:
+    """What the output said about `target`'s own compile error, else a plain statement of it."""
+    resolved = target.resolve()
+    for file, reason in reasons.items():
+        if reason and Path(file).resolve() == resolved:
+            return reason
+    return _NOT_COMPILED
 
 
 def _names(files: tuple[str, ...], target: Path) -> bool:
