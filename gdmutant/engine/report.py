@@ -710,7 +710,8 @@ def _invalid_markdown(run: MutationRun) -> list[str]:
             out.append(f"  {_code_span(o.error)}")
     rest = len(invalid) - _INVALID_SHOWN
     if rest > 0:
-        out.append(_more_invalid_line(rest))
+        # A blank line first: right after a list item the line would read as part of that item.
+        out += ["", _more_invalid_line(rest)]
     return [*out, ""]
 
 

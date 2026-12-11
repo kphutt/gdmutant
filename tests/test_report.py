@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from gdmutant.engine.explain import ASSERT_SECTION, ENUM_SECTION, doc_url, render_survivor
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
@@ -705,6 +707,34 @@ def test_job_summary_says_one_more_invalid_mutant_in_the_singular() -> None:
 def test_job_summary_says_more_invalid_mutants_in_the_plural() -> None:
     md = job_summary_markdown(_invalid_run(12))
     assert "\nand 2 more invalid mutants (the JSON report lists them all)\n" in md
+
+
+def _lines_around_more_invalid(md: str) -> tuple[list[str], int]:
+    lines = md.split("\n")
+    at = next(
+        i for i, line in enumerate(lines) if line.startswith("and ") and "more invalid" in line
+    )
+    return lines, at
+
+
+@pytest.mark.parametrize("error", ["e", None])
+@pytest.mark.parametrize("survivors", [False, True])
+def test_job_summary_sets_the_more_invalid_line_off_the_list_with_blank_lines(
+    error: str | None, survivors: bool
+) -> None:
+    mutants = tuple(_invalid(c, error) for c in range(1, 12))
+    run = MutationRun((*mutants, _survivor("f.gd", 1)) if survivors else mutants)
+    lines, at = _lines_around_more_invalid(job_summary_markdown(run))
+    # A non-blank line right after a list item is read as part of that item (lazy continuation),
+    # so the line sits alone: blank above it and blank below it.
+    assert lines[at - 1] == ""
+    assert lines[at - 2].startswith(("- ", "  "))
+    assert lines[at + 1] == ""
+    assert lines[at + 2] == (
+        "### Surviving mutants (1)"
+        if survivors
+        else "No surviving mutants. Every mutant your tests could catch, they caught."
+    )
 
 
 def test_job_summary_keeps_a_reason_with_markup_inert() -> None:

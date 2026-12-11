@@ -14,8 +14,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
-- The run summary now lists each `invalid` mutant under `Invalid (N):`, with its file and line,
-  the change and why it never ran, as it does for survivors. In the JSON report each
+- The console summary now lists each `invalid` mutant under `Invalid (N):`, with its file and line,
+  the change and why it never ran, as it does for survivors. The GitHub Actions job summary
+  (`--report step-summary`) lists them too, under `### Invalid (N)`. In the JSON report each
   `CompileError` mutant carries that reason, such as Godot's parse error, as `statusReason`.
   A project that treats a warning like `unused_variable` as an error shows its invalid mutants
   this way.
