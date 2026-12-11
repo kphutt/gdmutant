@@ -4,14 +4,13 @@ import argparse
 import json
 import os
 import subprocess
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from conftest import MarkerRunner, copy_of_template
+from conftest import MarkerRunner, copy_of_template, cwd_scratch_dir
 from test_subprocess_decoding import UNDECODABLE
 
 import gdmutant.cli as cli
@@ -264,13 +263,14 @@ def test_write_reports_confirmations_print_the_resolved_absolute_path(
     # `tmp_path` is deliberately not used: `os.path.relpath` defaults its `start` to the cwd and
     # raises `ValueError` when that cwd is on a different drive than the target, which is exactly
     # how a hosted Windows runner's checkout (`D:`) and `tmp_path` (`%TEMP%`, `C:`) commonly land —
-    # see `test_an_ordinary_file_is_named_once_and_only_once` for the same trap. A scratch dir made
-    # with `tempfile.TemporaryDirectory(dir=".")` sits inside the checkout itself, same drive as the
-    # cwd by construction.
-    with tempfile.TemporaryDirectory(dir=".") as scratch:
-        json_rel = os.path.relpath(str(Path(scratch) / "r.json"))
-        html_rel = os.path.relpath(str(Path(scratch) / "r.html"))
-        rc = cli._write_reports({"schemaVersion": "2", "files": {}}, json_rel, html_rel, scratch)
+    # see `test_an_ordinary_file_is_named_once_and_only_once` for the same trap. `cwd_scratch_dir`
+    # makes its folder under the working directory, same drive as the cwd by construction.
+    with cwd_scratch_dir() as scratch:
+        json_rel = os.path.relpath(str(scratch / "r.json"))
+        html_rel = os.path.relpath(str(scratch / "r.html"))
+        rc = cli._write_reports(
+            {"schemaVersion": "2", "files": {}}, json_rel, html_rel, str(scratch)
+        )
         assert rc == 0
         out = capsys.readouterr().out
         assert os.path.abspath(json_rel) in out
@@ -1152,11 +1152,10 @@ def test_list_mutants_header_and_locations_agree_on_posix_separators(
     # `tmp_path` is deliberately not used: `os.path.relpath` defaults its `start` to the cwd and
     # raises `ValueError` when that cwd is on a different drive than the target, which is exactly
     # how a hosted Windows runner's checkout (`D:`) and `tmp_path` (`%TEMP%`, `C:`) commonly land —
-    # see `test_an_ordinary_file_is_named_once_and_only_once` for the same trap. A scratch dir made
-    # with `tempfile.TemporaryDirectory(dir=".")` sits inside the checkout itself, same drive as the
-    # cwd by construction.
-    with tempfile.TemporaryDirectory(dir=".") as scratch:
-        path = _gd(Path(scratch))
+    # see `test_an_ordinary_file_is_named_once_and_only_once` for the same trap. `cwd_scratch_dir`
+    # makes its folder under the working directory, same drive as the cwd by construction.
+    with cwd_scratch_dir() as scratch:
+        path = _gd(scratch)
         rel = Path(os.path.relpath(str(path))).as_posix()
         dotted = f"./{rel}"
         rc = list_mutants(dotted)
@@ -4113,14 +4112,14 @@ def test_an_ordinary_file_is_named_once_and_only_once() -> None:
     # `engine/loop.py`. A hosted Windows runner's checkout and pytest's `tmp_path` routinely land on
     # different drives (checkout on `D:`, `%TEMP%` on `C:`); a local dev machine usually has both on
     # `C:`, which is why this only ever broke in CI. `tmp_path` is deliberately not used here:
-    # `tempfile.TemporaryDirectory(dir=".")` creates the scratch directory *inside the repo checkout
-    # itself*, same drive as the cwd by construction, without ever changing the process's actual
+    # `cwd_scratch_dir` creates the scratch directory *under the working directory*, same drive as
+    # the cwd by construction, without ever changing the process's actual
     # working directory -- chdir is banned repo-wide (see
     # test_mutation_baseline_inputs.py::test_no_test_moves_the_process_to_another_directory) because
     # mutmut resolves `source_paths=['gdmutant']` against the cwd and a stray chdir aborts its
     # baseline collection.
-    with tempfile.TemporaryDirectory(dir=".") as scratch:
-        path = _gd(Path(scratch))
+    with cwd_scratch_dir() as scratch:
+        path = _gd(scratch)
 
         # Named as given, relative stays relative, only the separators POSIX-normalized.
         assert cli._judged_path(str(path)) == Path(path).as_posix()
