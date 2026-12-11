@@ -122,6 +122,121 @@ def test_readme_lists_exactly_the_versions_and_runners_verified_at_release() -> 
     assert _readme_cell() == expected
 
 
+def _lowest_ci_version_per_runner() -> dict[str, str]:
+    """The lowest Godot a CI cell runs each runner on. The command runner's live test is in the
+    gdUnit4 worker's whole-file self-test run, so it runs on every cell of that matrix."""
+    live = [
+        s
+        for s in CI["jobs"]["selftest-godot-run"]["steps"]
+        if s.get("name", "").startswith("Live self-test (real")
+    ]
+    assert live and all(" -k " not in s["run"] for s in live), (
+        "the command test must run on every cell"
+    )
+    gdunit = min(MATRIX, key=_key)
+    gut = min(_versions(CI["jobs"]["selftest-gut-run"]), key=_key)
+    return {"gdUnit4": gdunit, "command": gdunit, "GUT": gut}
+
+
+_RUNNER_WORDS = {"gdUnit4": "gdUnit4", "command": "command runner", "GUT": "GUT"}
+
+
+def _minor(version: str) -> tuple[int, ...]:
+    """A claim reads 'N.M+', so it is compared with the minor release a CI cell runs."""
+    return _key(version)[:2]
+
+
+def _claims(text: str) -> list[tuple[str, str]]:
+    """Split 'V+ with A or B, or W+ with C' into (version, runners text) pairs."""
+    parts = re.split(r",? (?:or )?(?=\d+\.\d+\+ with )", text.strip())
+    claims = []
+    for part in parts:
+        match = re.fullmatch(r"(\d+\.\d+)\+ with (.+)", part)
+        assert match, f"cannot read a Godot claim from {part!r}"
+        claims.append((match[1], match[2]))
+    return claims
+
+
+def _readme_text() -> str:
+    return (REPO / "README.md").read_text(encoding="utf-8")
+
+
+def _prerequisite_claim() -> str:
+    match = re.search(
+        r"- \[Godot\]\(https://godotengine\.org/\) (.*?)(?: \(see |\. )", _readme_text(), re.DOTALL
+    )
+    assert match
+    return " ".join(match[1].split())
+
+
+def _table_claim() -> str:
+    (line,) = [x for x in _readme_text().splitlines() if x.startswith("| Godot |")]
+    return [c.strip() for c in line.strip().strip("|").split("|")][2]
+
+
+def _assert_no_claim_below_ci(text: str, lowest: dict[str, str] | None = None) -> None:
+    lowest = lowest or _lowest_ci_version_per_runner()
+    seen = set()
+    for version, runners in _claims(text):
+        named = [r for r, word in _RUNNER_WORDS.items() if word in runners]
+        assert named, f"no known runner in {runners!r}"
+        for runner in named:
+            seen.add(runner)
+            assert _key(version) >= _minor(lowest[runner]), (
+                f"README claims {runner} from Godot {version}, CI's lowest cell is {lowest[runner]}"
+            )
+    assert seen == set(lowest), f"every runner needs a claim: {seen}"
+
+
+def test_readme_prerequisites_claim_no_godot_below_what_ci_runs() -> None:
+    _assert_no_claim_below_ci(_prerequisite_claim())
+
+
+def test_readme_compatibility_table_claims_no_godot_below_what_ci_runs() -> None:
+    _assert_no_claim_below_ci(_table_claim())
+
+
+def _assert_badge_ok(text: str, lowest: dict[str, str]) -> None:
+    """The badge names one version for all runners, so it may not be below the lowest of them."""
+    floor = min(lowest.values(), key=_key)
+    (alt,) = re.findall(r'alt="Godot (\d+\.\d+)\+"', text)
+    (url,) = re.findall(r"img\.shields\.io/badge/Godot-(\d+\.\d+)%2B-", text)
+    assert alt == url
+    assert _key(alt) >= _minor(floor)
+
+
+def test_readme_badge_claims_no_godot_below_what_ci_runs() -> None:
+    _assert_badge_ok(_readme_text(), _lowest_ci_version_per_runner())
+
+
+def test_ci_lowest_version_per_runner_is_read_from_the_workflow() -> None:
+    oldest = min(MATRIX, key=_key)
+    assert _lowest_ci_version_per_runner() == {"gdUnit4": oldest, "command": oldest, "GUT": LATEST}
+
+
+_LOWEST = {"gdUnit4": "4.5.2", "command": "4.5.2", "GUT": "4.7.2"}
+_BADGE = 'alt="Godot {0}+" src="https://img.shields.io/badge/Godot-{0}%2B-478cbf"'
+
+
+def test_the_claim_checks_pass_on_a_claim_at_or_above_ci_and_fail_below_it() -> None:
+    """The README sits exactly on CI's lowest cell, so a flipped comparison needs its own input."""
+    ok = "4.5+ with gdUnit4 or the command runner, 4.7+ with GUT"
+    _assert_no_claim_below_ci(ok, _LOWEST)
+    _assert_no_claim_below_ci("4.6+ with gdUnit4 or the command runner, 4.8+ with GUT", _LOWEST)
+    for bad in (
+        "4.4+ with gdUnit4 or the command runner, 4.7+ with GUT",
+        "4.5+ with gdUnit4, 4.4+ with the command runner, 4.7+ with GUT",
+        "4.5+ with gdUnit4 or the command runner, 4.6+ with GUT",
+        "4.5+ with gdUnit4 or the command runner",
+    ):
+        with pytest.raises(AssertionError):
+            _assert_no_claim_below_ci(bad, _LOWEST)
+    _assert_badge_ok(_BADGE.format("4.5"), _LOWEST)
+    _assert_badge_ok(_BADGE.format("4.6"), _LOWEST)
+    with pytest.raises(AssertionError):
+        _assert_badge_ok(_BADGE.format("4.4"), _LOWEST)
+
+
 def _smoke_jobs() -> list[tuple[str, str, dict[str, Any]]]:
     found = []
     for name, workflow in (("ci.yml", CI), ("publish.yml", PUBLISH)):

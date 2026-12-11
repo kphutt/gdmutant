@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/kphutt/gdmutant/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kphutt/gdmutant/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://pypi.org/project/gdmutant/"><img alt="PyPI" src="https://img.shields.io/pypi/v/gdmutant?cacheSeconds=300"></a>
-  <a href="#compatibility"><img alt="Godot 4.3+" src="https://img.shields.io/badge/Godot-4.3%2B-478cbf?logo=godot-engine&logoColor=white"></a>
+  <a href="#compatibility"><img alt="Godot 4.5+" src="https://img.shields.io/badge/Godot-4.5%2B-478cbf?logo=godot-engine&logoColor=white"></a>
   <a href="https://github.com/bitwes/Gut"><img alt="GUT 9.x" src="https://img.shields.io/badge/GUT-9.x-478cbf"></a>
   <a href="https://github.com/godot-gdunit-labs/gdUnit4"><img alt="gdUnit4 6.x" src="https://img.shields.io/badge/gdUnit4-6.x-478cbf"></a>
   <a href="https://www.python.org/downloads/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue?logo=python&logoColor=white"></a>
@@ -68,8 +68,8 @@ and its detail card: what it means, why it's risky, and how to close it.
 
 ## Prerequisites
 
-- [Godot](https://godotengine.org/) 4.3+ with GUT or the command runner, or 4.5+ with gdUnit4 6.x,
-  which refuses older Godot (see [Compatibility](#compatibility) for exact versions). It must be
+- [Godot](https://godotengine.org/) 4.5+ with gdUnit4 6.x or the command runner, or 4.7+ with GUT
+  (see [Compatibility](#compatibility) for exact versions). gdUnit4 6.x refuses older Godot. It must be
   on your PATH so a plain `godot --version` works, or pass `--godot <full-path>` on every gdmutant
   command instead.
 - [GUT](https://github.com/bitwes/Gut) or [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4),
@@ -266,7 +266,7 @@ Every input and output, and how to pin a version, is in
 
 | | Verified at every release | Expected to work |
 |---|---|---|
-| Godot | 4.7.2 (gdUnit4 and GUT), 4.5.2 (gdUnit4) | 4.3+ (4.5+ with gdUnit4 6.x) |
+| Godot | 4.7.2 (gdUnit4 and GUT), 4.5.2 (gdUnit4) | 4.5+ with gdUnit4 or the command runner, 4.7+ with GUT |
 | Runner | GUT 9.7.1, gdUnit4 6.2.3 | GUT 9.x, gdUnit4 6.x, any headless command |
 
 ## How changes are made
