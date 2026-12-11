@@ -649,13 +649,13 @@ def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
     run = MutationRun(tuple(_invalid(c, "e") for c in range(1, 14)))
     out = console_summary(run)
     assert out.count("statement_deletion") == 10
-    assert "  and 3 more invalid mutants (the JSON report lists them all)" in out
+    assert "  and 3 more invalid mutants (run with --json to list them all)" in out
     ten = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 11))))
     assert "more invalid" not in ten
     eleven = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 12))))
-    assert "  and 1 more invalid mutant (the JSON report lists them all)" in eleven
+    assert "  and 1 more invalid mutant (run with --json to list them all)" in eleven
     twelve = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 13))))
-    assert "  and 2 more invalid mutants (the JSON report lists them all)" in twelve
+    assert "  and 2 more invalid mutants (run with --json to list them all)" in twelve
 
 
 def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:
@@ -701,12 +701,12 @@ def test_job_summary_shows_ten_invalid_mutants_and_no_more_line() -> None:
 def test_job_summary_says_one_more_invalid_mutant_in_the_singular() -> None:
     md = job_summary_markdown(_invalid_run(11))
     assert md.count("statement_deletion") == 10
-    assert "\nand 1 more invalid mutant (the JSON report lists them all)\n" in md
+    assert "\nand 1 more invalid mutant (run with --json to list them all)\n" in md
 
 
 def test_job_summary_says_more_invalid_mutants_in_the_plural() -> None:
     md = job_summary_markdown(_invalid_run(12))
-    assert "\nand 2 more invalid mutants (the JSON report lists them all)\n" in md
+    assert "\nand 2 more invalid mutants (run with --json to list them all)\n" in md
 
 
 def _lines_around_more_invalid(md: str) -> tuple[list[str], int]:
@@ -735,6 +735,14 @@ def test_job_summary_sets_the_more_invalid_line_off_the_list_with_blank_lines(
         if survivors
         else "No surviving mutants. Every mutant your tests could catch, they caught."
     )
+
+
+def test_job_summary_keeps_a_change_holding_a_backtick_in_one_code_span() -> None:
+    m = Mutant("a.gd", Span(1, 1, 1, 12), "string_literal", 'print("`")', "pass")
+    md = job_summary_markdown(
+        MutationRun((MutantOutcome(m, Verdict.INVALID, error="Parse Error: e"),))
+    )
+    assert '- `a.gd:1:1` · string_literal · ``print("`") -> pass``\n  `Parse Error: e`\n' in md
 
 
 def test_job_summary_keeps_a_reason_with_markup_inert() -> None:

@@ -271,7 +271,8 @@ class MutantOutcome:
     budget would have called a hang and which turned out to be merely slow — the count that says
     out loud how often the tight budget was about to be wrong.
 
-    `error` is why the run failed, for an `ERROR` verdict, and ``None`` for every other verdict.
+    `error` is why an `ERROR` run failed or why an `INVALID` mutant never ran, and ``None`` for
+    every other verdict.
 
     `elapsed_secs` is the wall time this run spent evaluating the mutant, unrounded, including any
     confirmation re-run and whole-suite fallback. It is ``None`` for a mutant that did not run in
@@ -2152,8 +2153,8 @@ _DETECTED = (Verdict.KILLED, Verdict.TIMEOUT)
 
 @dataclass(frozen=True)
 class _Ran:
-    """One suite run's answer, why it failed if it is `ERROR`, and whether the confirmation pass
-    had to be used to get it."""
+    """One suite run's answer, why it failed if it is `ERROR` (or why it never ran if it is
+    `INVALID`), and whether the confirmation pass had to be used to get it."""
 
     verdict: Verdict
     over_budget: bool = False
@@ -3136,8 +3137,8 @@ def _run_one(
     timeout: float,
     files: tuple[str, ...] | None = None,
 ) -> tuple[Verdict, str | None]:
-    """One mutant's verdict, and why the run failed if it is `ERROR`: write it, run the suite, read
-    the result, put the original back.
+    """One mutant's verdict, and why the run failed if it is `ERROR` or why it never ran if it is
+    `INVALID`: write it, run the suite, read the result, put the original back.
 
     `files` restricts the run to those test files (`engine.runner.FileSelecting.run_selected`); it
     is ``None`` for the whole suite, which is every run unless ``--coverage-analysis per-file``

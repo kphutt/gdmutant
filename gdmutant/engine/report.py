@@ -7,7 +7,9 @@ ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
     invalid -> CompileError, error -> RuntimeError, no coverage -> NoCoverage.
 
 A suppressed (ignored) mutant carries its ``# gdmutant: ignore`` reason as the schema's optional
-``statusReason`` field, so the viewer shows *why* it was ignored. A **survivor** carries the same
+``statusReason`` field, so the viewer shows *why* it was ignored.
+An invalid or errored mutant carries the reason it never ran or its run failed the same way.
+A **survivor** carries the same
 gap/risk/start narrative the console block shows, split across the schema's ``description`` (the
 gap) and ``statusReason`` (the risk + where to start), so the HTML viewer explains it too.
 
@@ -289,7 +291,8 @@ def console_summary(run: MutationRun) -> str:
     return "\n".join(lines)
 
 
-#: How many invalid mutants the console lists before it counts the rest. The JSON lists them all.
+#: How many invalid mutants a summary lists before it counts the rest. A JSON report (`--json`)
+#: lists them all.
 _INVALID_SHOWN = 10
 
 
@@ -300,7 +303,7 @@ def _invalid_outcomes(run: MutationRun) -> list[MutantOutcome]:
 def _more_invalid_line(rest: int) -> str:
     """The line that counts the invalid mutants a summary does not list."""
     mutants = "mutants" if rest > 1 else "mutant"
-    return f"and {rest} more invalid {mutants} (the JSON report lists them all)"
+    return f"and {rest} more invalid {mutants} (run with --json to list them all)"
 
 
 def _code_span(text: str) -> str:
@@ -705,7 +708,7 @@ def _invalid_markdown(run: MutationRun) -> list[str]:
     ]
     for o in invalid[:_INVALID_SHOWN]:
         m = o.mutant
-        out.append(f"- `{_location(m)}` · {m.operator_id} · `{m.describe_change()}`")
+        out.append(f"- `{_location(m)}` · {m.operator_id} · {_code_span(m.describe_change())}")
         if o.error:
             out.append(f"  {_code_span(o.error)}")
     rest = len(invalid) - _INVALID_SHOWN
