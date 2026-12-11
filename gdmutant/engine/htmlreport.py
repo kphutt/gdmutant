@@ -391,7 +391,7 @@ def _findings(
         # the copy whenever a killed mutant happened to be grouped ahead of a surviving one on the
         # same token (`0 -> 1` killed, `0 -> -1` survived), leaving a finding tagged SURVIVED with
         # nothing to say. Other statuses can carry a `statusReason` that is not a narrative: an
-        # ignored mutant's reason, or why an errored one's run failed.
+        # ignored mutant's reason, or why an invalid or errored one's run failed.
         if not finding.gap and status in _NARRATED:
             finding.gap, finding.risk, finding.start = _narrative(mutant)
     for finding in findings:
