@@ -41,8 +41,9 @@ jobs:
           cache: true
 
       # VHS drives a terminal (ttyd) in the runner's Chrome and encodes with ffmpeg. Its release
-      # archive is checked against the sha256 GitHub records for that asset. Chrome's sandbox is off
-      # because the runner's AppArmor blocks it, and the page it loads is VHS's own local terminal.
+      # archive is checked against the sha256 GitHub records for that asset. Chrome runs without its
+      # sandbox, which Ubuntu 24.04's AppArmor rules can block; the only page it loads is VHS's own
+      # local terminal.
       - name: Install VHS
         env:
           VHS_VERSION: 0.12.1
