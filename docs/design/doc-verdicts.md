@@ -18,7 +18,7 @@ Every claim below names a section, so it can be checked against the doc it descr
 
 | Doc | Verdict | Follow-up |
 |---|---|---|
-| `README.md` | Keep | One line near the top that says the project's stage and links `CONTRIBUTING.md`. |
+| `README.md` | Keep | One line near the top that says the project's stage and links `CONTRIBUTING.md`, and a link from the `init` paragraph to the guide's "Project config". |
 | `CONTRIBUTING.md` | Keep | Fix its stale out-of-scope list and mutation-check rule, link `AGENTS.md` instead of copying its commands, and point to first issues. |
 | The guide | Keep | Make Contents list every section, and fix the lever count in "What makes a run fast", and say that `per-file` reports `no coverage` too. |
 | The survivor reference | Keep | Say that `per-file` reports `no coverage` too, and match its title to the README's name for it. |
@@ -84,7 +84,7 @@ each topic it summarizes. Its opening says it is written for a person and an AI 
 its "Output schema" and "Keeping stdout parseable" sections serve that second reader. Splitting it
 would leave the README's many links pointing into several files.
 
-Two problems a newcomer would hit while finding their way around it:
+Three problems a newcomer would hit while finding their way around it:
 
 - "Contents" leaves out ten sections: "Splitting a run across machines", "Sharing one coverage
   map between slices", "Merging the slices' reports", "Resuming a stopped run", "Coverage
