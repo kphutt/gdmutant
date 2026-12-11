@@ -1,8 +1,8 @@
 """The README demo's tape, `demo.yml` that records it, and the README stay in step.
 
-The GIF is meant to show what a newcomer types, so the tape types the README's own commands, and
-the job runs them in the folder the README quickstart sets up. The job only reads the repo and
-uploads the GIF, so its permissions and pins are held here too.
+The GIF is meant to show what a newcomer types, so the tape types the README's own commands
+(plus a hidden `clear`), and the job runs them in the folder the README quickstart sets up. The
+job only reads the repo and uploads the GIF, so its permissions and pins are held here too.
 """
 
 from __future__ import annotations
