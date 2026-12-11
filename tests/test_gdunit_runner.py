@@ -924,6 +924,26 @@ def test_an_error_of_exactly_the_limit_is_kept_whole(size: int) -> None:
     assert reason == (f"Parse Error: {text}" if size <= 200 else f"Parse Error: {text[:184]}...")
 
 
+def test_a_message_that_quotes_the_marker_is_kept_whole() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    bounded_output(
+        1,
+        "SCRIPT ERROR: Parse Error: saw SCRIPT ERROR: inside\n   at: x (res://a.gd:1)\n",
+        "",
+        lines=errors.stream,
+    )
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: saw SCRIPT ERROR: inside"}
+
+
+def test_an_error_found_only_in_a_continued_piece_has_no_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): ""}
+
+
 def test_stdout_wins_when_both_streams_name_a_script() -> None:
     errors = runner_mod._CompileErrors(Path("/p"))
     where = "\n   at: x (res://a.gd:1)\n"

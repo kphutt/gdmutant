@@ -410,8 +410,9 @@ def test_an_invalid_mutant_carries_godots_error_for_its_own_file(
 def test_a_mutant_that_does_not_parse_says_so() -> None:
     mutant = Mutant("f.gd", Span(2, 9, 2, 14), "x", "a > b", "a >")
     adapter = replace(ADAPTER, apply_mutant=lambda m, source: (source, False))
-    outcome, _ = loop_mod._prepare(adapter, mutant, 0, "src", frozenset())
+    outcome, mutated = loop_mod._prepare(adapter, mutant, 0, "src", frozenset())
     assert outcome is not None
+    assert mutated == ""
     assert (outcome.verdict, outcome.error) == (
         Verdict.INVALID,
         "the mutated source did not parse",
