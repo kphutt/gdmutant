@@ -964,6 +964,51 @@ def test_an_error_found_only_in_a_continued_piece_has_no_message() -> None:
     assert errors.reasons() == {str(Path("/p/a.gd")): ""}
 
 
+def test_an_empty_first_reason_does_not_hide_a_real_one_from_the_other_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    out, err = errors.stream(), errors.stream()
+    out("noise", False)
+    out("SCRIPT ERROR: Parse Error: cut", True)
+    out("   at: x (res://a.gd:1)", False)
+    err("SCRIPT ERROR: Parse Error: the real message", False)
+    err("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: the real message"}
+
+
+def test_an_empty_first_reason_does_not_hide_a_real_one_in_the_same_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: the real message", False)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: the real message"}
+
+
+def test_a_later_message_keeps_the_scripts_first_place_in_the_order() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: b", False)
+    read("   at: x (res://b.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: real a", False)
+    read("   at: x (res://a.gd:1)", False)
+    assert errors.scripts() == (str(Path("/p/a.gd")), str(Path("/p/b.gd")))
+
+
+def test_a_first_real_message_is_kept_over_a_later_one_in_the_same_stream() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: first", False)
+    read("   at: x (res://a.gd:1)", False)
+    read("SCRIPT ERROR: Parse Error: second", False)
+    read("   at: x (res://a.gd:2)", False)
+    assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: first"}
+
+
 def test_stdout_wins_when_both_streams_name_a_script() -> None:
     errors = runner_mod._CompileErrors(Path("/p"))
     where = "\n   at: x (res://a.gd:1)\n"

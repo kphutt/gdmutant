@@ -195,7 +195,9 @@ class _CompileErrors:
                 after_error = after_error or error
                 return
             if after_error and (script := _ERROR_AT.match(line)):
-                found.setdefault(str(self._project / script[1].removeprefix("res://")), message)
+                key = str(self._project / script[1].removeprefix("res://"))
+                if not found.get(key):  # keep the first message that has text
+                    found[key] = message
             after_error = error
             if error:
                 text = line.split("SCRIPT ERROR: ", 1)[1].strip()
@@ -208,11 +210,12 @@ class _CompileErrors:
         return tuple(dict.fromkeys(file for found in self._streams for file in found))
 
     def reasons(self) -> dict[str, str]:
-        """Each script's first error message, from the first stream that named it."""
+        """Each script's first non-empty error message, stdout's before stderr's."""
         reasons: dict[str, str] = {}
         for found in self._streams:
             for file, message in found.items():
-                reasons.setdefault(file, message)
+                if not reasons.get(file):
+                    reasons[file] = message
         return reasons
 
 
