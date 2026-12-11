@@ -772,9 +772,10 @@ two comes back entirely CRLF.
   the job summary use different names for these last two: `invalid` is `CompileError`, `error` is
   `RuntimeError`. Same counts, same meaning, just spelled differently between the human-facing
   summary and the JSON `status` enum.
-- A `CompileError` mutant carries `statusReason`: the Godot error line that made it invalid (for
+- A `CompileError` mutant carries `statusReason`: Godot's error message for the mutated file (for
   example a warning your project treats as an error), cut to 200 characters, or a plain note when
-  the mutated source did not parse. Read it as prose, not an interface.
+  the mutated source did not parse or the run gave no message for it. Read it as prose, not an
+  interface.
 - Every `Survived` mutant carries two prose fields, and they are the reason to read this report
   rather than only its locations: `description` states the gap, what no test pins, and
   `statusReason` states why that matters and where to start a test. Relay both to whoever writes
