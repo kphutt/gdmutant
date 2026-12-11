@@ -142,7 +142,9 @@ CHILD_ENV = {
     "PYTHONIOENCODING": "utf-8",
     "GIT_CONFIG_COUNT": "1",
     "GIT_CONFIG_KEY_0": "core.hooksPath",
-    "GIT_CONFIG_VALUE_0": "",
+    # Never "": on Windows a test that puts an empty value back deletes it, and every later git
+    # call then fails on the missing value (check_mutation_baseline.py hit this first).
+    "GIT_CONFIG_VALUE_0": os.devnull,
 }
 
 #: `version = "X.Y.Z"` at the start of a line: the `[project]` version, the only such line.

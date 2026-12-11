@@ -14,6 +14,7 @@ elsewhere.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from unittest import mock
@@ -315,7 +316,39 @@ def test_the_poodle_run_forces_utf8_so_the_report_can_be_written(
     # cannot change a verdict and more than doubled the plain suite's run time when measured.
     assert env.get("GIT_CONFIG_COUNT") == "1"
     assert env.get("GIT_CONFIG_KEY_0") == "core.hooksPath"
-    assert env.get("GIT_CONFIG_VALUE_0") == ""
+    assert env.get("GIT_CONFIG_VALUE_0") == os.devnull
+
+
+def test_the_poodle_run_sets_no_variable_to_an_empty_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Windows cannot keep an empty variable once Python writes it back.
+
+    A child process inherits an empty `GIT_CONFIG_VALUE_0`, but on Windows `os.environ[name] = ""`
+    deletes the variable from the real process environment. So a test that sets that variable with
+    `monkeypatch` and has it put back leaves `GIT_CONFIG_COUNT=1` with no value, and every later
+    git call in the trial fails with "missing config value GIT_CONFIG_VALUE_0". The real-git test
+    in test_check_mutation_baseline_lines.py does exactly that, so the clean run failed on Windows
+    before any mutant ran."""
+    captured: dict[str, dict[str, str]] = {}
+
+    def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+        captured["env"] = kwargs.get("env")  # type: ignore[assignment]
+        return mock.Mock(returncode=0, stdout="")
+
+    src = tmp_path / "one.py"
+    src.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(check_mutation_baseline, "changed_gdmutant_files", lambda: [str(src)])
+    monkeypatch.setattr(
+        check_mutation_baseline, "count_mutants_per_file", lambda files, **kw: {str(src): 1}
+    )
+    monkeypatch.setattr(check_mutation_baseline.subprocess, "run", fake_run)
+
+    check_mutation_baseline.main([])
+
+    added = {k: v for k, v in captured["env"].items() if os.environ.get(k) != v}
+    assert added, "the poodle run adds its own variables"
+    assert [k for k, v in added.items() if v == ""] == []
 
 
 def test_the_poodle_run_goes_through_uv_run_so_its_pytest_comes_from_the_project(
