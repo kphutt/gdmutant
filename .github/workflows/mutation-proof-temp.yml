@@ -35,4 +35,4 @@ jobs:
         run: uv sync --frozen
 
       - name: Mutation check, every changed-line mutant
-        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100
+        run: uv run python scripts/check_mutation_baseline.py --max-mutants 200
