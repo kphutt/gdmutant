@@ -37,6 +37,9 @@ def _readme() -> tuple[str, list[str]]:
 def test_the_tape_types_the_readme_dry_run_then_the_quickstart_run() -> None:
     dry_run, commands = _readme()
     assert _tape("Type") == [f'"{dry_run}"', '"clear"', f'"{commands[-1]}"']
+    # The clear is hidden, so the GIF shows only what a newcomer types.
+    tape = (REPO / TAPE).read_text(encoding="utf-8")
+    assert re.search(r'^Hide\nType "clear"\nEnter\n(?:Sleep \S+\n)?Show$', tape, re.M)
 
 
 def test_the_job_records_the_tape_in_the_quickstart_folder() -> None:
