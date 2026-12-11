@@ -651,7 +651,9 @@ def test_console_summary_caps_the_invalid_list_and_counts_the_rest() -> None:
     ten = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 11))))
     assert "more invalid" not in ten
     eleven = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 12))))
-    assert "  and 1 more invalid mutants" in eleven
+    assert "  and 1 more invalid mutant (the JSON report lists them all)" in eleven
+    twelve = console_summary(MutationRun(tuple(_invalid(c, "e") for c in range(1, 13))))
+    assert "  and 2 more invalid mutants (the JSON report lists them all)" in twelve
 
 
 def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> None:

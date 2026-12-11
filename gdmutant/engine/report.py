@@ -307,7 +307,8 @@ def _invalid_lines(run: MutationRun) -> list[str]:
             lines.append(f"    {o.error}")
     rest = len(invalid) - _INVALID_SHOWN
     if rest > 0:
-        lines.append(f"  and {rest} more invalid mutants (the JSON report lists them all)")
+        mutants = "mutants" if rest > 1 else "mutant"
+        lines.append(f"  and {rest} more invalid {mutants} (the JSON report lists them all)")
     return [*lines, ""]
 
 
