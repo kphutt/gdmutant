@@ -1,0 +1,81 @@
+name: Real project run
+
+# Runs gdmutant on a pinned open-source Godot project, for a figure on code it was not built
+# against. Start it with `gh workflow run real-project.yml`. The project is third-party code, so it
+# runs only on the runner and never on a pull request. tests/test_real_project.py pins this file.
+on:
+  workflow_dispatch:
+
+# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run gdmutant on a real project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # bitbrain/beehave, MIT, a behavior-tree addon with a GdUnit4 suite of 168 tests.
+      PROJECT_URL: https://github.com/bitbrain/beehave
+      PROJECT_SHA: fe589153fa780a3f88989578ceb5f539afffb7c2
+      # A subset of the project's own source: the composite and decorator nodes its suite covers.
+      TARGETS: project/addons/beehave/nodes/composites project/addons/beehave/nodes/decorators
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gdmutant
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      # Fetches the one pinned commit and fails unless HEAD is that commit.
+      - name: Clone the pinned project
+        run: |
+          git init --quiet project
+          git -C project fetch --quiet --depth 1 "$PROJECT_URL" "$PROJECT_SHA"
+          git -C project checkout --quiet --detach FETCH_HEAD
+          test "$(git -C project rev-parse HEAD)" = "$PROJECT_SHA"
+
+      # The project's own copy of GdUnit4 is swapped for the one gdmutant pins and hash-checks.
+      - name: Install GdUnit4 and gdmutant
+        run: |
+          python gdmutant/scripts/install_gdunit4.py
+          rm -rf project/addons/gdUnit4
+          cp -r gdmutant/corpus/addons/gdUnit4 project/addons/gdUnit4
+          uv sync --frozen --no-dev --project gdmutant
+          echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
+
+      # TARGETS is unquoted on purpose, so each directory is its own argument.
+      - name: Run gdmutant
+        run: |
+          start=$(date +%s)
+          gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json report.json --report step-summary
+          echo "WALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Record the figures
+        run: |
+          echo "Project: $PROJECT_URL at $PROJECT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-project-report
+          path: report.json
+          if-no-files-found: error
