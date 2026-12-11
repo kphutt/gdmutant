@@ -1,0 +1,58 @@
+name: GM-131 repeat (temporary)
+
+# Temporary: runs the GM-131 test 200 times in a row on windows-2025 under --numprocesses=auto,
+# next to the three tests that used to make scratch folders in the checkout root, then is reverted
+# in the next commit. Push-only on this one branch, so it never runs on a pull request or on main.
+on:
+  push:
+    branches: [fix/gm131-dogfood-flake]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    name: Repeat the dogfood fails-not-skips test
+    runs-on: windows-2025
+    timeout-minutes: 75
+    permissions:
+      contents: read # checkout reads the repository
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: 200 runs in a row under --numprocesses=auto
+        run: |
+          set -u
+          start=$SECONDS
+          for i in $(seq 1 200); do
+            if ! .venv/Scripts/python -m pytest -q -o addopts= -p no:cacheprovider --numprocesses=auto \
+                "tests/test_dogfood_clone_reading.py::test_the_dogfood_fails_not_skips_when_a_tag_is_missing" \
+                "tests/test_cli.py::test_write_reports_confirmations_print_the_resolved_absolute_path" \
+                "tests/test_cli.py::test_list_mutants_header_and_locations_agree_on_posix_separators" \
+                "tests/test_cli.py::test_an_ordinary_file_is_named_once_and_only_once"; then
+              echo "FAILED on run $i of 200"
+              exit 1
+            fi
+            echo "run $i passed, $((SECONDS - start)) s so far"
+          done
+          echo "GM-131: 200 of 200 runs passed in a row"
