@@ -935,6 +935,17 @@ def test_a_message_that_quotes_the_marker_is_kept_whole() -> None:
     assert errors.reasons() == {str(Path("/p/a.gd")): "Parse Error: saw SCRIPT ERROR: inside"}
 
 
+def test_a_continued_piece_error_does_not_reuse_an_earlier_scripts_message() -> None:
+    errors = runner_mod._CompileErrors(Path("/p"))
+    read = errors.stream()
+    read("SCRIPT ERROR: Parse Error: about a.gd", False)
+    read("   at: x (res://a.gd:1)", False)
+    read("noise", False)
+    read("SCRIPT ERROR: Parse Error: cut", True)
+    read("   at: x (res://b.gd:1)", False)
+    assert errors.reasons()[str(Path("/p/b.gd"))] == ""
+
+
 def test_an_error_found_only_in_a_continued_piece_has_no_message() -> None:
     errors = runner_mod._CompileErrors(Path("/p"))
     read = errors.stream()

@@ -190,6 +190,8 @@ class _CompileErrors:
             # `in` first: every line of a flood passes here, and most hold no error.
             error = "SCRIPT ERROR" in line and _COMPILE_ERROR.search(line) is not None
             if continued:  # more of the same line: it cannot name the script, only hold the error
+                if error and not after_error:
+                    message = ""  # its text began in a piece already passed, so none is known
                 after_error = after_error or error
                 return
             if after_error and (script := _ERROR_AT.match(line)):
