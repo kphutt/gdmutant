@@ -156,6 +156,22 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "packs a copy; each test that builds a clone from a store pays that build's 6 calls "
         "(init, two ref writes, two tag reads, fsck).",
     ),
+    (
+        "2026-12-10",
+        {"posix": (375, 2, 71), "nt": (375, 2, 71)},
+        "7 more git calls by tests. The local mutation check now fails a run pre-commit started "
+        "when the tree shows no unstaged change, and only a real git shows that its check tells "
+        "an unstaged change from a staged one: four calls build a one-file repository, and three "
+        "ask about a clean, an unstaged and a staged tree.",
+    ),
+    (
+        "2026-12-10",
+        {"posix": (376, 2, 71), "nt": (376, 2, 71)},
+        "Backlog format 4 refresh: one more python by tests. The backlog checker's tests, now "
+        "the backlog standard's own, run the script in this process except three runs: one under "
+        "a cp1252 console, and two that need their own working directory (the default root, "
+        "and an empty root that must not fall back to it), where the old tests had two.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

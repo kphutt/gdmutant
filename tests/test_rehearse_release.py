@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
 import re
 import subprocess
 import sys
@@ -732,7 +733,8 @@ def test_every_child_runs_in_utf8_and_without_the_machines_git_hooks() -> None:
     assert rehearse_release.CHILD_ENV["PYTHONUTF8"] == "1"
     assert rehearse_release.CHILD_ENV["PYTHONIOENCODING"] == "utf-8"
     assert rehearse_release.CHILD_ENV["GIT_CONFIG_KEY_0"] == "core.hooksPath"
-    assert rehearse_release.CHILD_ENV["GIT_CONFIG_VALUE_0"] == ""
+    assert rehearse_release.CHILD_ENV["GIT_CONFIG_VALUE_0"] == os.devnull
+    assert "" not in rehearse_release.CHILD_ENV.values()
     assert rehearse_release.CHILD_ENV["GIT_CONFIG_COUNT"] == "1"
 
 
