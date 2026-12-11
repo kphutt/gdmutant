@@ -721,3 +721,8 @@ def test_job_summary_puts_a_multiline_reason_on_one_line() -> None:
 def test_job_summary_of_a_shard_keeps_its_note_and_its_invalid_list() -> None:
     md = job_summary_markdown(_invalid_run(1), note="Shard 1 of 2")
     assert md.index("Shard 1 of 2") < md.index("### Invalid (1)")
+
+
+def test_job_summary_pads_a_reason_that_starts_with_a_backtick() -> None:
+    md = job_summary_markdown(MutationRun((_invalid(1, "`x` is bad"),)))
+    assert "\n  `` `x` is bad ``\n" in md
