@@ -66,9 +66,10 @@ _GDUNIT_NO_TESTS_MARKER = "No test cases found"
 #: script that loads a broken one gets its own "Failed to compile depended scripts" error.
 _COMPILE_ERROR = re.compile(r"SCRIPT ERROR: (?:Parse|Compile) Error: ")
 _ERROR_AT = re.compile(r"^\s*at: .*\((res://.+):\d+\)\s*$")
-#: The most of Godot's message an invalid mutant's report keeps. A parse error is one line, so this
-#: only bites on a message that quotes a long expression.
-_REASON_CHARS = 200
+#: The most of Godot's message an invalid mutant's report keeps. A parse error is one line, but
+#: Godot's longer warnings quote a name twice (the unused-variable one runs about 159 characters
+#: plus twice the name), so this leaves room for their closing "(Warning treated as error.)".
+_REASON_CHARS = 400
 
 #: How much of a failed run's output its message quotes: of a ``SCRIPT ERROR`` from its start,
 #: else from the end of the output.

@@ -910,11 +910,11 @@ def test_each_script_keeps_the_first_error_godot_gave_for_it() -> None:
     )
     reasons = errors.reasons()
     assert reasons[str(project / "a.gd")] == f"Parse Error: {unused}"
-    assert reasons[str(project / "b.gd")] == "Parse Error: " + "y" * 184 + "..."
-    assert len(reasons[str(project / "b.gd")]) == 200
+    assert reasons[str(project / "b.gd")] == "Parse Error: " + "y" * 384 + "..."
+    assert len(reasons[str(project / "b.gd")]) == 400
 
 
-@pytest.mark.parametrize("size", [199, 200, 201])
+@pytest.mark.parametrize("size", [399, 400, 401])
 def test_an_error_of_exactly_the_limit_is_kept_whole(size: int) -> None:
     errors = runner_mod._CompileErrors(Path("/p"))
     text = "z" * (size - len("Parse Error: "))
@@ -922,7 +922,23 @@ def test_an_error_of_exactly_the_limit_is_kept_whole(size: int) -> None:
         1, f"SCRIPT ERROR: Parse Error: {text}\n   at: x (res://a.gd:1)\n", "", lines=errors.stream
     )
     (reason,) = errors.reasons().values()
-    assert reason == (f"Parse Error: {text}" if size <= 200 else f"Parse Error: {text[:184]}...")
+    assert reason == (f"Parse Error: {text}" if size <= 400 else f"Parse Error: {text[:384]}...")
+
+
+def test_godots_unused_variable_message_keeps_its_cause_for_a_long_name() -> None:
+    name = "selected_target_index"
+    message = (
+        f'Parse Error: The local variable "{name}" is declared but never used in the block. '
+        f'If this is intended, prefix it with an underscore: "_{name}". '
+        "(Warning treated as error.)"
+    )
+    errors = runner_mod._CompileErrors(Path("/p"))
+    bounded_output(
+        1, f"SCRIPT ERROR: {message}\n   at: x (res://a.gd:1)\n", "", lines=errors.stream
+    )
+    (reason,) = errors.reasons().values()
+    assert reason == message
+    assert reason.endswith("(Warning treated as error.)")
 
 
 def test_a_message_that_quotes_the_marker_is_kept_whole() -> None:

@@ -774,7 +774,7 @@ two comes back entirely CRLF.
   `RuntimeError`. Same counts, same meaning, just spelled differently between the human-facing
   summary and the JSON `status` enum.
 - A `CompileError` mutant carries `statusReason`: Godot's error message for the mutated file (for
-  example a warning your project treats as an error), cut to 200 characters, or a plain note when
+  example a warning your project treats as an error), cut to 400 characters, or a plain note when
   the mutated source did not parse or the run gave no message for it. Read it as prose, not an
   interface.
 - Every `Survived` mutant carries two prose fields, and they are the reason to read this report
