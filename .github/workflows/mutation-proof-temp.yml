@@ -1,0 +1,38 @@
+name: Mutation proof (temporary)
+
+# Temporary, push-only proof run of the local mutation check on a CI runner. Removed before merge.
+on:
+  push:
+    branches: [fix/invalid-mutant-visibility]
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Mutation check on changed lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.14.0"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Mutation check, every changed-line mutant
+        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100
