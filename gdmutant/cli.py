@@ -1362,6 +1362,7 @@ def run_mutation(
             if journal is not None:
                 journal.close()
     except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
+        _emit_runner_warning(runner)
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
@@ -1667,6 +1668,7 @@ def run_mutation_paths(
             if journal is not None:
                 journal.close()
     except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
+        _emit_runner_warning(runner)
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:

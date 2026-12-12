@@ -40,8 +40,15 @@ from gdmutant.cli import (
     run_mutation,
 )
 from gdmutant.engine.coverage import SELF_CHECK_SAMPLE, CoverageAnalysis
-from gdmutant.engine.loop import BaselineFailed, ProgressStyle
+from gdmutant.engine.journal import JournalRefused
+from gdmutant.engine.loop import (
+    BaselineFailed,
+    ProgressStyle,
+    SourceOutsideProject,
+    SourceWriteFailed,
+)
 from gdmutant.engine.runner import CommandRunner, SuiteResult
+from gdmutant.engine.saved_baseline import SavedBaselineRefused
 
 # git exports these to point subprocesses at the *invoking* repo. When pytest runs inside a git
 # hook (e.g. pre-push), inheriting them makes `_git` operate on the hook's repo instead of the
@@ -272,8 +279,52 @@ def test_a_run_that_ends_on_a_baseline_error_still_prints_the_runner_warning(
     assert main(argv) == 1
     assert taken == [entry]
     captured = capsys.readouterr()
-    assert _CANARY_TEXT in captured.err
+    assert captured.err.count(_CANARY_TEXT) == 1
     assert "stub baseline failure" in captured.err
+    assert _CANARY_TEXT not in captured.out
+
+
+class _CanaryRunner:
+    """A runner whose canary has fired. It is never run: the engine call under test is replaced."""
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        raise NotImplementedError
+
+    def run_warning(self) -> str | None:
+        return _CANARY_TEXT
+
+
+@pytest.mark.parametrize("several", [False, True], ids=["single-file", "several-files"])
+@pytest.mark.parametrize(
+    "refusal",
+    [SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused],
+)
+def test_a_run_that_ends_on_a_setup_error_still_prints_the_runner_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    refusal: type[Exception],
+    several: bool,
+) -> None:
+    # The second `except` of both run paths (a source that cannot be written mid-run, a journal or
+    # saved baseline that is refused, a source outside the project) also ends the run, after
+    # mutants may have run and set the runner's warning. It prints once, on stderr, exit code 2.
+    files = [_gd(tmp_path)]
+    if several:
+        other = tmp_path / "g.gd"
+        other.write_text(_GD_SRC, encoding="utf-8")
+        files.append(other)
+
+    def stop(*args: Any, **kwargs: Any) -> Any:
+        raise refusal("stub refusal mid-run")
+
+    monkeypatch.setattr(cli, "GutRunner", lambda **kwargs: _CanaryRunner())
+    monkeypatch.setattr(cli, "run_paths" if several else "run", stop)
+    argv = ["run", *map(str, files), "--project", str(tmp_path), "--runner", "gut"]
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert "error: stub refusal mid-run" in captured.err
+    assert captured.err.count(_CANARY_TEXT) == 1
     assert _CANARY_TEXT not in captured.out
 
 
