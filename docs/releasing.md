@@ -215,7 +215,8 @@ Two states worth knowing before you read a report:
      mutant moved between killed and timed out. This finds a change in results that the test suite
      does not pin.
    - *Try the changelog on the built wheel.* Run `uv build`, install the wheel from `dist/` into a
-     fresh virtualenv outside the checkout, and do what each `CHANGELOG.md` entry describes.
+     fresh virtualenv outside the checkout, and do what each entry under this version's
+     `CHANGELOG.md` heading describes.
      *Pass:* the output is what the entry says, and every sentence printed on the way is true. For
      0.1.12 this found a survivor's explanation that was wrong, which no test had caught.
 5. *Automatic.* `release.yml` runs its three guards (the tag matches the packaged version, the
@@ -261,8 +262,9 @@ at release time. Where a job in `publish.yml` already answers an item, the item 
 manual version becomes the way to reproduce a failure by hand.
 
 Publishing a release starts three workflows: `publish.yml`, `action-published.yml` and
-`quickstart.yml`, which follows the README's own steps. `gh run list --event release -L 3` lists
-them. *Pass:* all three are green.
+`quickstart.yml`, which follows the README's own steps.
+`gh run list --event release --branch vX.Y.Z` lists that release's runs. *Pass:* it lists all
+three, and all three are green.
 
 ### Recurring: every release
 
