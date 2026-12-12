@@ -3,7 +3,7 @@
 The rule, fixed before anything was run (docs/design/bug-finding-study.md):
 
 1. A candidate is a commit, reachable from the pinned commit below and not a merge, that changes
-   the add-on's own GDScript and also changes GDScript in its test folder.
+   the add-on's own GDScript and also changes GDScript in a test folder listed below.
 2. It is dropped when its title does not name a fix (`_FIX`), or when the project at that commit
    is not a Godot 4 project, the only kind gdmutant reads.
 3. Every other candidate is "to check": whether its test fails before the fix and passes after, and
@@ -50,7 +50,8 @@ PROJECTS = (
         "cf45f668709d988346e766afee916d4169a9283b",
         "MIT",
         "addons/gut/",
-        ("test/unit/", "test/integration/"),
+        # The last two held tests while GUT was moved to Godot 4.
+        ("test/unit/", "test/integration/", "test/ported_to_4/", "tests_4_0/"),
     ),
     Project(
         "MikeSchulze/gdUnit4",
