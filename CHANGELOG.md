@@ -46,6 +46,8 @@ they show up.
 
 ### Fixed
 
+- In the GitHub Actions job summary, the "No coverage" list now shows a file name or a changed line
+  that holds a backtick as one code span, as the Invalid list already did.
 - Invalid mutants are now listed with their file and line, the change and why each never ran, as
   survivors are. (#562)
   - The console summary lists them under `Invalid (N):`, shows the first ten and counts the rest.

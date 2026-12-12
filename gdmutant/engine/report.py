@@ -315,6 +315,12 @@ def _code_span(text: str) -> str:
     return f"{fence}{pad}{text}{pad}{fence}"
 
 
+def _mutant_item(m: Mutant) -> str:
+    """A mutant's list item in the job summary. The file location and the change are each one code
+    span, whatever backticks they hold."""
+    return f"- {_code_span(_location(m))} · {m.operator_id} · {_code_span(m.describe_change())}"
+
+
 def _invalid_lines(run: MutationRun) -> list[str]:
     """Each invalid mutant's location, change and the reason it never ran, like the survivors. A
     mutant can be invalid by design (a deleted statement left a variable unused, and the project
@@ -659,10 +665,7 @@ def job_summary_markdown(
             "",
             "No test reaches these lines, so start with a test that runs them:",
             "",
-            *(
-                f"- `{_location(m)}` · {m.operator_id} · `{m.describe_change()}`"
-                for m in run.uncovered
-            ),
+            *(_mutant_item(m) for m in run.uncovered),
             "",
         ]
     out += _invalid_markdown(run)
@@ -707,9 +710,7 @@ def _invalid_markdown(run: MutationRun) -> list[str]:
     ]
     for o in invalid[:_INVALID_SHOWN]:
         m = o.mutant
-        out.append(
-            f"- {_code_span(_location(m))} · {m.operator_id} · {_code_span(m.describe_change())}"
-        )
+        out.append(_mutant_item(m))
         if o.error:
             out.append(f"  {_code_span(o.error)}")
     rest = len(invalid) - _INVALID_SHOWN
