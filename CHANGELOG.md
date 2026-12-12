@@ -14,6 +14,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- The guide now says that the few no coverage mutants in the self-check sample do run, against the whole
+  suite, and that the console and job summary spell `CompileError` as `invalid` and `RuntimeError`
+  as `error`.
 - The README now opens with a before-and-after example of one mutant, names the kinds of bug
   gdmutant finds and the test runners it builds on, and says what `--json` writes, what each
   exit code means, and how to work through survivors.

@@ -120,3 +120,35 @@ def test_contents_lists_every_section_in_order_under_its_parent() -> None:
     wanted = [(level, slug(title)) for level, title in headings(_text()) if 2 <= level <= 4]
     assert len({anchor for _, anchor in wanted}) == len(wanted), "two headings share an anchor"
     assert _contents() == wanted
+
+
+def _flat() -> str:
+    return " ".join(_text().split())
+
+
+def test_guide_never_says_a_no_coverage_mutant_does_not_run_without_the_sample() -> None:
+    # A few no coverage mutants (the self-check sample) do run, against the whole suite. Every
+    # sentence that says one never runs, does not run or did not run has to name that sample.
+    for sentence in re.split(r"(?<=[.])(?<!e\.g\.)(?<!i\.e\.)\s", _flat()):
+        about_no_coverage = (
+            "no coverage" in sentence.lower()
+            or "NoCoverage" in sentence
+            or "no test reaches" in sentence
+        )
+        does_not_run = r"\bmutant\b.*\b(never|does not|did not) (runs|run|ran)\b"
+        if about_no_coverage and re.search(does_not_run, sentence):
+            assert "self-check sample" in sentence, sentence
+
+
+def test_guide_names_the_two_statuses_the_console_spells_differently() -> None:
+    # The console and job summary spell CompileError as `invalid` and RuntimeError as `error`.
+    assert (
+        "use different names for `CompileError` and `RuntimeError`: "
+        "`invalid` is `CompileError`, `error` is `RuntimeError`" in _flat()
+    )
+    assert "these last two" not in _flat()
+
+
+def test_options_table_names_the_sample_beside_not_running_no_coverage_mutants() -> None:
+    # The `--coverage-analysis` row says uncovered mutants are reported without running them.
+    assert "without running them, apart from the self-check sample" in _flat()
