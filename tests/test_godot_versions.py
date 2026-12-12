@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import re
+import shlex
 import sys
 import textwrap
 import tomllib
@@ -124,21 +125,37 @@ def test_readme_lists_exactly_the_versions_and_runners_verified_at_release() -> 
 
 
 def _runs_every_test_on_every_cell(step: dict[str, object]) -> bool:
-    """True when a step has no `if:` and its pytest call narrows nothing."""
-    narrowed = re.search(r"\s(-k|-m|--deselect|--ignore)(\s|=|$)", str(step["run"]))
-    return "if" not in step and narrowed is None
+    """True when a step has no `if:` or `env:` and runs the whole live file with only known flags.
+    Anything else is refused, so a new way of narrowing pytest cannot slip past a list."""
+    words = shlex.split(str(step["run"]))
+    if "pytest" not in words:
+        return False
+    args = words[words.index("pytest") + 1 :]
+    return (
+        "if" not in step
+        and "env" not in step
+        and args[:1] == ["tests/test_selftest_live.py"]
+        and all(a in {"-v", "--no-cov"} or a.startswith("--basetemp=") for a in args[1:])
+    )
 
 
 def test_a_narrowed_live_self_test_step_does_not_count_as_running_every_test() -> None:
     run = "uv run pytest tests/test_selftest_live.py --no-cov"
     assert _runs_every_test_on_every_cell({"run": run})
+    assert _runs_every_test_on_every_cell({"run": "X=1 " + run + " -v --basetemp=.live-tmp"})
     for narrowed in (
         {"run": run + " -k gut"},
+        {"run": run + " -kgut"},
         {"run": run + " -k='not command'"},
         {"run": run + " -m slow"},
         {"run": run + " --deselect tests/test_selftest_live.py::test_x"},
-        {"run": run + " --ignore=tests/x.py"},
+        {"run": run + " --ignore-glob=tests/x*.py"},
+        {"run": run + " --lf"},
+        {"run": run + "::test_gdunit4_against_real_godot"},
+        {"run": run.replace("test_selftest_live", "test_other")},
+        {"run": "uv run python -m unittest"},
         {"run": run, "if": "matrix.godot != '4.5.2'"},
+        {"run": run, "env": {"PYTEST_ADDOPTS": "-k gut"}},
     ):
         assert not _runs_every_test_on_every_cell(narrowed), narrowed
 
