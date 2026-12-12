@@ -209,8 +209,9 @@ def clean_run_problems(
     The rules are the ADR's "The marker run must be clean" for step 2, and all of them are checked,
     so a run that fails two says both. Each guards a way the map can say "unreached" about code a
     test reaches: a failing test may have stopped before the spot, a script error cuts a function
-    short, a lost hits file or a recorder that never fired says nothing about anything, and a
-    different test count means the marker run was not the suite the baseline ran.
+    short, a lost hits file says nothing about anything, and a different test count means the marker
+    run was not the suite the baseline ran. A run with no hit at all is not among them:
+    `engine.loop._coverage_pass` trusts no "unreached" from one, so there is nothing to guard.
     """
     problems: list[str] = []
     if result.failed:
@@ -230,12 +231,20 @@ def clean_run_problems(
         )
     if isinstance(hits, HitsUnreadable):
         problems.append(str(hits))
-    elif not hits.spots:
-        problems.append(
-            "no marker recorded a single hit. Either the recorder never ran, or no test reaches "
-            "the lines being mutated. A suite that passed should reach some of the code it tests"
-        )
     return problems
+
+
+def lost_hits_problems(hits: Hits) -> list[str]:
+    """Why a reverse pass with no hit cannot be trusted, or an empty list.
+
+    Only for the reverse pass, which runs only when the forward pass recorded a hit. The same tests
+    reached marked code there, so reaching none now means the recorder did not work."""
+    if hits.spots:
+        return []
+    return [
+        "no marker recorded a single hit, though the same tests recorded some in the forward pass, "
+        "so the recorder did not work in this one"
+    ]
 
 
 def window_problems(hits: Hits, result: SuiteResult) -> list[str]:

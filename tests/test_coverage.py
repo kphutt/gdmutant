@@ -28,6 +28,7 @@ from gdmutant.engine.coverage import (
     MarkedCopy,
     _sample_key,
     clean_run_problems,
+    lost_hits_problems,
     read_hits,
     self_check_sample,
     uncovered,
@@ -48,7 +49,7 @@ from gdmutant.engine.loop import (
 )
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, TableOperator
-from gdmutant.engine.runner import MarkerRunnable, SuiteResult, SuiteTimeout
+from gdmutant.engine.runner import MarkerRunnable, ReportedSuite, SuiteResult, SuiteTimeout
 from gdmutant.engine.spans import Span
 
 # --- the pure rules -------------------------------------------------------------------------------
@@ -142,10 +143,13 @@ def test_more_tests_than_the_baseline_is_a_problem_too() -> None:
     assert clean_run_problems(SuiteResult(5, 0, 0), 4, Hits(frozenset({0})))
 
 
-def test_zero_hits_is_a_problem() -> None:
-    (problem,) = clean_run_problems(_CLEAN, 4, Hits(frozenset()))
-    assert "recorder never ran" in problem
-    assert "no test reaches the lines being mutated" in problem
+def test_zero_hits_is_a_problem_only_after_a_pass_that_had_some() -> None:
+    assert clean_run_problems(_CLEAN, 4, Hits(frozenset())) == []
+    assert lost_hits_problems(Hits(frozenset({0}))) == []
+    assert lost_hits_problems(Hits(frozenset())) == [
+        "no marker recorded a single hit, though the same tests recorded some in the forward "
+        "pass, so the recorder did not work in this one"
+    ]
 
 
 def test_unreadable_hits_are_a_problem_with_their_own_message() -> None:
@@ -154,7 +158,7 @@ def test_unreadable_hits_are_a_problem_with_their_own_message() -> None:
 
 def test_every_problem_is_reported_not_just_the_first() -> None:
     result = SuiteResult(tests=2, failures=1, errors=0, runtime_error="SCRIPT ERROR")
-    assert len(clean_run_problems(result, 4, Hits(frozenset()))) == 4
+    assert len(clean_run_problems(result, 4, HitsUnreadable("lost"))) == 4
 
 
 def test_uncovered_is_the_mutants_whose_spot_was_never_hit() -> None:
@@ -424,8 +428,9 @@ def test_a_missing_hits_file_stops_the_run(tmp_path: Path) -> None:
     _fails(Lab(hits=None), tmp_path, "wrote no hits file")
 
 
-def test_zero_hits_stops_the_run(tmp_path: Path) -> None:
-    _fails(Lab(hits=[]), tmp_path, "no marker recorded a single hit")
+def test_zero_hits_does_not_excuse_another_broken_rule(tmp_path: Path) -> None:
+    lab = Lab(hits=[], marker_result=SuiteResult(3, 1, 0))
+    _fails(lab, tmp_path, "not every test passed")
 
 
 def test_a_script_error_in_the_marker_run_stops_the_run(tmp_path: Path) -> None:
@@ -443,7 +448,7 @@ def test_a_test_count_mismatch_stops_the_run(tmp_path: Path) -> None:
 
 
 def test_every_failed_rule_is_listed(tmp_path: Path) -> None:
-    message = _fails(Lab(hits=[], marker_result=SuiteResult(2, 0, 0)), tmp_path, "was not clean")
+    message = _fails(Lab(hits=None, marker_result=SuiteResult(2, 0, 0)), tmp_path, "was not clean")
     assert message.count("\n  - ") == 2
 
 
@@ -873,12 +878,6 @@ def test_the_malformed_hits_message_quotes_at_most_200_characters(tmp_path: Path
     assert str(caught.value) == (f"the hits file at {path} is not a list of spot numbers: {quoted}")
 
 
-_NO_HITS = (
-    "no marker recorded a single hit. Either the recorder never ran, or no test reaches the "
-    "lines being mutated. A suite that passed should reach some of the code it tests"
-)
-
-
 def test_the_clean_run_messages_in_full() -> None:
     result = SuiteResult(tests=2, failures=1, errors=0, runtime_error="SCRIPT ERROR: x")
     assert clean_run_problems(result, 4, Hits(frozenset())) == [
@@ -887,7 +886,6 @@ def test_the_clean_run_messages_in_full() -> None:
         "the marker run's output holds a runtime error, which aborts the function it happens in "
         "and can make code a test reaches look unreached:\nSCRIPT ERROR: x",
         "the marker run ran 2 tests, but the baseline ran 4",
-        _NO_HITS,
     ]
 
 
@@ -969,10 +967,10 @@ def test_the_marker_run_gets_the_same_catalog_as_the_mutant_run(tmp_path: Path) 
 
 def test_the_not_clean_message_in_full(tmp_path: Path) -> None:
     with pytest.raises(CoverageRunFailed) as caught:
-        _run(Lab(hits=[]), tmp_path)
+        _run(Lab(marker_result=SuiteResult(2, 0, 0)), tmp_path)
     assert str(caught.value) == (
         "the coverage marker run was not clean, so gdmutant cannot tell which code no test "
-        f"reaches:\n  - {_NO_HITS}\n{_TURN_OFF}"
+        f"reaches:\n  - the marker run ran 2 tests, but the baseline ran 3\n{_TURN_OFF}"
     )
 
 
@@ -1176,7 +1174,7 @@ _NOTHING_TO_MUTATE = "extends RefCounted\n"
 
 
 def _empty_lab(coverage: CoverageAnalysis) -> Lab:
-    # No hit at all: if a marker run happened, it would fail as the user report describes.
+    # No hit at all, as a run with no mutant would record.
     return SelectingLab(hits=[]) if coverage is CoverageAnalysis.PER_FILE else Lab(hits=[])
 
 
@@ -1241,27 +1239,6 @@ def test_a_since_run_whose_changed_lines_hold_no_mutant_skips_the_marker_run(
 
 
 @pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
-def test_a_run_with_mutants_and_no_hit_still_stops(
-    tmp_path: Path, coverage: CoverageAnalysis
-) -> None:
-    """The recorder-never-ran rule still holds for a ``--since`` run with one mutant to run."""
-    lab = _empty_lab(coverage)
-    project, target = _project(tmp_path)
-    lab.target = target
-    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
-        run_paths(
-            str(project),
-            {str(target): _SOURCE},
-            lab,
-            _adapter({str(target.resolve()): {5}}, godot_file_logging=False),
-            coverage=coverage,
-            marker=lab,
-        )
-    assert len(lab.marked) == 1
-    assert lab.runs == ["baseline"]
-
-
-@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
 def test_saving_a_baseline_with_no_mutants_skips_the_marker_run(
     tmp_path: Path, coverage: CoverageAnalysis
 ) -> None:
@@ -1282,24 +1259,6 @@ def test_saving_a_baseline_with_no_mutants_skips_the_marker_run(
     assert saved.coverage.mutants == {}
     assert (saved.coverage.selecting, saved.coverage.test_files) == (False, 0)
     assert saved.coverage.order_dependent == frozenset()
-
-
-def test_one_file_with_mutants_keeps_the_marker_run_for_the_whole_run(tmp_path: Path) -> None:
-    lab = Lab(hits=[])
-    project, target = _project(tmp_path)
-    empty = project / "e.gd"
-    empty.write_text(_NOTHING_TO_MUTATE, encoding="utf-8")
-    lab.target = target
-    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
-        run_paths(
-            str(project),
-            {str(empty): _NOTHING_TO_MUTATE, str(target): _SOURCE},
-            lab,
-            ADAPTER,
-            coverage=CoverageAnalysis.ALL,
-            marker=lab,
-        )
-    assert len(lab.marked) == 1
 
 
 @dataclass
@@ -1368,20 +1327,6 @@ def test_a_since_run_whose_mutants_take_no_marker_runs_each_against_the_whole_su
 
 
 @pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
-def test_one_placed_marker_keeps_the_no_hit_rule(
-    tmp_path: Path, coverage: CoverageAnalysis
-) -> None:
-    lab = PlacingLab(hits=[])
-    project, target = _project(tmp_path)
-    source = _CONST_ONLY + "\n\nfunc a(x: int) -> bool:\n\treturn x > 1\n"
-    target.write_text(source, encoding="utf-8")
-    lab.target = target
-    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
-        run(str(project), str(target), source, lab, ADAPTER, coverage=coverage, marker=lab)
-    assert lab.runs == ["baseline"]
-
-
-@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
 def test_saving_a_baseline_whose_mutants_take_no_marker_runs_every_one_whole(
     tmp_path: Path, coverage: CoverageAnalysis
 ) -> None:
@@ -1393,6 +1338,87 @@ def test_saving_a_baseline_whose_mutants_take_no_marker_runs_every_one_whole(
         str(project), {str(target): _CONST_ONLY}, lab, ADAPTER, coverage=coverage, marker=lab
     )
     assert lab.marker_timeouts == []
+    assert saved.coverage is not None
+    assert saved.coverage.mutants
+    assert all(
+        (entry.spot, entry.reached, entry.files) == (None, True, None)
+        for entry in saved.coverage.mutants.values()
+    )
+    assert (saved.coverage.selecting, saved.coverage.test_files) == (False, 0)
+
+
+_NO_TEST_REACHED = (
+    "coverage: no test reached any marked line, so gdmutant cannot tell a line no test reaches "
+    "from a recorder that did not run. Every mutant runs the whole suite, as with "
+    "--coverage-analysis off, and none is reported as no coverage ..."
+)
+
+
+@dataclass
+class UnreachedLab(SelectingLab):
+    """A clean marker run whose one test file opened its window and reached no marker."""
+
+    hits: list[int] | None = field(default_factory=list)
+    marker_result: SuiteResult = field(
+        default_factory=lambda: SuiteResult(3, 0, 0, suites=(ReportedSuite("a_test.gd", 3),))
+    )
+
+    def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        result = super().run_markers(project_dir, timeout)
+        assert self.hits_path is not None
+        payload = {"hits": self.hits, "windows": {"a_test.gd": []}, "opened": ["a_test.gd"]}
+        self.hits_path.write_text(json.dumps(payload), encoding="utf-8")
+        return result
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_a_run_whose_marked_lines_no_test_reaches_ends_as_one_with_coverage_off(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    def changed_run(
+        root: Path, lab: Lab, coverage: CoverageAnalysis, lines: list[str]
+    ) -> dict[str, MutationRun]:
+        project, target = _project(root)
+        empty = project / "e.gd"
+        empty.write_text(_NOTHING_TO_MUTATE, encoding="utf-8")
+        lab.target = target
+        return run_paths(
+            str(project),
+            {str(empty): _NOTHING_TO_MUTATE, str(target): _SOURCE},
+            lab,
+            ADAPTER,
+            coverage=coverage,
+            marker=lab,
+            self_check=None,
+            progress=lines.append,
+        )
+
+    lab, off_lab = UnreachedLab(), Lab()
+    lines: list[str] = []
+    on = changed_run(tmp_path / "on", lab, coverage, lines)
+    off = changed_run(tmp_path / "off", off_lab, CoverageAnalysis.OFF, [])
+    assert [_verdicts(r) for r in on.values()] == [_verdicts(r) for r in off.values()]
+    found = [verdict for r in on.values() for verdict in _verdicts(r)]
+    assert Verdict.SURVIVED in found and Verdict.KILLED in found
+    assert Verdict.NO_COVERAGE not in found
+    assert lab.runs == off_lab.runs  # the baseline, then every mutant against the whole suite
+    assert len(lab.marker_timeouts) == 1
+    assert _NO_TEST_REACHED in lines
+    assert "running the suite once more, files in reverse order ..." not in lines
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_saving_a_baseline_no_marked_line_was_reached_in_runs_every_mutant_whole(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    """With nobody listening. A ``--shard`` slice that loads the saved map must not read "no
+    coverage" out of it either."""
+    lab = UnreachedLab()
+    project, target = _project(tmp_path)
+    lab.target = target
+    saved = measure(
+        str(project), {str(target): _SOURCE}, lab, ADAPTER, coverage=coverage, marker=lab
+    )
     assert saved.coverage is not None
     assert saved.coverage.mutants
     assert all(
