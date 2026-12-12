@@ -57,7 +57,7 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 
 - A fix is a commit whose title names one. The list misses a fix whose title doesn't say so.
 - The fix's test must run and fail before the fix. A test file that doesn't load there doesn't count, because it shows a missing function, not a caught bug.
-- The older tests are everything in the project's test folders as they stood before the fix, and every one must pass. The script lists those folders.
+- The older tests are everything in the project's test folders as they stood before the fix, and every one must pass. The script lists those folders. GUT's older tests are in the folders its own `.gutconfig.json` named before the fix, because it ran only some of its tests while it moved to Godot 4.
 - Before the fix, after it, and the older tests each run three times, and all three runs must agree.
 
 ## Part 1. Could a mutant have pointed at the bug?
