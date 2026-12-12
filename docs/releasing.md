@@ -199,11 +199,25 @@ Two states worth knowing before you read a report:
    and re-enable it. Treat that as a rare, considered override, only for a tag nothing external
    has ever referenced (nothing published, no clone or consumer could have pinned to it), never as
    a routine fix. The ruleset is why the docs can pin a tag rather than a commit. Releases from
-   0.1.8 on are also immutable: once published, a release and its assets cannot be edited. That is
-   a repo setting, which `scripts/harden_github.py` turns on and checks, failing when it does not
+   0.1.8 on are also immutable: once published, [the tag and the assets are locked, and the title
+   and notes stay
+   editable](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases).
+   That is a repo setting, which `scripts/harden_github.py` turns on and checks, failing when it does not
    read back as enabled.
-   Before pushing the tag, run `uv run python scripts/harden_github.py kphutt/gdmutant --check`
-   and stop if it fails.
+   Before pushing the tag, do three things, and stop if any of them fails:
+
+   - Run `uv run python scripts/harden_github.py kphutt/gdmutant --check`.
+   - *Compare with the last release on a real project.* Run
+     `gh workflow run real-project.yml --ref main` while `main` is the commit you will tag, and
+     `gh workflow run real-project.yml --ref <last tag>` if that tag has no run yet. For
+     0.1.12 each took under 20 minutes. *Pass:* the two job summaries give the same number of
+     mutants and of each result, or you can explain every difference: a changelog entry does, or a
+     mutant moved between killed and timed out. This finds a change in results that the test suite
+     does not pin.
+   - *Try the changelog on the built wheel.* Run `uv build`, install the wheel from `dist/` into a
+     fresh virtualenv outside the checkout, and do what each `CHANGELOG.md` entry describes.
+     *Pass:* the output is what the entry says, and every sentence printed on the way is true. For
+     0.1.12 this found a survivor's explanation that was wrong, which no test had caught.
 5. *Automatic.* `release.yml` runs its three guards (the tag matches the packaged version, the
    tagged commit is on `main`, and the release rehearsal passed on it) and then stages a draft
    Release with generated notes. A guard
@@ -245,6 +259,10 @@ Each item below is one action and the result that counts as a pass. Recurring it
 every release. One-time items are setup: do them once, confirm them once, and never re-check them
 at release time. Where a job in `publish.yml` already answers an item, the item says so and the
 manual version becomes the way to reproduce a failure by hand.
+
+Publishing a release starts three workflows: `publish.yml`, `action-published.yml` and
+`quickstart.yml`, which follows the README's own steps. `gh run list --event release -L 3` lists
+them. *Pass:* all three are green.
 
 ### Recurring: every release
 
