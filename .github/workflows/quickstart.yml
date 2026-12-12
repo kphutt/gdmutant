@@ -51,7 +51,10 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: python gdmutant/scripts/check_published_package.py --version "$TAG" --attempts 40 --delay 60
 
+      # The cache is off here too, set outside the command so it stays the README's own.
       - name: Run the README quickstart
+        env:
+          PIP_NO_CACHE_DIR: "1"
         run: |
           python gdmutant/scripts/install_gdunit4.py
           cp -r gdmutant/corpus corpus

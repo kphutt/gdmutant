@@ -50,6 +50,10 @@ def test_only_a_release_waits_and_checks_the_installed_version() -> None:
     )
 
 
+def test_the_quickstart_installs_with_pips_cache_off() -> None:
+    assert _STEPS["Run the README quickstart"]["env"] == {"PIP_NO_CACHE_DIR": "1"}
+
+
 def _script(step: str) -> str:
     match = re.search(r"<<'PY'\n(.*?)\nPY\n", _STEPS[step]["run"], re.S)
     assert match
