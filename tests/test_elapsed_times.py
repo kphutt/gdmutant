@@ -107,7 +107,7 @@ class HangingRunner:
         if text == _SRC:
             return SuiteResult(tests=1, failures=0, errors=0)
         _clock.now = _now() + 7.0
-        raise SuiteTimeout("hung")
+        raise SuiteTimeout("hung", 1.0)
 
 
 @pytest.mark.parametrize("jobs", [1, 2])

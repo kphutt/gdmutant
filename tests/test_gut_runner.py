@@ -261,8 +261,10 @@ def test_run_raises_suite_timeout_on_subprocess_timeout(
         raise subprocess.TimeoutExpired(cmd="godot", timeout=1.0)
 
     patch_run(monkeypatch, runner_mod, boom)
-    with pytest.raises(SuiteTimeout):
+    with pytest.raises(SuiteTimeout) as caught:
         GutRunner(timeout=1.0).run(str(tmp_path))
+    assert str(caught.value) == "GUT run exceeded 1s"
+    assert caught.value.seconds == 1.0  # the limit that was hit, for the message that names it
 
 
 def test_run_warms_the_import_cache_once_before_the_first_suite_run(

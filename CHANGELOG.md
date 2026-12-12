@@ -39,6 +39,12 @@ All notable changes to gdmutant are recorded here. The format follows
   (`_notification`, a field set to `null`, default parameter values on `_init` and on helpers), and
   says why each is still mutated and scored: no Godot documentation page guarantees a test cannot
   see the change. Scores do not change. A test checks that gdmutant suppresses none of them.
+- When the unmutated suite or the coverage marker run runs past its time limit, the error now
+  names the limit in seconds and says to raise `--timeout` or the `timeout` key in `.gdmutant.toml`.
+  `--help`, the guide and the file `gdmutant init` writes now say that `--timeout` limits those two
+  runs as well as each mutant.
+- The stop "no marker recorded a single hit" now gives both causes: the recorder never ran, or no
+  test reaches the lines being mutated. The rule is unchanged.
 
 ### Fixed
 

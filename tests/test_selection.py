@@ -930,6 +930,18 @@ def test_which_pass_a_marker_run_failed_in_is_named(tmp_path: Path) -> None:
         "the coverage marker run could not run the suite (reverse pass): Godot fell over"
     )
 
+    class Slow(Lab):
+        def run_markers_files(
+            self, project_dir: str, files: Sequence[str], timeout: float | None = None
+        ) -> SuiteResult:
+            raise SuiteTimeout("exceeded 9s", 9.0)
+
+    with pytest.raises(CoverageRunFailed) as third:
+        _run(Slow(), tmp_path / "slow", self_check=0)
+    assert str(third.value).startswith(
+        "the coverage marker run (reverse pass) ran past its 9s time limit. "
+    )
+
 
 # --- what a selected run is handed --------------------------------------------------------------
 
@@ -968,7 +980,7 @@ def test_a_hang_under_selection_and_a_kill_from_the_whole_suite_are_one_answer(
         ) -> SuiteResult:
             result = super().run_selected(project_dir, files, timeout)
             if result.failed:
-                raise SuiteTimeout("the selected files hung")
+                raise SuiteTimeout("the selected files hung", 1.0)
             return result
 
     result = _run(Hangs(), tmp_path, self_check=None)

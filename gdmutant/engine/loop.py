@@ -1149,6 +1149,13 @@ def _run_baseline(
         started = time.monotonic()
         try:
             baseline = runner.run(suite_dir)
+        except SuiteTimeout as error:
+            # `--timeout` sets the runner's own limit, which is the one that was hit here.
+            raise BaselineFailed(
+                f"the unmutated suite for {project_dir!r} ran past its {error.seconds:g}s time "
+                "limit. Raise --timeout (or the timeout key in .gdmutant.toml), which also sets "
+                f"the limit for every mutant, then run gdmutant again.{where}"
+            ) from error
         except Exception as error:  # a runner that can't run the unmutated suite is a setup error
             raise BaselineFailed(
                 f"could not run the unmutated suite for {project_dir!r}: {error}{where}"
@@ -1539,7 +1546,15 @@ def _marker_pass(
         # The baseline's budget, not a mutant's: this is the same whole suite, and markers in a
         # hot loop can make it several times slower than the baseline that derived that budget.
         result = run()
-    except Exception as error:  # a timeout included: a clean suite does not hang
+    except SuiteTimeout as error:
+        # The runner's own limit, the one `--timeout` sets, and the one the baseline ran under.
+        raise CoverageRunFailed(
+            f"the coverage marker run{which} ran past its {error.seconds:g}s time limit. "
+            "Raise --timeout (or the timeout key in .gdmutant.toml), which also sets the limit "
+            "for every mutant, or turn coverage analysis off (--coverage-analysis off) to run "
+            "without it."
+        ) from error
+    except Exception as error:
         raise CoverageRunFailed(
             f"the coverage marker run could not run the suite{which}: {error}\n"
             "Turn coverage analysis off (--coverage-analysis off) to run without it."
