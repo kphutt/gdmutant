@@ -35,6 +35,10 @@ All notable changes to gdmutant are recorded here. The format follows
 - The guide and the survivor reference now say that `--coverage-analysis per-file` reports `no coverage`
   too, not only `all`. The survivor reference's title is now "Survivor reference", the name the README
   links it by. A test keeps both changes.
+- The survivor reference now lists the lifecycle boilerplate checked for automatic suppression
+  (`_notification`, a field set to `null`, default parameter values on `_init` and on helpers), and
+  says why each is still mutated and scored: no Godot documentation page guarantees a test cannot
+  see the change. Scores do not change. A test checks that gdmutant suppresses none of them.
 
 ### Fixed
 
