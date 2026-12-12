@@ -151,4 +151,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 
 ## Changes
 
-- 2026-12-12, before any run: added the candidate list and the four readings of the rule under "The bugs".
+- 2026-12-12, before any run: added the candidate list and the readings of the rule under "The bugs".
