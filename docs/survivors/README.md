@@ -151,7 +151,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 **The change:** gdmutant swapped a comparison operator (e.g. `>` → `>=`, `<` → `<=`, `==` → `!=`).
 
-**Why it survived:** which pair was swapped decides what your tests are missing. `>` against `>=`, or `<` against `<=`, differ on exactly one input, when the two sides are equal, and your tests run this line but never with equal operands. `==` against `!=` is the other case: those two are opposites and disagree on every input, so a survivor there means nothing your tests assert reads this comparison at all.
+**Why it survived:** which pair was swapped decides what your tests are missing. `>` against `>=`, or `<` against `<=`, differ on exactly one input, when the two sides are equal, and no test checks this line with equal operands. `==` against `!=` is the other case: those two are opposites and disagree on every input, so a survivor there means nothing your tests assert reads this comparison at all.
 
 **How to kill it:** add a test that reaches this line with two equal operands (a value compared to itself) and assert the result you intend. Equal operands separate every swap this operator makes, the boundary pair and the equality pair alike, so that one test kills any of them.
 
@@ -181,7 +181,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 **The change:** gdmutant removed a `not`, inverting a condition.
 
-**Why it survived:** no test runs this branch with the condition both ways, so the inversion changes nothing your tests observe.
+**Why it survived:** no test checks this branch with the condition both ways, so the inversion changes nothing your tests observe.
 
 **How to kill it:** add a test that makes the condition true and another that makes it false, and assert which branch runs each time.
 
