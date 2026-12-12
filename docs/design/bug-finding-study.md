@@ -116,7 +116,7 @@ Expected from past work: mutants help most with wrong conditions and values, in 
 
 Before the full run, write down the smallest gain worth having. Then report the difference with a 95% interval, as one of three results:
 
-- **Useful:** agents with the list find more bugs, the test supports it, the gain is at least the smallest worth having, and their extra locked-in bugs are fewer than their extra found bugs.
+- **Useful:** agents with the list find more bugs, the test supports it, the measured gain itself, not the low end of its interval, is at least the smallest worth having, and their extra locked-in bugs are fewer than their extra found bugs.
 - **Little help:** the interval rules out the smallest gain worth having.
 - **Inconclusive:** anything else. Too few bugs is not the same as no effect.
 
@@ -126,7 +126,7 @@ All three are reported the same way.
 
 - **The AI may have seen the fix in training.** Both agents share this, so it inflates both. Prefer fixes newer than the model's training data and report those separately.
 - **AI agents are not developers.** The result is about agents writing tests. That is how many teams now write them, but it is a different claim.
-- **Agents vary between runs.** Run each agent three times per bug, report all three, and count a bug as found when at least two runs find it.
+- **Agents vary between runs.** Run each agent three times per bug, report all three, and count a bug as found when at least two runs find it, and as locked in when at least two runs lock it in.
 - **More tests find more bugs.** Both sides have the same caps on tests and tokens. Report what each side used.
 - **Only fixed bugs with tests are in the sample.** Bugs nobody found or tested are missing.
 - **We make the tool.** Fix the rules and the list first, publish every result and the scripts, and make no claim about other tools.
