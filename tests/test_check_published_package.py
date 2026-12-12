@@ -316,6 +316,8 @@ def test_it_installs_from_the_named_index(tmp_path: Path) -> None:
     assert "--index-url" in pip_call
     assert check.DEFAULT_INDEX in pip_call
     assert "gdmutant==0.1.0" in pip_call
+    # A cached index page can hide a release that has just come out.
+    assert "--no-cache-dir" in pip_call
 
 
 def test_a_venv_that_cannot_be_created_is_reported(tmp_path: Path) -> None:
