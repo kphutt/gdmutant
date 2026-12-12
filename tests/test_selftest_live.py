@@ -482,13 +482,13 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
-    assert_no_canary(runner)
     AHEAD.say(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
         "GUT reported a PASS for an uncompilable source-under-test at n>1 — a false survivor. "
         f"The baseline-test-count-drop guard failed to fire. Observed: {branch}"
     )
+    assert_no_canary(runner)
 
 
 @_ahead
@@ -658,12 +658,12 @@ def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None
         GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
     )
     result = runner.run(str(project))
-    assert_no_canary(runner)
     assert result.failed, (
         "GUT reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened to "
         f"satisfy the test's own assertion — a false survivor: {result}"
     )
     assert result.tests == 1, f"expected exactly the probe's one test, got {result}"
+    assert_no_canary(runner)
 
 
 @_ahead
@@ -1044,7 +1044,6 @@ def test_the_marked_corpus_passes_its_tests_exactly_as_before(
         project = _marker_project(tmp_path, f"{runner_name}-{marked}", {}, marked)
         results[marked] = runner.run(str(project))
         hits[marked] = _marker_hits(project)
-    assert_no_canary(runner)
     plain, marked_result = results[False], results[True]
     assert plain.passed, plain.detail
     assert (marked_result.tests, marked_result.failures, marked_result.errors) == (
@@ -1059,6 +1058,7 @@ def test_the_marked_corpus_passes_its_tests_exactly_as_before(
     spots = {spot.line: spot.id for spot in _marked_corpus_file("turn_order.gd").spots}
     untested = {spots[27], spots[32]}
     assert hits[True] == set(spots.values()) - untested
+    assert_no_canary(runner)
 
 
 @_ahead
@@ -2038,11 +2038,11 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
             marker=_Blindfolded("test_earlier.gd", f"{test_dir}/test_under.gd"),
             self_check=None,
         )
-    assert_no_canary(live)
     assert "gave 'survived'" in str(caught.value)
     assert "running it against the whole suite gave 'killed'" in str(caught.value)
     # And the project was left exactly as it was.
     assert (project / "split.gd").read_text(encoding="utf-8") == _SPLIT
+    assert_no_canary(live)
 
 
 # --- the per-mutant time budget, against a real framework --------------------------------------
