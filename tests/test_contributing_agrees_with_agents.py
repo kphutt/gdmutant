@@ -13,11 +13,16 @@ _README = (_ROOT / "README.md").read_text(encoding="utf-8")
 _MUTATION_CMD = "uv run python scripts/check_mutation_baseline.py"
 
 
+def _fenced_slugs(text: str) -> set[str]:
+    # Through `headings`, which skips where there is no fence reader: these tests are about fences.
+    return {markdown_headings.slug(title) for _, title in markdown_headings.headings(text)}
+
+
 def test_a_hash_comment_in_a_code_block_is_not_read_as_a_heading() -> None:
     text = (
         "## Real one\n\n```sh\n# Build · test\n```\n\n~~~\n# Other\n~~~\n\n### After the blocks\n"
     )
-    assert _heading_slugs(text) == {"real-one", "after-the-blocks"}
+    assert _fenced_slugs(text) == {"real-one", "after-the-blocks"}
 
 
 def test_a_heading_indented_up_to_three_spaces_is_read_and_four_is_not() -> None:
@@ -30,13 +35,13 @@ def test_headings_from_level_one_to_six_are_read_and_seven_hashes_are_not() -> N
 
 def test_a_shorter_or_different_fence_line_does_not_close_a_code_block() -> None:
     longer = "## Real\n\n````md\n```\n# Inside\n````\n\n## After\n"
-    assert _heading_slugs(longer) == {"real", "after"}
+    assert _fenced_slugs(longer) == {"real", "after"}
     other_character = "## Real\n\n```md\n~~~\n# Inside\n```\n\n## After\n"
-    assert _heading_slugs(other_character) == {"real", "after"}
+    assert _fenced_slugs(other_character) == {"real", "after"}
     longer_close = "## Real\n\n```\n# Inside\n`````\n\n## After\n"
-    assert _heading_slugs(longer_close) == {"real", "after"}
+    assert _fenced_slugs(longer_close) == {"real", "after"}
     indented = "## Real\n\n```\n    ```\n# Inside\n```\n\n## After\n"
-    assert _heading_slugs(indented) == {"real", "after"}
+    assert _fenced_slugs(indented) == {"real", "after"}
 
 
 def test_it_links_the_non_goals_and_the_heading_exists() -> None:
