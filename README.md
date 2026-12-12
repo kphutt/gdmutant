@@ -69,9 +69,9 @@ and its detail card: what it means, why it's risky, and how to close it.
 ## Prerequisites
 
 - [Godot](https://godotengine.org/) 4.5+ with gdUnit4 6.x or the command runner, or 4.7+ with GUT
-  (see [Compatibility](#compatibility) for exact versions). gdUnit4 6.x refuses older Godot. It must be
-  on your PATH so a plain `godot --version` works, or pass `--godot <full-path>` on every gdmutant
-  command instead.
+  (see [Compatibility](#compatibility) for exact versions). gdUnit4 6.x refuses Godot older than
+  4.5. Godot must be on your PATH so a plain `godot --version` works, or pass `--godot <full-path>`
+  on every gdmutant command instead.
 - [GUT](https://github.com/bitwes/Gut) or [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4),
   already installed and enabled in your project, if you use either. A different test runner works
   too, via `--runner command`: any headless command that exits non-zero on failure.

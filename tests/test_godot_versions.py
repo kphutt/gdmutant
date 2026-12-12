@@ -12,6 +12,7 @@ without checking), so their script is run here, in this process, against every w
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import re
 import sys
@@ -122,6 +123,26 @@ def test_readme_lists_exactly_the_versions_and_runners_verified_at_release() -> 
     assert _readme_cell() == expected
 
 
+def _runs_every_test_on_every_cell(step: dict[str, object]) -> bool:
+    """True when a step has no `if:` and its pytest call narrows nothing."""
+    narrowed = re.search(r"\s(-k|-m|--deselect|--ignore)(\s|=|$)", str(step["run"]))
+    return "if" not in step and narrowed is None
+
+
+def test_a_narrowed_live_self_test_step_does_not_count_as_running_every_test() -> None:
+    run = "uv run pytest tests/test_selftest_live.py --no-cov"
+    assert _runs_every_test_on_every_cell({"run": run})
+    for narrowed in (
+        {"run": run + " -k gut"},
+        {"run": run + " -k='not command'"},
+        {"run": run + " -m slow"},
+        {"run": run + " --deselect tests/test_selftest_live.py::test_x"},
+        {"run": run + " --ignore=tests/x.py"},
+        {"run": run, "if": "matrix.godot != '4.5.2'"},
+    ):
+        assert not _runs_every_test_on_every_cell(narrowed), narrowed
+
+
 def _lowest_ci_version_per_runner() -> dict[str, str]:
     """The lowest Godot a CI cell runs each runner on. The command runner's live test is in the
     gdUnit4 worker's whole-file self-test run, so it runs on every cell of that matrix."""
@@ -130,12 +151,24 @@ def _lowest_ci_version_per_runner() -> dict[str, str]:
         for s in CI["jobs"]["selftest-godot-run"]["steps"]
         if s.get("name", "").startswith("Live self-test (real")
     ]
-    assert live and all(" -k " not in s["run"] for s in live), (
+    assert live and all(_runs_every_test_on_every_cell(s) for s in live), (
         "the command test must run on every cell"
     )
     gdunit = min(MATRIX, key=_key)
     gut = min(_versions(CI["jobs"]["selftest-gut-run"]), key=_key)
     return {"gdUnit4": gdunit, "command": gdunit, "GUT": gut}
+
+
+def test_the_lowest_version_lookup_refuses_a_narrowed_live_self_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    narrowed = copy.deepcopy(CI)
+    for step in narrowed["jobs"]["selftest-godot-run"]["steps"]:
+        if step.get("name", "").startswith("Live self-test (real"):
+            step["run"] += " -k gut"
+    monkeypatch.setattr(sys.modules[__name__], "CI", narrowed)
+    with pytest.raises(AssertionError, match="every cell"):
+        _lowest_ci_version_per_runner()
 
 
 _RUNNER_WORDS = {"gdUnit4": "gdUnit4", "command": "command runner", "GUT": "GUT"}
