@@ -269,6 +269,58 @@ def test_dry_run_notes_that_report_is_ignored(
     assert "--report" in err and "ignored" in err
 
 
+# --- the No coverage list: a change or location that holds a backtick -----------------------------
+
+
+def _no_coverage_md(path: str, original: str, replacement: str) -> str:
+    mutant = Mutant(path, Span(1, 1, 1, 12), "string_literal", original, replacement)
+    return job_summary_markdown(MutationRun((MutantOutcome(mutant, Verdict.NO_COVERAGE),)))
+
+
+def test_no_coverage_change_holding_a_backtick_renders_as_one_code_span() -> None:
+    md = _no_coverage_md("a.gd", 'print("`")', "pass")
+    assert '- `a.gd:1:1` · string_literal · ``print("`") -> pass``\n' in md
+
+
+def test_no_coverage_location_holding_a_backtick_renders_as_one_code_span() -> None:
+    md = _no_coverage_md("sub/a`b.gd", "var x = 1", "pass")
+    assert "- ``sub/a`b.gd:1:1`` · string_literal · `var x = 1 -> pass`\n" in md
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement", "span"),
+    [
+        ("`x` + 1", "pass", "`` `x` + 1 -> pass ``"),  # a leading backtick is padded
+        ("a | b", "``c``", "``` a | b -> ``c`` ```"),  # a pipe is inert; the fence beats a run of 2
+        ("a", "`", "`` a -> ` ``"),  # a trailing backtick is padded
+    ],
+)
+def test_no_coverage_change_is_fenced_past_any_run_of_backticks(
+    original: str, replacement: str, span: str
+) -> None:
+    md = _no_coverage_md("a.gd", original, replacement)
+    assert f" \u00b7 string_literal \u00b7 {span}\n" in md
+
+
+def test_no_coverage_change_holding_a_newline_stays_on_one_line() -> None:
+    md = _no_coverage_md("a.gd", "a\n  b", "pass")
+    assert " · string_literal · `a b -> pass`\n" in md
+
+
+def test_survivor_heading_holding_a_backtick_renders_as_one_code_span() -> None:
+    m = Mutant("sub/a`b.gd", Span(2, 1, 2, 4), "boolean", "and", "or")
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.SURVIVED),)))
+    assert "#### ``sub/a`b.gd:2`` \u00b7 boolean\n" in md
+
+
+def test_survivor_change_note_holding_a_backtick_renders_as_one_code_span(tmp_path: Path) -> None:
+    path = tmp_path / "m.gd"
+    path.write_text('func f():\n\tvar s = "`"\n', encoding="utf-8")
+    m = Mutant(str(path), Span(2, 10, 2, 13), "string_literal", '"`"', '""')
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.SURVIVED),)))
+    assert 'Changed ``"`"`` to `""`: every test still passed.' in md
+
+
 # --- the survivor cap: `--since` runs show at most 7 survivors per changed file ------------------
 #
 # A large diff would otherwise flood the job summary. The cap trims only what the summary shows: the
