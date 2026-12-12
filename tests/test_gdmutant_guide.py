@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from markdown_headings import headings, slug
 
 from gdmutant.adapters.gdscript import _IGNORE_MARKER
 from gdmutant.engine.report import _STATUS, SCHEMA_VERSION
@@ -97,3 +98,25 @@ def test_no_tracked_agent_tool_config() -> None:
     if listed.returncode != 0:  # pragma: no cover - not a git work tree (e.g. an sdist)
         pytest.skip("not a git work tree")
     assert listed.stdout == "", f"tool-specific config must not be tracked:\n{listed.stdout}"
+
+
+def _contents() -> list[tuple[int, str]]:
+    """The Contents list as (heading level, anchor), one per link, level read from the indent."""
+    block = _text().split("\n**Contents**\n", 1)[1].split("\n## ", 1)[0]
+    found = []
+    for line in block.splitlines():
+        if not line.strip():
+            continue
+        entry = re.fullmatch(r"( *)- \[[^\]]+\]\(#([^)]+)\)", line)
+        assert entry, f"Contents has a line that is not a link to a section: {line!r}"
+        found.append(entry.groups())
+    return [(len(indent) // 2 + 2, anchor) for indent, anchor in found]
+
+
+def test_contents_lists_every_section_in_order_under_its_parent() -> None:
+    # Contents must hold one link per `##`, `###` and `####` heading, in the guide's order, nested
+    # by level. A section missing from it, a link to no heading, a misspelt anchor and a wrong
+    # nesting each make the two lists differ. A `#` line in a code block is not a heading.
+    wanted = [(level, slug(title)) for level, title in headings(_text()) if 2 <= level <= 4]
+    assert len({anchor for _, anchor in wanted}) == len(wanted), "two headings share an anchor"
+    assert _contents() == wanted

@@ -1,8 +1,8 @@
 """CONTRIBUTING.md links AGENTS.md for what it used to copy and states the same mutation rule."""
 
-import importlib.util
-import re
 from pathlib import Path
+
+from markdown_headings import heading_slugs as _heading_slugs
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTRIBUTING = (_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
@@ -10,31 +10,20 @@ _AGENTS = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
 _README = (_ROOT / "README.md").read_text(encoding="utf-8")
 _MUTATION_CMD = "uv run python scripts/check_mutation_baseline.py"
 
-_spec = importlib.util.spec_from_file_location(
-    "check_backlog", _ROOT / "scripts" / "check_backlog.py"
-)
-assert _spec is not None and _spec.loader is not None
-_FENCES = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_FENCES)
-
-
-def _slug(heading: str) -> str:
-    # GitHub's anchor for a heading: lower case, punctuation dropped, spaces to hyphens.
-    return re.sub(r"[^a-z0-9 _-]", "", heading.lower()).replace(" ", "-")
-
-
-def _heading_slugs(text: str) -> set[str]:
-    """The anchors of the headings in `text`. A `#` line inside a fenced code block is a comment,
-    not a heading, so the repo's own fence reader blanks those lines first."""
-    found = re.findall(r"^#{1,6} (.+)$", _FENCES.outside_fences(text), re.M)
-    return {_slug(heading) for heading in found}
-
 
 def test_a_hash_comment_in_a_code_block_is_not_read_as_a_heading() -> None:
     text = (
         "## Real one\n\n```sh\n# Build · test\n```\n\n~~~\n# Other\n~~~\n\n### After the blocks\n"
     )
     assert _heading_slugs(text) == {"real-one", "after-the-blocks"}
+
+
+def test_a_heading_indented_up_to_three_spaces_is_read_and_four_is_not() -> None:
+    assert _heading_slugs("   ### Three\n    ### Four\n") == {"three"}
+
+
+def test_headings_from_level_one_to_six_are_read_and_seven_hashes_are_not() -> None:
+    assert _heading_slugs("# One\n###### Six\n####### Seven\n") == {"one", "six"}
 
 
 def test_a_shorter_or_different_fence_line_does_not_close_a_code_block() -> None:

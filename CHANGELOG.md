@@ -26,6 +26,9 @@ All notable changes to gdmutant are recorded here. The format follows
   again after each later change, not only for pure logic.
 - The README no longer claims Godot 4.3. It now says Godot 4.5+ for gdUnit4 and the command runner and
   4.7+ for GUT, the oldest versions CI runs each one on, and a test keeps it that way.
+- The guide's Contents now lists every section, including splitting a run across machines, resuming,
+  coverage analysis and how long a mutant gets, and a test keeps it that way. "What makes a run fast"
+  now says five things change a run's cost, which is how many it lists.
 
 ## [0.1.11] - 2026-12-11
 
