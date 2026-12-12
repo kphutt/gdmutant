@@ -338,8 +338,10 @@ class RunWarning(Protocol):
 
     Optional (checked via ``isinstance``, exactly like `Preparable`), so the engine/CLI stays
     language-neutral (NF-3): a runner with nothing to say simply doesn't implement it. `run_warning`
-    is called once, *after* the run completes, and returns a stderr warning string, or ``None`` when
-    nothing is amiss.
+    is called once, *after* the run ends, and returns a stderr warning string, or ``None`` when
+    nothing is amiss. A run that stops on a baseline error ends too, so it can be called after a
+    failed setup or baseline, when the runner may hold no measurement yet. It must return, not
+    raise, then.
 
     Unlike a per-mutant error, this **never** changes the mutation score or the exit code — it flags
     a condition the operator should investigate (e.g. `GutRunner`'s non-determinism canary: test

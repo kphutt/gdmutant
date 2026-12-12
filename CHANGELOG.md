@@ -42,6 +42,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- A run that stops on a baseline error (for example coverage analysis that cannot be trusted, after a
+  marker run collected more tests than the baseline) now prints the GUT runner's warning "warning: test
+  collection was non-deterministic. ..." on stderr, as a finished run does. The exit code is unchanged.
 - In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
   one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
   the Invalid list already did.
