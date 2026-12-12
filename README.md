@@ -66,6 +66,8 @@ and its detail card: what it means, why it's risky, and how to close it.
   <img src=".github/assets/html-report-survivor-card.png" alt="The detail card: survived, boolean, turn_order.gd:27, func can_act. Gap: tests pass whether this needs both sides or just one. Risk: a change that loosens or tightens the guard would pass every test. Start: add a test where exactly one side is true and the other false, and assert the outcome" width="760">
 </p>
 
+gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
+
 ## Prerequisites
 
 - [Godot](https://godotengine.org/) 4.5+ with gdUnit4 6.x or the command runner, or 4.7+ with GUT
@@ -180,8 +182,8 @@ new. `--jobs N` runs up to N mutants at once, each worker on its own copy of the
 (`--jobs auto` picks N from your processor count). See
 [the guide](docs/gdmutant-guide.md#parallelism) before you raise it: each copy takes disk space.
 
-Typing those flags every run gets old. `gdmutant init` writes a starter `.gdmutant.toml` in the
-current directory so you don't have to. gdmutant reads that file from the folder you run it in. It
+Typing those flags every run gets old. [`gdmutant init`](docs/gdmutant-guide.md#project-config-gdmutanttoml) writes a starter
+`.gdmutant.toml` in the current directory so you don't have to. gdmutant reads that file from the folder you run it in. It
 sets `tests` to `res://test` and, if it finds a gdUnit4 or GUT addon already installed, sets
 `runner` to match. Every other setting it knows is listed as a commented example. The keys that
 name a program or another folder (`command`, `godot`, and a `project` other than the folder the
