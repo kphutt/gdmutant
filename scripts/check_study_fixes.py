@@ -144,8 +144,7 @@ def run_gdunit4(work: Path, paths: Sequence[str]) -> Outcomes:
     chosen = [flag for path in paths for flag in ("-a", f"res://{path}")]
     command = ["-s", "res://addons/gdUnit4/bin/GdUnitCmdTool.gd", *chosen, "-c", "-rc", "1"]
     godot(work, *command, *(["--ignoreHeadlessMode"] if headless else []))
-    reports = sorted(work.glob("reports/**/results.xml"))
-    return junit(reports[-1]) if reports else {}
+    return next((junit(report) for report in work.glob("reports/**/results.xml")), {})
 
 
 def run_dialogue_manager(work: Path, paths: Sequence[str]) -> Outcomes:

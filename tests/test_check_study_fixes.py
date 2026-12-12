@@ -110,6 +110,42 @@ def test_a_script_error_fails_the_test_named_after_it() -> None:
     }
 
 
+class _FakeGodot:
+    """Stands in for the Godot process, and records what was done to it."""
+
+    def __init__(self, *lines: str) -> None:
+        self.stdout = iter(lines)
+        self.calls: list[str] = []
+
+    def kill(self) -> None:
+        self.calls.append("kill")
+
+    def wait(self) -> None:
+        self.calls.append("wait")
+
+
+def test_godot_is_stopped_at_the_last_line_needed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeGodot("\x1b[32mone\x1b[0m\n", "9 assertions in 2s\n", "after\n")
+    monkeypatch.setattr(csf.subprocess, "Popen", lambda *args, **kwargs: process)
+    assert csf.godot(tmp_path, until=" assertions in ") == "one\n9 assertions in 2s\n"
+    assert process.calls == ["kill", "wait"]
+
+
+def test_a_run_that_writes_no_report_does_not_reuse_the_last_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(csf, "godot", lambda *args, **kwargs: "")
+    for name in ("study-results.xml", "reports/report_1/results.xml"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(
+            '<testsuite name="s"><testcase name="t"/></testsuite>', encoding="utf-8"
+        )
+    assert csf.run_gut(tmp_path, ["test"]) == {}
+    assert csf.run_gdunit4(tmp_path, ["test"]) == {}
+
+
 def test_each_runner_asks_for_the_chosen_tests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,8 +196,12 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
         for name, text in {**texts, "test/scene.tscn": texts["test/a_test.gd"]}.items():
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text, encoding="utf-8")
-        if not (repo / ".git").exists():
+        gone = repo / "test/gone_test.gd"
+        if (repo / ".git").exists():
+            gone.unlink()  # a test the fix deletes can't be run after it
+        else:
             _git(repo, "init", "-q")
+            gone.write_text("old test", encoding="utf-8")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", "x")
     seen = []
