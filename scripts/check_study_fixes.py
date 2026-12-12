@@ -200,6 +200,15 @@ def judge(
     return {**row, "verdict": "qualifies", "reason": ""}
 
 
+def older_tests(project: Project, folder: Path) -> list[str]:
+    """The folders of the older tests. GUT's own settings name them, since it ran only some of
+    its tests while it moved to Godot 4."""
+    if project.repo == "bitwes/Gut":
+        settings = json.loads((folder / ".gutconfig.json").read_text(encoding="utf-8"))
+        return [name.removeprefix("res://").rstrip("/") for name in settings["dirs"]]
+    return [name.rstrip("/") for name in project.tests if (folder / name).is_dir()]
+
+
 def check(project: Project, commit: str, version: str, clone: Path, work: Path) -> dict[str, str]:
     run = RUNNERS[project.repo]
 
@@ -224,8 +233,7 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
 
     def older() -> list[Outcomes]:
         folder = state("older", f"{commit}^")
-        # A folder the project had at another time is an error to some versions of its runner.
-        return repeat(folder, [p.rstrip("/") for p in project.tests if (folder / p).is_dir()])
+        return repeat(folder, older_tests(project, folder))
 
     return judge(repeat(state("after", commit), own), repeat(mixed, own), older)
 

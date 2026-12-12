@@ -241,6 +241,14 @@ def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any) -> None:
     assert whole <= folders and len(whole) == (2 if project.repo == "bitwes/Gut" else 1)
 
 
+def test_guts_older_tests_are_in_the_folders_its_own_settings_name(tmp_path: Path) -> None:
+    gut = next(p for p in csf.PROJECTS if p.repo == "bitwes/Gut")
+    (tmp_path / "test/unit").mkdir(parents=True)
+    settings = '{"dirs": ["res://tests_4_0", "res://test/new/"], "_dirs": ["res://test/unit/"]}'
+    (tmp_path / ".gutconfig.json").write_text(settings, encoding="utf-8")
+    assert csf.older_tests(gut, tmp_path) == ["tests_4_0", "test/new"]
+
+
 def test_the_jobs_cover_every_listed_fix_once() -> None:
     rows = csf.to_check(LIST)
     jobs = csf.plan(rows, "all", 6)
