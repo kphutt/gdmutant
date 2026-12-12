@@ -1,9 +1,11 @@
 """Tests for the CLI (`gdmutant run`), driven without Godot via an injected fake runner."""
 
 import argparse
+import io
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -326,6 +328,57 @@ def test_a_run_that_ends_on_a_setup_error_still_prints_the_runner_warning(
     assert "error: stub refusal mid-run" in captured.err
     assert captured.err.count(_CANARY_TEXT) == 1
     assert _CANARY_TEXT not in captured.out
+
+
+class _CanaryOnAPassingSuite(_CanaryRunner):
+    """`_CanaryRunner` with a suite that always passes, so a run finishes: baseline green, every
+    mutant survives, and the report prints."""
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        return SuiteResult(tests=3, failures=0, errors=0)
+
+
+class _Tape(io.StringIO):
+    """A text stream that also appends each write, tagged with its name, to a list shared by the
+    two streams, so a test can see the order in which stdout and stderr were written."""
+
+    def __init__(self, name: str, log: list[tuple[str, str]]) -> None:
+        super().__init__()
+        self._name = name
+        self._log = log
+
+    def write(self, text: str, /) -> int:
+        self._log.append((self._name, text))
+        return super().write(text)
+
+
+@pytest.mark.parametrize("several", [False, True], ids=["single-file", "several-files"])
+def test_a_finished_run_prints_the_runner_warning_on_stderr_after_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, several: bool
+) -> None:
+    # The two success exits (single file, several files) print the runner's warning once, on stderr,
+    # after the score summary. `main` runs for real against a stub runner that starts no process.
+    files = [_gd(tmp_path)]
+    if several:
+        other = tmp_path / "g.gd"
+        other.write_text(_GD_SRC, encoding="utf-8")
+        files.append(other)
+    monkeypatch.setattr(cli, "GutRunner", lambda **kwargs: _CanaryOnAPassingSuite())
+    log: list[tuple[str, str]] = []
+    monkeypatch.setattr(sys, "stdout", _Tape("out", log))
+    monkeypatch.setattr(sys, "stderr", _Tape("err", log))
+    argv = ["run", *map(str, files), "--project", str(tmp_path), "--runner", "gut"]
+    assert main(argv) == 0
+    err_writes = [i for i, (name, text) in enumerate(log) if name == "err" and _CANARY_TEXT in text]
+    out_text = "".join(text for name, text in log if name == "out")
+    err_text = "".join(text for name, text in log if name == "err")
+    assert err_text.count(_CANARY_TEXT) == 1
+    assert len(err_writes) == 1  # printed in one write, so its position in the log is its start
+    assert _CANARY_TEXT not in out_text
+    assert ("2 files:" in out_text) == several  # the run took the path this case names
+    summary = next(i for i, (name, text) in enumerate(log) if "Mutation score:" in text)
+    assert log[summary][0] == "out"
+    assert summary < err_writes[0]
 
 
 def test_run_mutation_writes_valid_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
