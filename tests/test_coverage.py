@@ -17,6 +17,7 @@ from conftest import HELD, hold_files, left_behind
 
 import gdmutant.engine.loop as loop_mod
 from gdmutant.adapters.gdscript import ADAPTER
+from gdmutant.adapters.gdscript.markers import place_markers
 from gdmutant.cli import _adapter
 from gdmutant.engine.adapter import Adapter
 from gdmutant.engine.coverage import (
@@ -46,7 +47,7 @@ from gdmutant.engine.loop import (
     run_paths,
 )
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.operators import TableOperator
+from gdmutant.engine.operators import CATALOG, TableOperator
 from gdmutant.engine.runner import MarkerRunnable, SuiteResult, SuiteTimeout
 from gdmutant.engine.spans import Span
 
@@ -1284,3 +1285,103 @@ def test_one_file_with_mutants_keeps_the_marker_run_for_the_whole_run(tmp_path: 
             marker=lab,
         )
     assert len(lab.marked) == 1
+
+
+@dataclass
+class PlacingLab(SelectingLab):
+    """A `SelectingLab` whose placements come from the real `place_markers`, as the GDScript marker
+    computes them, so a mutant no marker can cover gets ``None``."""
+
+    def mark(self, copy_dir: str, files: Mapping[str, tuple[str, Sequence[Mutant]]]) -> MarkedCopy:
+        copy = super().mark(copy_dir, files)
+        placements: dict[str, tuple[int | None, ...]] = {}
+        next_spot = 0
+        for rel, (source, mutants) in files.items():
+            marked = place_markers(source, mutants, first_spot=next_spot)
+            next_spot += len(marked.spots)
+            placements[rel] = tuple(p if isinstance(p, int) else None for p in marked.placements)
+        return MarkedCopy(hits_path=copy.hits_path, placements=placements)
+
+
+_CONST_ONLY = "extends RefCounted\n\nconst LIMIT = 5\n"
+
+
+def test_a_const_has_mutants_but_takes_no_marker() -> None:
+    mutants = ADAPTER.generate_mutants("t.gd", _CONST_ONLY, CATALOG)
+    assert mutants
+    assert place_markers(_CONST_ONLY, mutants).spots == ()
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_a_since_run_whose_mutants_take_no_marker_runs_each_against_the_whole_suite(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    def since_run(
+        root: Path, lab: Lab, coverage: CoverageAnalysis, lines: list[str]
+    ) -> dict[str, MutationRun]:
+        project, target = _project(root)
+        target.write_text(_CONST_ONLY, encoding="utf-8")
+        lab.target = target
+        return run_paths(
+            str(project),
+            {str(target): _CONST_ONLY},
+            lab,
+            _adapter({str(target.resolve()): {3}}, godot_file_logging=False),
+            coverage=coverage,
+            marker=lab,
+            self_check=None,
+            progress=lines.append,
+        )
+
+    lab = PlacingLab(hits=[])  # no marker placed, so no hit can ever be recorded
+    lines: list[str] = []
+    lab_runs = since_run(tmp_path / "on", lab, coverage, lines)
+    off_lab = Lab()
+    off = since_run(tmp_path / "off", off_lab, CoverageAnalysis.OFF, [])
+    (on_run,) = lab_runs.values()
+    (off_run,) = off.values()
+    assert on_run.outcomes
+    assert _verdicts(on_run) == _verdicts(off_run)
+    assert Verdict.NO_COVERAGE not in _verdicts(on_run)
+    assert lab.runs == off_lab.runs  # the baseline, then every mutant against the whole suite
+    assert len(lab.marked) == 1
+    assert lab.marker_timeouts == []  # the suite never ran on the marked copy
+    assert (
+        "coverage: no mutant could take a marker, so the marker run does not run and every "
+        "mutant runs the whole suite ..."
+    ) in lines
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_one_placed_marker_keeps_the_no_hit_rule(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    lab = PlacingLab(hits=[])
+    project, target = _project(tmp_path)
+    source = _CONST_ONLY + "\n\nfunc a(x: int) -> bool:\n\treturn x > 1\n"
+    target.write_text(source, encoding="utf-8")
+    lab.target = target
+    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
+        run(str(project), str(target), source, lab, ADAPTER, coverage=coverage, marker=lab)
+    assert lab.runs == ["baseline"]
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_saving_a_baseline_whose_mutants_take_no_marker_runs_every_one_whole(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    lab = PlacingLab(hits=[])
+    project, target = _project(tmp_path)
+    target.write_text(_CONST_ONLY, encoding="utf-8")
+    lab.target = target
+    saved = measure(
+        str(project), {str(target): _CONST_ONLY}, lab, ADAPTER, coverage=coverage, marker=lab
+    )
+    assert lab.marker_timeouts == []
+    assert saved.coverage is not None
+    assert saved.coverage.mutants
+    assert all(
+        (entry.spot, entry.reached, entry.files) == (None, True, None)
+        for entry in saved.coverage.mutants.values()
+    )
+    assert (saved.coverage.selecting, saved.coverage.test_files) == (False, 0)

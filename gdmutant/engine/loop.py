@@ -1694,8 +1694,9 @@ def _coverage_pass(
 
     Stops the run with `CoverageRunFailed` unless every clean-run rule holds
     (`engine.coverage.clean_run_problems`, plus `engine.coverage.window_problems` when selecting),
-    listing each one that failed. The copy is deleted before this returns unless something still
-    holds a file in it (`_scratch_dir`), and the project itself is never touched.
+    listing each one that failed. When no mutant could take a marker, the suite does not run on the
+    copy, and every mutant runs the whole suite. The copy is deleted before this returns unless
+    something still holds a file in it (`_scratch_dir`), and the project itself is never touched.
     """
     forward_label = _FORWARD if per_file else _ONE_PASS
     if progress is not None:
@@ -1716,6 +1717,16 @@ def _coverage_pass(
                 f"could not prepare the marked copy for coverage analysis: {error}\n"
                 "Turn coverage analysis off (--coverage-analysis off) to run without it."
             ) from error
+        if all(spot is None for spots in marked.placements.values() for spot in spots):
+            # No marker was placed, so the marked files are the originals and the recorder can
+            # never fire. Every mutant has no spot, so every one runs the whole suite, exactly as
+            # with coverage analysis off. A run with even one marker still runs every rule.
+            if progress is not None:
+                progress(
+                    "coverage: no mutant could take a marker, so the marker run does not run and "
+                    "every mutant runs the whole suite ..."
+                )
+            return _classify(files, rel, frozenset(), marked.placements, None)
         hits_path = Path(marked.hits_path)
         result, hits = _marker_pass(hits_path, lambda: runner.run_markers(str(copy)), forward_label)
         _require_clean(
