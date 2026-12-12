@@ -293,11 +293,24 @@ Closes #377
 
 1. `git fetch origin`, then branch from `origin/main`.
 2. Find the last sync, the newest commit titled `chore(backlog): sync to <hash>`. List the PRs merged
-   since, and read each one's `Closes:` line from its squash commit body.
+   since, and read each one's `Closes:` line from its squash commit body. Then list the PRs closed
+   unmerged since the UTC commit date of the `<hash>` that sync names
+   (`TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d <hash>` prints it as `<YYYY-MM-DD>`):
+   `gh pr list --state closed --search "is:unmerged closed:>=<YYYY-MM-DD>" --json number,title,body --limit 200`
+   (REST form:
+   `gh api -X GET search/issues -f q='repo:kphutt/gdmutant is:pr is:closed is:unmerged closed:>=<YYYY-MM-DD>'`).
+   Keep, with a script, each one whose title names the ID of a row still open once the merged PRs'
+   rows are archived.
 3. Move each closed row to the top of the archive, with the PR number and the full commit hash. For an
    outside contributor's PR, also credit them by @handle in What wrapped up. A PR with no `Closes:`
-   line at all is a finding: report it in the sync PR body. Drop each archived row's ID from its
-   feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
+   line at all is a finding: report it in the sync PR body. For each PR step 2 kept whose body
+   holds a Decision or Deferred line not already in `gdmutant-notes.md`, while no open PR carries
+   the row's ID in its title or its `Closes:` line, copy that line into `gdmutant-notes.md` and make
+   each move the row's Next step or Done when names for that outcome (such as archiving the row,
+   archiving it as declined, or parking it or another row in On hold), citing the PR number and the
+   PR's head commit (`gh pr view <n> --json headRefOid`) where a merged PR's commit hash goes. List
+   any other PR step 2 kept in the sync PR body, and change nothing for it. Drop each archived row's
+   ID from its feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
    in the PR's "Features for review" list, and hold the PR until they do. In the same PR, add its
    line under `## Features done` in `gdmutant-notes.md` (the date, the feature name, the IDs of the
    rows it shipped, and the PR or check that showed the Done when holds) and remove its row from
