@@ -33,6 +33,12 @@ All notable changes to gdmutant are recorded here. The format follows
   too, not only `all`. The survivor reference's title is now "Survivor reference", the name the README
   links it by. A test keeps both changes.
 
+### Fixed
+
+- In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
+  one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
+  the Invalid list already did.
+
 ## [0.1.11] - 2026-12-11
 
 gdmutant 0.1.11 lists each invalid mutant and the reason it never ran, where 0.1.10 printed only
@@ -46,8 +52,6 @@ they show up.
 
 ### Fixed
 
-- In the GitHub Actions job summary, the "No coverage" list now shows a file name or a changed line
-  that holds a backtick as one code span, as the Invalid list already did.
 - Invalid mutants are now listed with their file and line, the change and why each never ran, as
   survivors are. (#562)
   - The console summary lists them under `Invalid (N):`, shows the first ten and counts the rest.
