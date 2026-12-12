@@ -47,6 +47,9 @@ All notable changes to gdmutant are recorded here. The format follows
   example coverage analysis that cannot be trusted, after a marker run collected more tests than
   the baseline) and a source file that cannot be written mid-run, a journal or saved baseline that is
   refused, or a source outside the project. The exit code is unchanged.
+- `--save-baseline` now prints the GUT runner's warning on stderr when it writes the saved baseline
+  and when it cannot write it, as it already did when it stops on a baseline error. Stdout and the
+  exit codes are unchanged.
 - In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
   one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
   the Invalid list already did.
