@@ -1001,13 +1001,10 @@ def _link_cannot_be_copied(path: str) -> bool:
     """Whether `path` is a link a copy cannot follow: one that leads nowhere (a missing target, or
     links that go round in a loop), or one to a folder that holds it, which has no bottom. A
     junction is Windows' folder link."""
-    if not (os.path.islink(path) or os.path.isjunction(path)):
-        return False
-    if not os.path.exists(path):
-        return True
-    target = os.path.realpath(path)
-    folder = os.path.realpath(os.path.dirname(path))
-    return Path(folder).is_relative_to(target)
+    folder = Path(os.path.realpath(os.path.dirname(path)))
+    return (os.path.islink(path) or os.path.isjunction(path)) and (
+        not os.path.exists(path) or folder.is_relative_to(os.path.realpath(path))
+    )
 
 
 def _left_out_of_copy(folder: str, names: list[str]) -> set[str]:
