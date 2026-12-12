@@ -518,7 +518,12 @@ def _report_baseline_failure(error: BaselineFailed, project_dir: str, runner: Ru
     *setup* error (missing runner binary, or a GdUnit4 project with no addon), else 1 for a
     genuinely red baseline. Shared by the single- and multi-file run paths. `runner` is the one that
     failed — the missing-executable hint reads the mode off it (`_command_argv`) so its advice names
-    the flag that mode actually uses."""
+    the flag that mode actually uses.
+
+    It also prints the runner's own warning (`_emit_runner_warning`) first, so a run that stops here
+    does not lose a warning the runner already holds, such as `GutRunner`'s non-determinism canary.
+    That is a no-op unless the runner has one by now. The exit code and score are unchanged."""
+    _emit_runner_warning(runner)
     missing = _missing_executable(error)
     if missing is not None:
         print(_missing_executable_hint(missing, _command_argv(runner)), file=sys.stderr)
@@ -1357,6 +1362,7 @@ def run_mutation(
             if journal is not None:
                 journal.close()
     except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
+        _emit_runner_warning(runner)
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
@@ -1662,6 +1668,7 @@ def run_mutation_paths(
             if journal is not None:
                 journal.close()
     except (SourceOutsideProject, SourceWriteFailed, JournalRefused, SavedBaselineRefused) as error:
+        _emit_runner_warning(runner)
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
