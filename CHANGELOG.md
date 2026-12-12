@@ -50,6 +50,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - `--save-baseline` now prints the GUT runner's warning on stderr when it writes the saved baseline
   and when it cannot write it, as it already did when it stops on a baseline error. Stdout and the
   exit codes are unchanged.
+- A script path in a symlink loop no longer stops a run with a `RuntimeError` when gdmutant names the
+  file in the journal, the saved baseline or a `--reuse` key. The file is keyed by its absolute path.
 - In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
   one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
   the Invalid list already did.

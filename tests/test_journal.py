@@ -108,6 +108,22 @@ def test_a_source_is_named_relative_to_the_project_or_else_in_full(tmp_path: Pat
     assert source_key(str(outside), str(tmp_path / "p")) == outside.resolve().as_posix()
 
 
+@pytest.mark.parametrize("error", [RuntimeError, OSError])
+def test_a_source_in_a_symlink_loop_still_gets_its_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    # Python 3.12 raises RuntimeError from `Path.resolve()` on a symlink loop, even non-strict.
+    # The key falls back to the absolute path without following links, so no link is read.
+    def loop(self: Path, strict: bool = False) -> Path:
+        raise error("Symlink loop")
+
+    monkeypatch.setattr(Path, "resolve", loop)
+    project = tmp_path / "p"
+    assert source_key(str(project / "a" / ".." / "a" / "f.gd"), str(project)) == "a/f.gd"
+    outside = tmp_path / "elsewhere.gd"
+    assert source_key(str(outside), str(project)) == outside.as_posix()
+
+
 def test_a_changed_source_refuses_the_journal_and_says_how_a_kill_could_cause_it(
     tmp_path: Path,
 ) -> None:
