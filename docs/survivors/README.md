@@ -39,37 +39,6 @@ test that checks it. Three more categories show in the summary but never enter t
 - error: your test runner failed to execute this mutant (a crash, not a pass or a fail), tallied
   on its own so one bad run doesn't discard the whole pass.
 
-### What is never generated, and why that moves the score
-
-A few token positions produce a mutant
-that is not a *changed program* at all. In the first three shapes below the mutant is code GDScript
-rejects, so no test could ever have disagreed with it. In the fourth it is valid GDScript that is
-*inert*: it stores a value nothing can read back, so it behaves exactly like the original whatever
-your tests do. In the fifth it is valid GDScript that was never arithmetic in the first place: the
-`/` in `$Sprite2D/Label` separates the steps of a path to a node, so changing it names a different
-node rather than computing a different number. gdmutant does not generate any of them, which means
-they appear in no
-category above: they leave the denominator entirely, and the score is higher than it would be if
-they were counted as survivors. That is the honest number, not a flattering one. A mutant the
-language has already settled measures nothing about your tests, and counting it as a gap would say
-your suite misses something it cannot possibly catch. The excluded shapes:
-
-- a `%` that is string formatting (`"%s" % name`), not modulo
-- a `+` that concatenates strings, because GDScript's `String` defines no `-`
-- a `+=` that appends to a string, for the same reason
-- a property declaration's initializer whose stored value no getter can read back (the inert shape)
-- a `/` or `%` that punctuates a node path (`$Sprite2D/Label`, `%HealthBar`), which is not an operator
-
-Each is decided from the parse tree, and only where the shape is certain: a `String`-typed
-*variable* is still mutated, because nothing in the source proves what it holds. The bias is
-deliberate: reporting noise is a smaller failure than hiding a real gap, so anything ambiguous stays
-in. Everything else your code does is mutated and counted.
-
-There's no universal "good" score. It depends on how gnarly the code under test is. Watch the
-direction it moves, not the absolute number: a rising score as you kill survivors is progress, and a
-low score on code you just wrote is more urgent than a stable score on code nobody's touched in
-months.
-
 ### Lifecycle boilerplate, checked for automatic suppression
 
 gdmutant may leave a mutant out of the score on its own only when the parse tree and a GDScript or
@@ -116,6 +85,37 @@ Web searches for a mutation tool that treats destructors, lifecycle handlers, a 
 none. The closest result, a method filter for Java
 ([skipping methods](https://stamp-project.github.io/pitest-descartes/skipping-methods.html)),
 skips simple getters, setters and empty methods, not lifecycle handlers or default values.
+
+### What is never generated, and why that moves the score
+
+A few token positions produce a mutant
+that is not a *changed program* at all. In the first three shapes below the mutant is code GDScript
+rejects, so no test could ever have disagreed with it. In the fourth it is valid GDScript that is
+*inert*: it stores a value nothing can read back, so it behaves exactly like the original whatever
+your tests do. In the fifth it is valid GDScript that was never arithmetic in the first place: the
+`/` in `$Sprite2D/Label` separates the steps of a path to a node, so changing it names a different
+node rather than computing a different number. gdmutant does not generate any of them, which means
+they appear in no
+category above: they leave the denominator entirely, and the score is higher than it would be if
+they were counted as survivors. That is the honest number, not a flattering one. A mutant the
+language has already settled measures nothing about your tests, and counting it as a gap would say
+your suite misses something it cannot possibly catch. The excluded shapes:
+
+- a `%` that is string formatting (`"%s" % name`), not modulo
+- a `+` that concatenates strings, because GDScript's `String` defines no `-`
+- a `+=` that appends to a string, for the same reason
+- a property declaration's initializer whose stored value no getter can read back (the inert shape)
+- a `/` or `%` that punctuates a node path (`$Sprite2D/Label`, `%HealthBar`), which is not an operator
+
+Each is decided from the parse tree, and only where the shape is certain: a `String`-typed
+*variable* is still mutated, because nothing in the source proves what it holds. The bias is
+deliberate: reporting noise is a smaller failure than hiding a real gap, so anything ambiguous stays
+in. Everything else your code does is mutated and counted.
+
+There's no universal "good" score. It depends on how gnarly the code under test is. Watch the
+direction it moves, not the absolute number: a rising score as you kill survivors is progress, and a
+low score on code you just wrote is more urgent than a stable score on code nobody's touched in
+months.
 
 The rule of thumb for every operator: your tests pass whether the code is the original or the
 mutant, so if the mutated behavior would be wrong, nothing guards against it. Only you know the
