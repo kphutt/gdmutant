@@ -14,11 +14,9 @@ workflow below covers the whole process.
 Taking part here (issues, pull requests, discussion) means agreeing to the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before writing any code, check [`AGENTS.md`'s "Non-goals
-(v0.1)"](AGENTS.md#non-goals-v01) section for what's explicitly out of scope right now (coverage-
-gated mutant selection, an LLM-semantic mode, a second-language adapter). For anything nontrivial
-that isn't already covered there, open an issue first to talk it through, before sinking real time
-into a PR that might not fit.
+Before writing any code, read [`AGENTS.md`'s "Non-goals (v0.1)"](AGENTS.md#non-goals-v01) for what
+is out of scope right now. For anything nontrivial that isn't already covered there, open an issue
+first to talk it through, before sinking real time into a PR that might not fit.
 
 ## Development setup
 
@@ -63,47 +61,24 @@ Run this whether or not you installed the hooks. It is the only local command th
 Verify job, the test suite included:
 
 ```sh
-uv run python scripts/verify_local.py                       # lint, format, GDScript lint, types, tests, audit, backlog check
-uv run python scripts/verify_local.py --job license-check   # the license gate
-uv run python scripts/verify_local.py --list                # print a job's commands without running them
+uv run python scripts/verify_local.py
 ```
 
 That script reads its commands out of `ci.yml` rather than restating them, so it cannot drift from
-what the hooks and the release-time gate run. [`AGENTS.md`](AGENTS.md) under "Build · test" spells
-the individual commands out, which is what you want when you only need one of them.
+CI or the release-time gate. [`AGENTS.md`'s "Build · test"](AGENTS.md#build--test) spells out the
+individual commands, a faster loop for while you write, and the live self-test that needs a real
+Godot.
 
-While you're still writing a change, `scripts/dev.py` gives the everyday subset of those a single
-discoverable name, so you don't have to remember the individual `uv run` invocations:
-
-```sh
-uv run python scripts/dev.py lint    # ruff check + ruff format --check + mypy
-uv run python scripts/dev.py test    # pytest
-uv run python scripts/dev.py build   # uv build
-```
-
-It dispatches to the same real commands (never a reimplementation), and it is not a substitute for
-`verify_local.py` above -- run that one before opening the PR.
-
-If your change adds or touches pure logic, run a local mutation-test pass too, advisory and
-opt-in, not part of `verify_local.py`:
+Run the mutation check on any change to code lines, before you open the PR and again after each
+later change to code lines:
 
 ```sh
 uv run python scripts/check_mutation_baseline.py
 ```
 
-This is the same standard [`docs/mutation-testing.md`](docs/mutation-testing.md) holds this
-project's own suite to: green tests prove they don't fail, a mutation pass proves a bug on that
-line would actually be caught.
-
-The live self-test (`tests/test_selftest_live.py`) auto-skips unless you opt in with a real Godot.
-It has separate GdUnit4 and GUT cases, and each one skips on its own if its addon isn't installed,
-so install both to actually run the whole file rather than half of it silently:
-
-```sh
-python scripts/install_gdunit4.py                            # download + verify the GdUnit4 addon
-python scripts/install_gut.py                                # download + verify the GUT addon
-GDMUTANT_GODOT=/path/to/godot uv run pytest tests/test_selftest_live.py -v --no-cov
-```
+It is not part of `verify_local.py`. It is the same standard
+[`docs/mutation-testing.md`](docs/mutation-testing.md) holds this project's own suite to: green
+tests prove they don't fail, a mutation pass shows whether a bug on that line would be caught.
 
 ## Pull request guidelines
 

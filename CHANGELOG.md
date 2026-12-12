@@ -20,6 +20,10 @@ All notable changes to gdmutant are recorded here. The format follows
 - The README now tells you above the Quickstart that gdmutant is at 0.x, that issues are welcome and where
   to read how to help (`CONTRIBUTING.md`). Its `gdmutant init` paragraph links to the guide's Project
   config section.
+- `CONTRIBUTING.md` no longer lists coverage-gated mutant selection as out of scope. It links the
+  non-goals in `AGENTS.md` instead of copying them, and points to `AGENTS.md` for the individual
+  commands. It now asks for the mutation check on any change to code lines, before the PR opens and
+  again after each later change, not only for pure logic.
 - The README no longer claims Godot 4.3. It now says Godot 4.5+ for gdUnit4 and the command runner and
   4.7+ for GUT, the oldest versions CI runs each one on, and a test keeps it that way.
 
