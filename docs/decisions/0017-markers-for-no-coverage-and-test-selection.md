@@ -595,3 +595,34 @@ design stands.
 Names replaced with the technique in the table and in the body passages that named other mutation
 testers (the Alternatives, Plan and scoring sections). Plan step 5 also lost the unsourced figure and now
 points here. Source links are unchanged.
+
+## Amendment: the recorder's proof that it ran
+
+2026-12-12. A marker run stopped whenever no marker recorded a hit, because zero hits is what a
+recorder that never ran looks like. It is also the true answer when no test reaches any of the code
+being mutated, such as a `--since` change inside a function no test calls. That run now finishes.
+
+Decision: a clean forward pass with no hit proves nothing, so gdmutant takes nothing from it. Every
+mutant runs against the whole suite, as with coverage analysis off, and none is reported as no
+coverage. The run says so. Data: the code path for a run that places no marker already does this, and
+tests compare both with the same run with coverage analysis off, verdict for verdict. Cost accepted:
+these mutants read "survived" and not "no coverage", which scores the same; each costs a whole-suite
+run; and a broken recorder now shows as that message and a slower run, not as a stop. Revisit: a user
+report of a run made slow by this, or of a broken recorder that went unnoticed.
+
+This keeps what the rule protected, that a broken recorder never turns a mutant into "no coverage".
+What still stops a run: a lost or unreadable hits file, a failing test, a runtime error, a different
+test count, a window rule, and a reverse pass with no hit after a forward pass that had some.
+
+Looked at and not chosen:
+
+- **A spot the recorder records when it loads, or a field it writes at exit.** Both prove only that
+  the recorder's writer ran, which the hits file's existence already proves. Neither shows that the
+  process that wrote the file ran marked code.
+- **A line in each marked file that reports the file was loaded.** This proves more, and would keep the
+  "no coverage" verdict. It adds a line to every marked file and needs checking on each supported
+  framework against a real Godot. It is the one to build if the revisit condition is met.
+- **Keep the stop with a clearer message.** The run still gives the user nothing.
+
+The tests are in `tests/test_coverage.py` (the run, and the saved baseline a `--shard` slice loads) and
+`tests/test_selection.py` (the reverse pass).

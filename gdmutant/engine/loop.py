@@ -49,6 +49,7 @@ from gdmutant.engine.coverage import (
     Marker,
     build_map,
     clean_run_problems,
+    lost_hits_problems,
     read_hits,
     self_check_sample,
     uncovered,
@@ -1451,20 +1452,11 @@ def _classification(
             progress("using the saved coverage map, so the marker run does not run again ...")
         return rel, classified
     if not any(mutants for _, mutants in files.values()):
-        # With no mutant there is no marker to place, so the recorder can never fire and the
-        # marker run would always fail its "no marker recorded a hit" rule. Its other rules guard
-        # a map that would be empty. A run with even one mutant still has the marker run, every
-        # rule included, so this ends as the same run with coverage analysis off would.
+        # With no mutant there is no marker to place and nothing to say about any, so this ends
+        # as the same run with coverage analysis off would.
         if progress is not None:
             progress("coverage: there are no mutants, so the marker run does not run ...")
-        return rel, _Classified(
-            spots=dict.fromkeys(files, ()),
-            missed=dict.fromkeys(files, frozenset()),
-            selected={path: {} for path in files},
-            selecting=False,
-            test_files=0,
-            order_dependent=frozenset(),
-        )
+        return rel, _whole_suite(files)
     assert marker is not None and isinstance(runner, MarkerRunnable)  # `_coverage_refusals`
     return rel, _coverage_pass(
         project_dir,
@@ -1663,7 +1655,11 @@ def _reverse_pass(
     _require_clean(
         [
             *clean_run_problems(result, baseline_tests, hits),
-            *(window_problems(hits, result) if not isinstance(hits, HitsUnreadable) else []),
+            *(
+                [*lost_hits_problems(hits), *window_problems(hits, result)]
+                if not isinstance(hits, HitsUnreadable)
+                else []
+            ),
         ],
         _REVERSE,
     )
@@ -1710,8 +1706,11 @@ def _coverage_pass(
     Stops the run with `CoverageRunFailed` unless every clean-run rule holds
     (`engine.coverage.clean_run_problems`, plus `engine.coverage.window_problems` when selecting),
     listing each one that failed. When no mutant could take a marker, the suite does not run on the
-    copy, and every mutant runs the whole suite. The copy is deleted before this returns unless
-    something still holds a file in it (`_scratch_dir`), and the project itself is never touched.
+    copy, and every mutant runs the whole suite. When a clean run records no hit, every mutant runs
+    the whole suite too: no test reaching the marked lines and a recorder that never ran look the
+    same, and running everything gives the right verdict in both cases. The copy is deleted before
+    this returns unless something still holds a file in it (`_scratch_dir`), and the project itself
+    is never touched.
     """
     forward_label = _FORWARD if per_file else _ONE_PASS
     if progress is not None:
@@ -1735,13 +1734,13 @@ def _coverage_pass(
         if all(spot is None for spots in marked.placements.values() for spot in spots):
             # No marker was placed, so the marked files are the originals and the recorder can
             # never fire. Every mutant has no spot, so every one runs the whole suite, exactly as
-            # with coverage analysis off. A run with even one marker still runs every rule.
+            # with coverage analysis off.
             if progress is not None:
                 progress(
                     "coverage: no mutant could take a marker, so the suite does not run with "
                     "markers after all, and every mutant runs the whole suite ..."
                 )
-            return _classify(files, rel, frozenset(), marked.placements, None)
+            return _whole_suite(files)
         hits_path = Path(marked.hits_path)
         result, hits = _marker_pass(hits_path, lambda: runner.run_markers(str(copy)), forward_label)
         _require_clean(
@@ -1756,12 +1755,35 @@ def _coverage_pass(
             forward_label,
         )
         assert not isinstance(hits, HitsUnreadable)  # _require_clean raises on that
+        if not hits.spots:
+            # Dropping the spots, not keeping them as missed, is what makes this safe: no verdict
+            # rests on a marker run that cannot show its recorder worked.
+            if progress is not None:
+                progress(
+                    "coverage: no test reached any marked line, so gdmutant cannot tell a line no "
+                    "test reaches from a recorder that did not run. Every mutant runs the whole "
+                    "suite, as with --coverage-analysis off, and none is reported as no "
+                    "coverage ..."
+                )
+            return _whole_suite(files)
         reverse = None
         if per_file:
             assert isinstance(runner, FileSelecting)  # checked in `_coverage_refusals`
             reverse = _reverse_pass(copy, hits_path, runner, hits, baseline_tests, progress)
     coverage_map = build_map(hits, reverse) if reverse is not None else None
     return _classify(files, rel, hits.spots, marked.placements, coverage_map)
+
+
+def _whole_suite(files: dict[str, tuple[str, list[Mutant]]]) -> _Classified:
+    """A `_Classified` that claims nothing about any mutant, so each one runs the whole suite."""
+    return _Classified(
+        spots={path: (None,) * len(mutants) for path, (_, mutants) in files.items()},
+        missed=dict.fromkeys(files, frozenset()),
+        selected={path: {} for path in files},
+        selecting=False,
+        test_files=0,
+        order_dependent=frozenset(),
+    )
 
 
 def _classify(

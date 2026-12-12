@@ -918,6 +918,12 @@ def test_which_pass_a_marker_run_failed_in_is_named(tmp_path: Path) -> None:
         _run(forward, tmp_path / "forward", self_check=0)
     assert "not clean (forward pass)" in str(first.value)
 
+    lost = Lab(reverse={B: set(), A: set()})
+    with pytest.raises(CoverageRunFailed) as no_hit:
+        _run(lost, tmp_path / "lost", self_check=0)
+    assert "not clean (reverse pass)" in str(no_hit.value)
+    assert "no marker recorded a single hit, though" in str(no_hit.value)
+
     class Broken(Lab):
         def run_markers_files(
             self, project_dir: str, files: Sequence[str], timeout: float | None = None

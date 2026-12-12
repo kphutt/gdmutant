@@ -43,11 +43,13 @@ All notable changes to gdmutant are recorded here. The format follows
   names the limit in seconds and says to raise `--timeout` or the `timeout` key in `.gdmutant.toml`.
   `--help`, the guide and the file `gdmutant init` writes now say that `--timeout` limits those two
   runs as well as each mutant.
-- The stop "no marker recorded a single hit" now gives both causes: the recorder never ran, or no
-  test reaches the lines being mutated. The rule is unchanged.
 
 ### Fixed
 
+- A `--coverage-analysis` run no longer stops when no test reaches any of the code being mutated, for
+  example a `--since` change inside a function no test calls. It says so and runs every mutant
+  against the whole suite, as with coverage analysis off, so each one no test catches is reported as
+  survived and not as no coverage. The score is the same either way.
 - A run that stops on an error now prints the GUT runner's warning "warning: test collection was
   non-deterministic. ..." on stderr first, as a finished run does. This covers a baseline error (for
   example coverage analysis that cannot be trusted, after a marker run collected more tests than

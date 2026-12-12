@@ -453,10 +453,13 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
 Both settings were measured on three real projects before the default was chosen, and the default
 stayed `off`. Two of the three could not run them at all: on one, a test asserts its own project's
 top-level directory list and gdmutant's recorder adds a directory to it, and on the other, tests
-produce Godot runtime errors on purpose, which the marker run refuses to trust. A third way to be
-stopped needs no unusual project at all: run gdmutant on one file whose mutants all sit on lines no
-test reaches, and no marker fires, which reads the same as a recorder that never ran. Every one of
-those refusals is a rule doing its job, and none of them is something the project did wrong.
+produce Godot runtime errors on purpose, which the marker run refuses to trust. Both
+refusals are a rule doing its job, and neither is something the project did wrong.
+
+When no test reaches any of the code being mutated, the run does not stop. It says so and runs every
+mutant against the whole suite, as with coverage analysis off, so you see those mutants as survivors
+and not as `no coverage`. A marker run that recorded nothing cannot show that its recorder worked, so
+gdmutant reports nothing from it.
 
 Where it does run, the two settings behave differently. `all` buys an honest verdict rather than
 speed, and it costs a marker run plus its self-check runs, so it is a small loss on wall-clock
