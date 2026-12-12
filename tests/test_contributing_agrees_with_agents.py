@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import markdown_headings
+import pytest
 from markdown_headings import heading_slugs as _heading_slugs
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -72,3 +74,14 @@ def test_it_states_the_mutation_rule_agents_states() -> None:
     assert "any change to code lines" in _CONTRIBUTING
     assert "before you open the PR and again after each" in _CONTRIBUTING
     assert "later change to code lines" in _CONTRIBUTING
+
+
+def test_without_the_fence_reader_anchors_are_still_read_and_the_exact_list_skips(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # An unpacked sdist has no `scripts/`. A link check must still run there, so the anchors are
+    # read without fence handling; a test that needs the exact heading list skips instead.
+    monkeypatch.setattr(markdown_headings, "_SCRIPT", tmp_path / "absent.py")
+    assert _heading_slugs("## Real\n\n```\n# Inside\n```\n") == {"real", "inside"}
+    with pytest.raises(pytest.skip.Exception, match="no fence reader"):
+        markdown_headings.headings("## Real\n")

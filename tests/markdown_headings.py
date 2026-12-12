@@ -8,6 +8,7 @@ docs these tests read have neither, and a doc that gains one needs this reader t
 
 import importlib.util
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,15 +16,21 @@ import pytest
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_backlog.py"
 
 
-def _outside_fences(text: str) -> str:
-    # `scripts/` is not in the sdist, so a test run from an unpacked one cannot read headings.
+def _fence_reader() -> Callable[[str], str] | None:
+    # `scripts/` is not in the sdist, so a test run from an unpacked one has no fence reader.
     if not _SCRIPT.is_file():
-        pytest.skip("scripts/ is not in the sdist, so there is no fence reader to load")
+        return None
     spec = importlib.util.spec_from_file_location("check_backlog", _SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.outside_fences(text)
+    reader: Callable[[str], str] = module.outside_fences
+    return reader
+
+
+def _read(text: str) -> list[tuple[int, str]]:
+    found = re.findall(r"^ {0,3}(#{1,6}) (.+)$", text, re.M)
+    return [(len(hashes), title) for hashes, title in found]
 
 
 def slug(heading: str) -> str:
@@ -33,11 +40,16 @@ def slug(heading: str) -> str:
 
 
 def headings(text: str) -> list[tuple[int, str]]:
-    """Each heading of `text` in order, as (level, text), skipping fenced code blocks."""
-    found = re.findall(r"^ {0,3}(#{1,6}) (.+)$", _outside_fences(text), re.M)
-    return [(len(hashes), title) for hashes, title in found]
+    """Each heading of `text` in order, as (level, text), skipping fenced code blocks. A test that
+    needs the exact list skips when there is no fence reader."""
+    reader = _fence_reader()
+    if reader is None:
+        pytest.skip("scripts/ is not in the sdist, so there is no fence reader to load")
+    return _read(reader(text))
 
 
 def heading_slugs(text: str) -> set[str]:
-    """The anchors of the headings in `text`."""
-    return {slug(title) for _, title in headings(text)}
+    """The anchors of the headings in `text`. Without a fence reader this still runs and also
+    counts `#` lines in code blocks, which is enough to check that a link's anchor exists."""
+    reader = _fence_reader()
+    return {slug(title) for _, title in _read(reader(text) if reader else text)}
