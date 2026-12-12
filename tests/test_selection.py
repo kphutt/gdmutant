@@ -968,7 +968,7 @@ def test_a_hang_under_selection_and_a_kill_from_the_whole_suite_are_one_answer(
         ) -> SuiteResult:
             result = super().run_selected(project_dir, files, timeout)
             if result.failed:
-                raise SuiteTimeout("the selected files hung")
+                raise SuiteTimeout("the selected files hung", 1.0)
             return result
 
     result = _run(Hangs(), tmp_path, self_check=None)

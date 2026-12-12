@@ -144,7 +144,8 @@ def test_more_tests_than_the_baseline_is_a_problem_too() -> None:
 
 def test_zero_hits_is_a_problem() -> None:
     (problem,) = clean_run_problems(_CLEAN, 4, Hits(frozenset()))
-    assert "no marker recorded a single hit" in problem
+    assert "recorder never ran" in problem
+    assert "no test reaches the lines being mutated" in problem
 
 
 def test_unreadable_hits_are_a_problem_with_their_own_message() -> None:
@@ -451,7 +452,17 @@ def test_a_marker_run_that_raises_stops_the_run(tmp_path: Path) -> None:
 
 
 def test_a_marker_run_that_hangs_stops_the_run(tmp_path: Path) -> None:
-    _fails(Lab(raise_on_markers=SuiteTimeout("exceeded 9s")), tmp_path, "exceeded 9s")
+    # The message names the limit that was hit, and both ways to raise it, so a reader who has
+    # never opened the docs knows what to do. The marker run uses the runner's own timeout, the one
+    # `--timeout` sets, so the advice is true.
+    message = _fails(
+        Lab(raise_on_markers=SuiteTimeout("exceeded 9s", 9.0)), tmp_path, "ran past its 9s"
+    )
+    assert message == (
+        "the coverage marker run ran past its 9s time limit. Raise --timeout (or the timeout "
+        "key in .gdmutant.toml), or turn coverage analysis off (--coverage-analysis off) to run "
+        "without it."
+    )
 
 
 def test_a_copy_that_cannot_be_marked_stops_the_run(tmp_path: Path) -> None:
@@ -862,6 +873,12 @@ def test_the_malformed_hits_message_quotes_at_most_200_characters(tmp_path: Path
     assert str(caught.value) == (f"the hits file at {path} is not a list of spot numbers: {quoted}")
 
 
+_NO_HITS = (
+    "no marker recorded a single hit. Either the recorder never ran, or no test reaches the "
+    "lines being mutated. A suite that passed should reach some of the code it tests"
+)
+
+
 def test_the_clean_run_messages_in_full() -> None:
     result = SuiteResult(tests=2, failures=1, errors=0, runtime_error="SCRIPT ERROR: x")
     assert clean_run_problems(result, 4, Hits(frozenset())) == [
@@ -870,8 +887,7 @@ def test_the_clean_run_messages_in_full() -> None:
         "the marker run's output holds a runtime error, which aborts the function it happens in "
         "and can make code a test reaches look unreached:\nSCRIPT ERROR: x",
         "the marker run ran 2 tests, but the baseline ran 4",
-        "no marker recorded a single hit, so the recorder never ran. A suite that passed must "
-        "reach some of the code it tests",
+        _NO_HITS,
     ]
 
 
@@ -956,8 +972,7 @@ def test_the_not_clean_message_in_full(tmp_path: Path) -> None:
         _run(Lab(hits=[]), tmp_path)
     assert str(caught.value) == (
         "the coverage marker run was not clean, so gdmutant cannot tell which code no test "
-        "reaches:\n  - no marker recorded a single hit, so the recorder never ran. A suite that "
-        f"passed must reach some of the code it tests\n{_TURN_OFF}"
+        f"reaches:\n  - {_NO_HITS}\n{_TURN_OFF}"
     )
 
 

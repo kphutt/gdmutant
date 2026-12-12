@@ -463,7 +463,7 @@ class _GodotJUnitRunner:
         except subprocess.TimeoutExpired as expired:
             # A mutation that makes the suite hang is a detection — surface it as a timeout so the
             # engine tallies Timeout (killed), not a no-report error.
-            raise SuiteTimeout(f"{self._framework} run exceeded {budget:g}s") from expired
+            raise SuiteTimeout(f"{self._framework} run exceeded {budget:g}s", budget) from expired
         except FileNotFoundError as error:
             raise with_filename(error, self.godot) from error
         uncompiled = compile_errors.scripts()

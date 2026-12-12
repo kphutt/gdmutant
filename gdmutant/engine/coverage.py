@@ -232,8 +232,8 @@ def clean_run_problems(
         problems.append(str(hits))
     elif not hits.spots:
         problems.append(
-            "no marker recorded a single hit, so the recorder never ran. A suite that passed "
-            "must reach some of the code it tests"
+            "no marker recorded a single hit. Either the recorder never ran, or no test reaches "
+            "the lines being mutated. A suite that passed should reach some of the code it tests"
         )
     return problems
 

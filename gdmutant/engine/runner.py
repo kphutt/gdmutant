@@ -117,7 +117,13 @@ class SuiteTimeout(Exception):
     is a **detection** — the change altered behavior observably — so the loop counts a timeout as
     killed (the schema's ``Timeout`` status), not as an ``error``. Runners raise this instead of
     letting ``subprocess.TimeoutExpired`` leak, so the engine stays subprocess-agnostic.
+
+    `seconds` is the limit that was hit, so a message that stops a run can name it.
     """
+
+    def __init__(self, message: str, seconds: float) -> None:
+        super().__init__(message)
+        self.seconds = seconds
 
 
 class CompileFailed(RuntimeError):
@@ -405,7 +411,7 @@ class CommandRunner:
             # A mutation-induced hang is a detection, not a crash — surface it distinctly so the
             # engine tallies Timeout (killed), not error. `run_bounded` has already killed
             # the child process by the time it raises.
-            raise SuiteTimeout(f"test command exceeded {budget:g}s") from expired
+            raise SuiteTimeout(f"test command exceeded {budget:g}s", budget) from expired
         except FileNotFoundError as error:
             # On Windows this arrives with .filename == None (see `with_filename`), so the CLI's
             # missing-executable hint would otherwise fall back to a generic placeholder instead of

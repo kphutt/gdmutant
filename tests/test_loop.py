@@ -539,6 +539,25 @@ def test_baseline_runner_exception_becomes_baseline_failed(tmp_path: Path) -> No
         run(str(tmp_path), path, src, ScriptedRunner([RuntimeError("godot missing")]))
 
 
+def test_baseline_that_runs_past_its_limit_names_the_limit_and_the_way_to_raise_it(
+    tmp_path: Path,
+) -> None:
+    # The limit that was hit is the runner's own timeout, the one `--timeout` (or the `timeout` key
+    # in .gdmutant.toml) sets, so the advice is true. Pinned in full, `$` included.
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    with pytest.raises(
+        BaselineFailed,
+        match=(
+            r"^the unmutated suite for '.+' ran past its 600s time limit\. Raise --timeout "
+            r"\(or the timeout key in \.gdmutant\.toml\), then run gdmutant again\.$"
+        ),
+    ):
+        run(
+            str(tmp_path), path, src, ScriptedRunner([SuiteTimeout("gut run exceeded 600s", 600.0)])
+        )
+
+
 def test_runner_exception_is_tallied_as_error_and_file_restored(tmp_path: Path) -> None:
     src = "func f(a, b) -> bool:\n\treturn a > b\n"  # one mutant: '>'
     path = _write(tmp_path, "f.gd", src)
@@ -574,7 +593,7 @@ def test_suite_timeout_is_tallied_as_timeout_and_counts_as_detected(tmp_path: Pa
     src = "func f(a, b) -> bool:\n\treturn a > b\n"  # one mutant: '>'
     path = _write(tmp_path, "f.gd", src)
     ok = SuiteResult(tests=1, failures=0, errors=0)
-    runner = ScriptedRunner([ok, SuiteTimeout("hung")])  # baseline ok; mutant hangs
+    runner = ScriptedRunner([ok, SuiteTimeout("hung", 1.0)])  # baseline ok; mutant hangs
     result = run(str(tmp_path), path, src, runner)
     assert [o.verdict for o in result.outcomes] == [Verdict.TIMEOUT]
     assert (result.timeouts, result.killed, result.errors) == (1, 0, 0)
@@ -2525,7 +2544,7 @@ class SlowRunner:
             return self.baseline
         self.budgets.append(timeout)
         if timeout < self.cost:
-            raise SuiteTimeout(f"took longer than {timeout:g}s")
+            raise SuiteTimeout(f"took longer than {timeout:g}s", timeout)
         return SuiteResult(tests=1, failures=1 if self.failing else 0, errors=0)
 
 
@@ -2823,7 +2842,7 @@ class _SelectingSlow:
     def _answer(self, files: tuple[str, ...] | None, timeout: float | None) -> SuiteResult:
         self.budgets.append((files, timeout))
         if timeout is not None and timeout < self.cost:
-            raise SuiteTimeout(f"needed {self.cost:g}s")
+            raise SuiteTimeout(f"needed {self.cost:g}s", self.cost)
         return SuiteResult(tests=2, failures=self.failures, errors=0)
 
     def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
