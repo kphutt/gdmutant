@@ -398,8 +398,8 @@ option off. The default, `off`, is what gdmutant has always done.
   reaches those, so they always run the whole suite.
 - The marker run must be clean, or the whole run stops (exit 1) and says which rule failed: every
   test passes, no `SCRIPT ERROR` appears anywhere in the output, the hits file exists and parses,
-  at least one marker fired, and the test count matches the baseline's. Turn the option off to run
-  without it.
+  and the test count matches the baseline's. Turn the option off to run without it. A clean run in
+  which no marker fired does not stop: every mutant then runs against the whole suite.
 - A few `no coverage` mutants (three by default, picked the same way every run) also run against
   the whole suite as a self-check. Each must survive there. If one does not, the map is wrong and
   the run stops (exit 1), naming the mutant and both verdicts. The console summary always says how
@@ -420,7 +420,8 @@ only it reaches is reported as no coverage. gdUnit4 matches an entry against any
 path, so `slow_test` also leaves out `slow_test_extra.gd`.
 
 - The marker run becomes two passes instead of one: the suite forwards, then the same test files in
-  the opposite order. Every clean-run rule above applies to both, plus two more: at least one test
+  the opposite order. The second pass stops the run if no marker fires in it, since one did in the
+  first. Every clean-run rule above applies to both, plus two more: at least one test
   file must open a window, and the number of test files that opened one must match the number the
   run's own report names. A hook that never fires would otherwise make every line look unreached.
 - A line is only run against a chosen few test files when both passes credit it to exactly the same
@@ -453,8 +454,8 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
 Both settings were measured on three real projects before the default was chosen, and the default
 stayed `off`. Two of the three could not run them at all: on one, a test asserts its own project's
 top-level directory list and gdmutant's recorder adds a directory to it, and on the other, tests
-produce Godot runtime errors on purpose, which the marker run refuses to trust. Both
-refusals are a rule doing its job, and neither is something the project did wrong.
+produce Godot runtime errors on purpose, which the marker run refuses to trust. Both refusals are a
+rule doing its job, and neither is something the project did wrong.
 
 When no test reaches any of the code being mutated, the run does not stop. It says so and runs every
 mutant against the whole suite, as with coverage analysis off, so you see those mutants as survivors

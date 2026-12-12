@@ -399,3 +399,15 @@ said ADR-0017 took "prefer always-correct to fast" from a Rust tester's page; th
 ([ADR-0017's correction](0017-markers-for-no-coverage-and-test-selection.md#correction-2026-11-29)
 has what it does say), so the sentence now points to ADR-0017's own rule. Source links are unchanged.
 The decision stands.
+
+## Note (2026-12-12): a run with no marker hits now finishes
+
+The second condition under [When to revisit](#when-to-revisit) is gone as a blocker. A marker run in
+which no marker fires no longer stops: every mutant runs against the whole suite, as with coverage
+analysis off ([ADR-0017's amendment](0017-markers-for-no-coverage-and-test-selection.md#amendment-the-recorders-proof-that-it-ran)).
+The two cases are still not told apart, so those mutants read "survived" and not "no coverage". The
+one-file run measured above as "stopped, exit 1" would now finish.
+
+Decision: the default stays `off`. Data: the other two refusals measured here, the visible recorder
+directory and the expected runtime errors, still stop a run. Cost accepted: none new. Revisit: the
+remaining conditions above.
