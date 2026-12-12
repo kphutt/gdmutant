@@ -304,13 +304,13 @@ Closes #377
 3. Move each closed row to the top of the archive, with the PR number and the full commit hash. For an
    outside contributor's PR, also credit them by @handle in What wrapped up. A PR with no `Closes:`
    line at all is a finding: report it in the sync PR body. For each PR step 2 kept whose body
-   holds a Decision or Deferred line, while no open PR carries the row's ID in its title or its
-   `Closes:` line, copy that line into `gdmutant-notes.md` and make each move the row's Next step or
-   Done when names for that outcome (such as archiving the row, archiving it as declined, or parking
-   it or another row in On hold), citing the PR number and the
+   holds a Decision or Deferred line not already in `gdmutant-notes.md`, while no open PR carries
+   the row's ID in its title or its `Closes:` line, copy that line into `gdmutant-notes.md` and make
+   each move the row's Next step or Done when names for that outcome (such as archiving the row,
+   archiving it as declined, or parking it or another row in On hold), citing the PR number and the
    PR's head commit (`gh pr view <n> --json headRefOid`) where a merged PR's commit hash goes. List
-   any other PR step 2 kept in the sync PR body, and change nothing for it. Drop each archived row's ID from its
-   feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
+   any other PR step 2 kept in the sync PR body, and change nothing for it. Drop each archived row's
+   ID from its feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
    in the PR's "Features for review" list, and hold the PR until they do. In the same PR, add its
    line under `## Features done` in `gdmutant-notes.md` (the date, the feature name, the IDs of the
    rows it shipped, and the PR or check that showed the Done when holds) and remove its row from
