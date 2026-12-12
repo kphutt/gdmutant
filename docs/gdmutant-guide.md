@@ -838,6 +838,9 @@ console:
    Only suppress *proven* equivalents (or benign, brittle-to-kill mutants, with a reason). See
    [`docs/decisions/0004`](decisions/0004-equivalent-mutant-ignore-annotation.md) and
    [`0006`](decisions/0006-operator-scoped-ignore-and-ignored-status.md).
+   gdmutant marks no mutant `Ignored` on its own. Lifecycle boilerplate (`_notification`, a field
+   set to `null`, default parameter values) was checked and is not suppressed:
+   [why](survivors/README.md#lifecycle-boilerplate-checked-for-automatic-suppression).
 5. A survivor inside an `assert` is step 4's commonest case, and it needs no analysis to
    recognise: a failed `assert` aborts the Godot process, so no in-process test can pass on the
    original and fail on the mutant. Its `description` says so, and `gdmutant` counts them under the

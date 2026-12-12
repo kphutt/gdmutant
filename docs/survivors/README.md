@@ -70,6 +70,53 @@ direction it moves, not the absolute number: a rising score as you kill survivor
 low score on code you just wrote is more urgent than a stable score on code nobody's touched in
 months.
 
+### Lifecycle boilerplate, checked for automatic suppression
+
+gdmutant may leave a mutant out of the score on its own only when the parse tree and a GDScript or
+Godot documentation page guarantee that no test could tell it from the original
+([ADR-0031](../decisions/0031-no-arid-code-filter-only-proven-equivalents.md), section 2). Such a
+mutant would still be generated and listed as `ignored`, with a reason that names its rule. The
+candidates below were checked. None has that guarantee, so none is suppressed, and their mutants
+count like any other. Once you have checked one yourself, mark its line
+`# gdmutant: ignore[<operator>]` to take that operator's mutants out of the score, or a bare
+`# gdmutant: ignore` for every mutant on the line.
+
+- **Not suppressed: `_notification`.** Mutants inside a `func _notification(what)` handler.
+  Searched: [Object](https://docs.godotengine.org/en/stable/classes/class_object.html)
+  (`_notification`, `NOTIFICATION_PREDELETE`) and
+  [Godot notifications](https://docs.godotengine.org/en/stable/tutorials/best_practices/godot_notifications.html).
+  The handler is called for the notifications sent to the object, not only on deletion, and
+  `NOTIFICATION_PREDELETE` is sent when the object is about to be deleted, like a destructor. No
+  page says what a handler does is hidden: freeing another object there, or clearing a list, is
+  something a test can see.
+- **Not suppressed: `_base = null`.** Deleting a statement that sets a field to `null`, as a
+  destructor often does. Searched:
+  [RefCounted](https://docs.godotengine.org/en/stable/classes/class_refcounted.html) and the
+  [GDScript reference](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_basics.html)
+  (memory management, properties). A `RefCounted` object is freed when no longer in use, and only
+  then. So dropping the last reference frees it at once, and objects caught in a reference cycle
+  are not freed on their own, so breaking the cycle can decide whether they are freed at all.
+  Outside its own setter, an assignment to a field with a `set` block also runs that setter. A
+  test can see each of these.
+- **Not suppressed: default-parameter constants on `_init`.** Numeric and constant mutants on a
+  default value, such as `func _init(size = 4)`. Searched:
+  [Object](https://docs.godotengine.org/en/stable/classes/class_object.html) (`_init`) and the
+  [GDScript reference](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_basics.html)
+  (functions, class constructor). A `new()` call that leaves the argument out uses the default,
+  and Object's `_init` notes that `PackedScene.instantiate()` cannot fill a required parameter. A
+  test that makes the object without that argument sees the default.
+- **Not suppressed: default-parameter constants on helpers.** The same mutants on any other
+  function. Searched: the
+  [GDScript reference](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_basics.html)
+  (functions). Every call that leaves out the argument uses the default, and that call can be in
+  another file, which gdmutant does not read when it mutates this one.
+
+Web searches for a mutation tool that treats destructors, lifecycle handlers, a field cleared to
+`null` or default parameter values as safe to suppress, by default or in a documented rule, found
+none. The closest result, a method filter for Java
+([skipping methods](https://stamp-project.github.io/pitest-descartes/skipping-methods.html)),
+skips simple getters, setters and empty methods, not lifecycle handlers or default values.
+
 The rule of thumb for every operator: your tests pass whether the code is the original or the
 mutant, so if the mutated behavior would be wrong, nothing guards against it. Only you know the
 intended result. gdmutant reports the gap, not the answer.
