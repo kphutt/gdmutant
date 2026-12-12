@@ -17,13 +17,18 @@ def _slug(heading: str) -> str:
 
 def _heading_slugs(text: str) -> set[str]:
     """The anchors of the headings in `text`. A `#` line inside a fenced code block is a comment,
-    not a heading, so it is skipped."""
+    not a heading, so it is skipped. A fence closes only on its own character, at least as long as
+    the line that opened it."""
     slugs: set[str] = set()
-    fenced = False
-    for line in text.splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced and (found := re.match(r"#{1,6} (.+)$", line)):
+    fence = ""
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if fence:
+            if re.fullmatch(re.escape(fence[0]) + f"{{{len(fence)},}}", stripped):
+                fence = ""
+        elif opener := re.match(r"(`{3,}|~{3,})", stripped):
+            fence = opener.group(1)
+        elif found := re.match(r"#{1,6} (.+)$", line):
             slugs.add(_slug(found.group(1)))
     return slugs
 
@@ -33,6 +38,15 @@ def test_a_hash_comment_in_a_code_block_is_not_read_as_a_heading() -> None:
         "## Real one\n\n```sh\n# Build · test\n```\n\n~~~\n# Other\n~~~\n\n### After the blocks\n"
     )
     assert _heading_slugs(text) == {"real-one", "after-the-blocks"}
+
+
+def test_a_shorter_or_different_fence_line_does_not_close_a_code_block() -> None:
+    longer = "## Real\n\n````md\n```\n# Inside\n````\n\n## After\n"
+    assert _heading_slugs(longer) == {"real", "after"}
+    other_character = "## Real\n\n```md\n~~~\n# Inside\n```\n\n## After\n"
+    assert _heading_slugs(other_character) == {"real", "after"}
+    longer_close = "## Real\n\n```\n# Inside\n`````\n\n## After\n"
+    assert _heading_slugs(longer_close) == {"real", "after"}
 
 
 def test_it_links_the_non_goals_and_the_heading_exists() -> None:
@@ -57,7 +71,7 @@ def test_it_keeps_no_copy_of_the_non_goals_or_the_dev_loop() -> None:
 def test_the_readme_does_not_say_contributing_holds_the_dev_loop() -> None:
     lines = [line for line in _README.splitlines() if "](CONTRIBUTING.md)" in line]
     assert lines
-    assert not [line for line in lines if "dev.py" in line or "dev loop" in line]
+    assert not [line for line in lines if "dev.py" in line or "dev loop" in line.lower()]
 
 
 def test_it_keeps_exactly_one_verify_local_command() -> None:
