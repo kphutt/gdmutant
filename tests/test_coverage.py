@@ -17,6 +17,8 @@ from conftest import HELD, hold_files, left_behind
 
 import gdmutant.engine.loop as loop_mod
 from gdmutant.adapters.gdscript import ADAPTER
+from gdmutant.cli import _adapter
+from gdmutant.engine.adapter import Adapter
 from gdmutant.engine.coverage import (
     SELF_CHECK_SAMPLE,
     CoverageAnalysis,
@@ -39,6 +41,7 @@ from gdmutant.engine.loop import (
     Verdict,
     _progress_plan,
     _self_check,
+    measure,
     run,
     run_paths,
 )
@@ -1130,3 +1133,154 @@ def test_the_shared_jobs_pool_keeps_coverage_analysis_per_file(
     planned = sum(int(line.split()[0]) for line in plan(serial_lines) if " to run" in line)
     beats = [line for line in pooled_lines if line.startswith("… ")]
     assert beats[-1].startswith(f"… {planned}/{planned} done")  # one count across the pool
+
+
+# --- a run with nothing to mutate (GM-151) --------------------------------------------------------
+
+
+@dataclass
+class SelectingLab(Lab):
+    """A `Lab` that can also run a named list of test files, so ``per-file`` is not refused."""
+
+    def install_windows(self, project_dir: str, recorder_dir: str) -> None:
+        pass
+
+    def run_markers_files(  # pragma: no cover - only the reverse pass calls it
+        self, project_dir: str, files: Sequence[str], timeout: float | None = None
+    ) -> SuiteResult:
+        return self.marker_result
+
+    def run_selected(  # pragma: no cover - only a selected mutant calls it
+        self, project_dir: str, files: Sequence[str], timeout: float | None = None
+    ) -> SuiteResult:
+        return self.run(project_dir, timeout)
+
+
+_NOTHING_TO_MUTATE = "extends RefCounted\n"
+
+
+def _empty_lab(coverage: CoverageAnalysis) -> Lab:
+    # No hit at all: if a marker run happened, it would fail as the user report describes.
+    return SelectingLab(hits=[]) if coverage is CoverageAnalysis.PER_FILE else Lab(hits=[])
+
+
+def _changed_line_1(target: Path) -> Adapter:
+    """The adapter a ``--since`` run builds when only line 1, which holds no mutant, changed."""
+    return _adapter({str(target.resolve()): {1}}, godot_file_logging=False)
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_a_source_with_no_mutants_skips_the_marker_run(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    lab = _empty_lab(coverage)
+    project, target = _project(tmp_path / "on")
+    target.write_text(_NOTHING_TO_MUTATE, encoding="utf-8")
+    lab.target = target
+    lines: list[str] = []
+    result = run(
+        str(project),
+        str(target),
+        _NOTHING_TO_MUTATE,
+        lab,
+        ADAPTER,
+        coverage=coverage,
+        marker=lab,
+        progress=lines.append,
+    )
+    off_lab = Lab()
+    project, target = _project(tmp_path / "off")
+    target.write_text(_NOTHING_TO_MUTATE, encoding="utf-8")
+    off_lab.target = target
+    off = run(str(project), str(target), _NOTHING_TO_MUTATE, off_lab, ADAPTER)
+    assert lab.marked == []
+    assert list(result.outcomes) == list(off.outcomes) == []
+    assert lab.runs == off_lab.runs == ["baseline"]
+    assert "coverage: there are no mutants, so the marker run does not run ..." in lines
+    assert "running the suite once with coverage markers ..." not in lines
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_a_since_run_whose_changed_lines_hold_no_mutant_skips_the_marker_run(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    def since_run(root: Path, lab: Lab, coverage: CoverageAnalysis) -> dict[str, MutationRun]:
+        project, target = _project(root)
+        lab.target = target
+        return run_paths(
+            str(project),
+            {str(target): _SOURCE},
+            lab,
+            _changed_line_1(target),
+            coverage=coverage,
+            marker=lab,
+        )
+
+    lab = _empty_lab(coverage)
+    runs = since_run(tmp_path / "on", lab, coverage)
+    off = since_run(tmp_path / "off", Lab(), CoverageAnalysis.OFF)
+    assert lab.marked == []
+    assert [list(r.outcomes) for r in runs.values()] == [list(r.outcomes) for r in off.values()]
+    assert [len(r.outcomes) for r in runs.values()] == [0]
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_a_run_with_mutants_and_no_hit_still_stops(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    """The recorder-never-ran rule still holds for a ``--since`` run with one mutant to run."""
+    lab = _empty_lab(coverage)
+    project, target = _project(tmp_path)
+    lab.target = target
+    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
+        run_paths(
+            str(project),
+            {str(target): _SOURCE},
+            lab,
+            _adapter({str(target.resolve()): {5}}, godot_file_logging=False),
+            coverage=coverage,
+            marker=lab,
+        )
+    assert len(lab.marked) == 1
+    assert lab.runs == ["baseline"]
+
+
+@pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
+def test_saving_a_baseline_with_no_mutants_skips_the_marker_run(
+    tmp_path: Path, coverage: CoverageAnalysis
+) -> None:
+    lab = _empty_lab(coverage)
+    project, target = _project(tmp_path)
+    lab.target = target
+    saved = measure(
+        str(project),
+        {str(target): _SOURCE},
+        lab,
+        _changed_line_1(target),
+        coverage=coverage,
+        marker=lab,
+    )
+    assert lab.marked == []
+    assert saved.coverage is not None
+    assert saved.coverage.mode == coverage.value
+    assert saved.coverage.mutants == {}
+    assert (saved.coverage.selecting, saved.coverage.test_files) == (False, 0)
+    assert saved.coverage.order_dependent == frozenset()
+
+
+def test_one_file_with_mutants_keeps_the_marker_run_for_the_whole_run(tmp_path: Path) -> None:
+    lab = Lab(hits=[])
+    project, target = _project(tmp_path)
+    empty = project / "e.gd"
+    empty.write_text(_NOTHING_TO_MUTATE, encoding="utf-8")
+    lab.target = target
+    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
+        run_paths(
+            str(project),
+            {str(empty): _NOTHING_TO_MUTATE, str(target): _SOURCE},
+            lab,
+            ADAPTER,
+            coverage=CoverageAnalysis.ALL,
+            marker=lab,
+        )
+    assert len(lab.marked) == 1

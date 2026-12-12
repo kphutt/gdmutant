@@ -1426,8 +1426,9 @@ def _classification(
     saved: SavedBaseline | None,
 ) -> tuple[dict[str, str], _Classified]:
     """Each file's path relative to the project, and what coverage analysis found for every one of
-    `files`' mutants: from a marker run, or from `saved`'s coverage map when it is given.
-    `_coverage_refusals` must have passed first."""
+    `files`' mutants: from a marker run, or from `saved`'s coverage map when it is given. With no
+    mutant in `files` and no `saved`, nothing, and no marker run. `_coverage_refusals` must have
+    passed first."""
     rel = {
         path: _project_relative(
             path,
@@ -1442,6 +1443,21 @@ def _classification(
         if progress is not None:
             progress("using the saved coverage map, so the marker run does not run again ...")
         return rel, classified
+    if not any(mutants for _, mutants in files.values()):
+        # With no mutant there is no marker to place, so the recorder can never fire and the
+        # marker run would always fail its "no marker recorded a hit" rule. Its other rules guard
+        # a map that would be empty. A run with even one mutant still has the marker run, every
+        # rule included, so this ends as the same run with coverage analysis off would.
+        if progress is not None:
+            progress("coverage: there are no mutants, so the marker run does not run ...")
+        return rel, _Classified(
+            spots=dict.fromkeys(files, ()),
+            missed=dict.fromkeys(files, frozenset()),
+            selected={path: {} for path in files},
+            selecting=False,
+            test_files=0,
+            order_dependent=frozenset(),
+        )
     assert marker is not None and isinstance(runner, MarkerRunnable)  # `_coverage_refusals`
     return rel, _coverage_pass(
         project_dir,
