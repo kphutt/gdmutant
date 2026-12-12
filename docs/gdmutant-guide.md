@@ -19,18 +19,28 @@ gdmutant's own source, not how to run it.
   - [Invoke](#invoke)
     - [Runner selection](#runner-selection)
     - [Scoping a run](#scoping-a-run)
+    - [Splitting a run across machines](#splitting-a-run-across-machines)
+    - [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices)
+    - [Merging the slices' reports](#merging-the-slices-reports)
     - [Parallelism](#parallelism)
+    - [Resuming a stopped run](#resuming-a-stopped-run)
+    - [Coverage analysis](#coverage-analysis)
+    - [Why coverage analysis is off unless you ask for it](#why-coverage-analysis-is-off-unless-you-ask-for-it)
     - [What makes a run fast](#what-makes-a-run-fast)
+    - [Which test files cost the most](#which-test-files-cost-the-most)
     - [Refusing a dirty tree](#refusing-a-dirty-tree)
     - [Job summary](#job-summary)
     - [Progress output](#progress-output)
   - [Keeping stdout parseable](#keeping-stdout-parseable)
   - [Project config (`.gdmutant.toml`)](#project-config-gdmutanttoml)
   - [Exit codes](#exit-codes-the-contract)
+  - [How long a mutant gets](#how-long-a-mutant-gets)
   - [How gdmutant writes to your files](#how-gdmutant-writes-to-your-files)
   - [Output schema](#output-schema-mutation-testing-elements-v2)
   - [The survivor → killing-test loop](#the-survivor--killing-test-loop)
   - [Worked example](#worked-example-the-bundled-corpus)
+    - [A killable survivor](#a-killable-survivor)
+    - [A genuine equivalent](#a-genuine-equivalent)
 - [Troubleshooting](#troubleshooting)
   - [GitHub Actions-specific failures](#github-actions-specific-failures)
 - [GitHub Actions](#github-actions)
@@ -460,7 +470,7 @@ The design is
 
 #### What makes a run fast
 
-A run costs one test-suite run per mutant, and each one starts its own Godot process. Four things
+A run costs one test-suite run per mutant, and each one starts its own Godot process. Five things
 change that cost. They are listed here once, with where each is explained.
 
 - `--jobs N` runs N mutants at once, each in its own copy of the project. It is the lever that helps
