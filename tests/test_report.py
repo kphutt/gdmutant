@@ -10,6 +10,7 @@ from gdmutant.engine.explain import ASSERT_SECTION, ENUM_SECTION, doc_url, rende
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.report import (
+    _code_span,
     all_survived_warning,
     console_summary,
     html_report,
@@ -785,3 +786,55 @@ def test_job_summary_keeps_a_location_holding_a_backtick_in_one_code_span() -> N
     m = Mutant("sub/a`b.gd", Span(1, 1, 1, 5), "statement_deletion", "var x = 1", "pass")
     md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.INVALID, error="e"),)))
     assert "- ``sub/a`b.gd:1:1`` · statement_deletion · `var x = 1 -> pass`\n" in md
+
+
+# `_code_span` turns each run of whitespace that holds a line break into one space. The expected
+# values below were taken from the version that used `re.sub(r"\s*[\r\n]\s*", " ", text)`.
+@pytest.mark.parametrize(
+    ("text", "span"),
+    [
+        ("a\nb", "`a b`"),
+        ("a \r\n  b", "`a b`"),
+        ("a\tb", "`a\tb`"),
+        ("a   b", "`a   b`"),
+        ("  a  ", "`  a  `"),
+        ("\nx\n", "` x `"),
+        ("a \t \n \t b", "`a b`"),
+        ("a\x0bb", "`a\x0bb`"),
+        ("a\u2028b", "`a\u2028b`"),
+        ("a\x85b", "`a\x85b`"),
+        ("x\r\ry", "`x y`"),
+        ("a\xa0\nb", "`a b`"),
+        ("`\n`", "`` ` ` ``"),
+        ("a  b\n\n  c   d", "`a  b c   d`"),
+        ("", "``"),
+    ],
+)
+def test_code_span_turns_whitespace_around_a_line_break_into_one_space(
+    text: str, span: str
+) -> None:
+    assert _code_span(text) == span
+
+
+def test_code_span_matches_the_old_rule_on_varied_input() -> None:
+    import random
+
+    rng = random.Random(142)
+    alphabet = ["a", "`", " ", " ", "\t", "\n", "\r", "\x0b", "\xa0", "\u2028", "\x85"]
+    for _ in range(3000):
+        text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 14)))
+        old = re.sub(r"\s*[\r\n]\s*", " ", text)
+        fence = "`" * (max((len(run) for run in re.findall("`+", old)), default=0) + 1)
+        pad = " " if old.startswith("`") or old.endswith("`") else ""
+        assert _code_span(text) == f"{fence}{pad}{old}{pad}{fence}", repr(text)
+
+
+def test_code_span_takes_linear_time_on_a_long_run_of_spaces() -> None:
+    # The old rule took about 35 s on this line; the fix takes a few milliseconds. The 5 s limit
+    # leaves a wide margin for a slow machine.
+    import time
+
+    text = "a" + " " * 100_000 + "b"
+    start = time.perf_counter()
+    assert _code_span(text) == f"`{text}`"
+    assert time.perf_counter() - start < 5
