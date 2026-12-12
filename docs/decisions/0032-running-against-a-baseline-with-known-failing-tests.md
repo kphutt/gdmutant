@@ -28,7 +28,7 @@ What the code reads today, and what this has to fit:
   `JUnitXmlReportWriter.gd` and GUT's `junit_xml_export.gd`.
 - `ReportedSuite.file` already names each suite's test file as a `res://` path, for GdUnit4 from
   the suite's `package` and `name` attributes (empty when `package` is missing) and for GUT from
-  the suite name. A `res://` path is the same in the
+  the suite name with any inner class taken off (`_gut_reported_file`). A `res://` path is the same in the
   project and in every `--jobs` copy.
 - GdUnit4 stops at the first failing test unless it gets `-c`. gdmutant passes `-c` only on the
   coverage marker run (`GdUnit4Runner.command`). GUT always runs every test (ADR-0026).
@@ -83,11 +83,12 @@ mutate, as today. Whether it is red is decided as today, by its counts (`SuiteRe
 
 ### Verdicts under the opt-in, when the baseline was red
 
-What `_run_one` does today stays, up to the point where a run returns a result:
+What `_prepare`, `_run_one` and `_Evaluation.once` do today stays, up to the point where a run
+returns a result:
 
-- A mutant that did not parse is `INVALID` and never runs. A run that raises `CompileFailed`
-  naming the mutated file is `INVALID`. Any other run that raises (a Godot crash, a missing report,
-  GUT's drop guard) is `ERROR`.
+- A mutant that did not parse is `INVALID` and never runs (`_prepare`). In `_run_one`, a run that
+  raises `CompileFailed` naming the mutated file is `INVALID`, and any other run that raises (a
+  Godot crash, a missing report, GUT's drop guard) is `ERROR`.
 - A `TIMEOUT` that `_Evaluation.once` returns, after the confirmation run it already makes, becomes
   `ERROR`, with the reason "timed out, and a known-failing test may be the one that hung". The run
   writes no report, so gdmutant cannot tell which test hung, and counting it as caught could be a
