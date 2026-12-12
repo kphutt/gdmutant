@@ -731,7 +731,7 @@ What gdmutant does to the file you point it at depends on `--jobs`.
 With `--jobs 1`, the default, gdmutant mutates the source file in place and writes the original back
 in a `finally`, after every mutant and on a normal exit or Ctrl-C.
 
-With `--jobs` above 1, each worker copies the whole project except every `.git` and mutates the file inside its own
+With `--jobs` above 1, each worker copies the whole project except every `.git` and any link that can't be followed, and mutates the file inside its own
 copy. The file you point at is never written at all, so nothing in your working tree can change and
 `--require-clean` guards against a risk this mode does not carry.
 

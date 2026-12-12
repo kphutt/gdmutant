@@ -992,13 +992,48 @@ def warn_if_left_behind(folder: str | Path) -> None:
 #: holds the import cache a suite needs.
 _COPY_IGNORE = shutil.ignore_patterns(".git")
 
+#: Links `_link_cannot_be_copied` has been reported for, so a run that copies the project several
+#: times names each one once.
+_LINKS_NAMED: set[str] = set()
+
+
+def _link_cannot_be_copied(path: str) -> bool:
+    """Whether `path` is a link a copy cannot follow: one that leads nowhere (a missing target, or
+    links that go round in a loop), or one to a folder that holds it, which has no bottom. A
+    junction is Windows' folder link."""
+    if not (os.path.islink(path) or os.path.isjunction(path)):
+        return False
+    if not os.path.exists(path):
+        return True
+    target = os.path.realpath(path)
+    folder = os.path.realpath(os.path.dirname(path))
+    return Path(folder).is_relative_to(target)
+
+
+def _left_out_of_copy(folder: str, names: list[str]) -> set[str]:
+    """`shutil.copytree`'s ``ignore``: the names in `folder` a copy of the project leaves out."""
+    left_out = set(_COPY_IGNORE(folder, names))
+    for name in sorted(set(names) - left_out):
+        path = os.path.join(folder, name)
+        if _link_cannot_be_copied(path):
+            left_out.add(name)
+            if path not in _LINKS_NAMED:
+                _LINKS_NAMED.add(path)
+                print(
+                    f"warning: the copies of the project this run works in leave out {path}, a "
+                    "link that leads nowhere or back to a folder it is in.",
+                    file=sys.stderr,
+                )
+    return left_out
+
 
 def _copy_project(project_dir: str | Path, dest: str | Path) -> None:
-    """Copy the project to `dest` for a run that will not touch the original, leaving `.git` out.
+    """Copy the project to `dest` for a run that will not touch the original, leaving out `.git`
+    and any link that cannot be followed, which would otherwise end the run.
 
     The one copy rule: the baseline copy, the marker-run copy and each worker's copy all come
     through here, so they hold the same files and cannot drift apart."""
-    shutil.copytree(project_dir, dest, ignore=_COPY_IGNORE)
+    shutil.copytree(project_dir, dest, ignore=_left_out_of_copy)
 
 
 @contextmanager

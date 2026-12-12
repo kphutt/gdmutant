@@ -10,6 +10,14 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A project that holds a symlink loop, a link to a missing file, or a link to a folder above it no
+  longer ends a run with a `shutil.Error` traceback under `--jobs` above 1, `--coverage-analysis` or
+  `--save-baseline`. The copies of the project leave such a link out, and a warning names it.
+
 ## [0.1.12] - 2026-12-12
 
 gdmutant 0.1.12 finishes `--coverage-analysis` runs that used to stop with an error: a change with

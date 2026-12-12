@@ -2512,6 +2512,63 @@ def test_a_missing_target_is_still_written(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == "func f(a, b) -> bool:\n\treturn a > b\n"
 
 
+def _link_or_skip(link: Path, target: str, folder: bool = False) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=folder)
+    except (OSError, NotImplementedError):
+        pytest.skip("this platform or account cannot create symlinks")
+
+
+def test_the_project_copy_leaves_out_links_it_cannot_follow_and_names_each_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`shutil.copytree` follows links, so one that leads nowhere raised, and one to a folder that
+    holds it copied the project into itself until the path ran out."""
+    project = tmp_path / "project"
+    (project / "a" / ".git").mkdir(parents=True)
+    (project / "b").mkdir()
+    (project / "a" / "real.gd").write_text("real", encoding="utf-8")
+    (project / "b" / "other.gd").write_text("other", encoding="utf-8")
+    # These two lead somewhere, so they are copied as what they lead to.
+    _link_or_skip(project / "a" / "near.gd", "real.gd")
+    _link_or_skip(project / "a" / "b", os.path.join("..", "b"), folder=True)
+    left_out = {
+        project / "a" / "loop.gd": ("loop.gd", False),
+        project / "a" / "gone.gd": ("missing.gd", False),
+        project / "a" / "self": (".", True),
+        project / "up": ("..", True),
+    }
+    for link, (target, folder) in left_out.items():
+        _link_or_skip(link, target, folder)
+
+    for n in (1, 2):
+        loop_mod._copy_project(project, tmp_path / f"copy{n}")
+        copied = {
+            p.relative_to(tmp_path / f"copy{n}").as_posix()
+            for p in (tmp_path / f"copy{n}").rglob("*")
+        }
+        assert copied == {"a", "a/real.gd", "a/near.gd", "a/b", "a/b/other.gd", "b", "b/other.gd"}
+    assert (tmp_path / "copy1" / "a" / "near.gd").read_text(encoding="utf-8") == "real"
+    warned = capsys.readouterr().err.splitlines()
+    assert sorted(warned) == sorted(
+        f"warning: the copies of the project this run works in leave out {link}, a link that leads "
+        "nowhere or back to a folder it is in."
+        for link in left_out
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows folder link")
+def test_the_project_copy_leaves_out_a_junction_back_into_the_project(tmp_path: Path) -> None:
+    import _winapi
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "f.gd").write_text("real", encoding="utf-8")
+    _winapi.CreateJunction(str(project), str(project / "again"))
+    loop_mod._copy_project(project, tmp_path / "copy")
+    assert [p.name for p in (tmp_path / "copy").iterdir()] == ["f.gd"]
+
+
 def test_a_symlinked_source_is_written_through_rather_than_replaced(tmp_path: Path) -> None:
     # Renaming over a symlink swaps the LINK for a regular file and leaves the file it names
     # untouched -- so a project that symlinks a shared script would have the link silently
