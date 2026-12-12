@@ -131,7 +131,8 @@ _LIVE_RUN = (
 
 def _runs_every_test_on_every_cell(step: dict[str, object]) -> bool:
     """True only for the one step CI writes: a name and this exact command, nothing else.
-    Any other key or word is refused, so no way of narrowing or skipping pytest can slip past."""
+    Any other step key or word is refused. Only the step is read: a job-level or workflow-level
+    `env:` and pytest's own config files are not checked."""
     return set(step) == {"name", "run"} and str(step["run"]).strip() == _LIVE_RUN
 
 
