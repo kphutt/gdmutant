@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -284,6 +285,38 @@ def test_a_run_that_ends_on_a_baseline_error_still_prints_the_runner_warning(
     assert captured.err.count(_CANARY_TEXT) == 1
     assert "stub baseline failure" in captured.err
     assert _CANARY_TEXT not in captured.out
+
+
+@pytest.mark.parametrize("write_fails", [False, True], ids=["written", "write-fails"])
+def test_save_baseline_prints_the_runner_warning_on_its_success_and_write_failure_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    write_fails: bool,
+) -> None:
+    # Once the baseline is measured, the runner may have set its warning (a GUT marker run that
+    # collected more tests than the baseline). The stub returns it whatever the run did. It must
+    # reach stderr once on the exit that writes the file (0) and the one that cannot (2).
+    path = _gd(tmp_path)
+    monkeypatch.setattr(cli, "GutRunner", lambda **kwargs: _RunWarningRunner(_CANARY_TEXT))
+    monkeypatch.setattr(cli, "_godot_version", lambda godot, project: "4.7")
+    monkeypatch.setattr(
+        cli, "measure", lambda *args, **kwargs: SimpleNamespace(tests=3, coverage=None)
+    )
+
+    def write(*args: Any, **kwargs: Any) -> None:
+        if write_fails:
+            raise OSError("stub disk full")
+
+    monkeypatch.setattr(cli, "write_saved_baseline", write)
+    argv = ["run", str(path), "--project", str(tmp_path), "--runner", "gut"]
+    argv += ["--save-baseline", str(tmp_path / "saved.json")]
+    assert main(argv) == (2 if write_fails else 0)
+    captured = capsys.readouterr()
+    assert captured.err.count(_CANARY_TEXT) == 1
+    assert _CANARY_TEXT not in captured.out
+    assert ("stub disk full" in captured.err) == write_fails
+    assert ("Saved the baseline" in captured.out) != write_fails
 
 
 class _CanaryRunner:

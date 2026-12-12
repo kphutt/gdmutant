@@ -349,8 +349,9 @@ class RunWarning(Protocol):
     error, or a source, journal or saved baseline it cannot use), which can come before any
     measurement and after some, and before the runner has run at all (a refused journal or saved
     baseline), so it must return, not raise, then, whatever state the runner is in. A run refused
-    before that (an unreadable source, a bad ``--project``) does not call it, and
-    ``--save-baseline`` calls it only when it stops on a baseline error.
+    before that (an unreadable source, a bad ``--project``) does not call it. ``--save-baseline``
+    calls it once the baseline is measured, on its exit that writes the file and its exit that
+    cannot, and when it stops on a baseline error.
 
     Unlike a per-mutant error, this **never** changes the mutation score or the exit code — it flags
     a condition the operator should investigate (e.g. `GutRunner`'s non-determinism canary: test

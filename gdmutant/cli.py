@@ -1258,8 +1258,10 @@ def save_baseline(
             _project_scripts(project_dir),
         )
     except OSError as error:
+        _emit_runner_warning(runner)
         print(f"error: cannot write the saved baseline to {path}: {error}", file=sys.stderr)
         return 2
+    _emit_runner_warning(runner)
     mapped = (
         ""
         if state.coverage is None
