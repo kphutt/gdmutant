@@ -778,7 +778,7 @@ two comes back entirely CRLF.
   from the score), `CompileError` (the mutant didn't parse, or, under GdUnit4 and GUT, Godot
   could not compile it; never counted as killed), or
   `RuntimeError` (the runner failed to execute it, e.g. a Godot crash), or, only with
-  `--coverage-analysis all`, `NoCoverage` (no test reaches it, so it never ran, and it is scored
+  `--coverage-analysis all` or `per-file`, `NoCoverage` (no test reaches it, so it never ran, and it is scored
   like `Survived`). The console summary and
   the job summary use different names for these last two: `invalid` is `CompileError`, `error` is
   `RuntimeError`. Same counts, same meaning, just spelled differently between the human-facing

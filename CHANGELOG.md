@@ -29,6 +29,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - The guide's Contents now lists every section, including splitting a run across machines, resuming,
   coverage analysis and how long a mutant gets, and a test keeps it that way. "What makes a run fast"
   now says five things change a run's cost, which is how many it lists.
+- The guide and the survivor reference now say that `--coverage-analysis per-file` reports `no coverage`
+  too, not only `all`. The survivor reference's title is now "Survivor reference", the name the README
+  links it by. A test keeps both changes.
 
 ## [0.1.11] - 2026-12-11
 
