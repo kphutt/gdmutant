@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import importlib.util
 import re
-import shlex
 import sys
 import textwrap
 import tomllib
@@ -124,40 +123,36 @@ def test_readme_lists_exactly_the_versions_and_runners_verified_at_release() -> 
     assert _readme_cell() == expected
 
 
+_LIVE_RUN = (
+    "GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py"
+    " -v --no-cov --basetemp=.live-tmp"
+)
+
+
 def _runs_every_test_on_every_cell(step: dict[str, object]) -> bool:
-    """True when a step has no `if:` or `env:` and runs the whole live file with only known flags.
-    Anything else is refused, so a new way of narrowing pytest cannot slip past a list."""
-    words = shlex.split(str(step["run"]))
-    if "pytest" not in words:
-        return False
-    args = words[words.index("pytest") + 1 :]
-    return (
-        "if" not in step
-        and "env" not in step
-        and args[:1] == ["tests/test_selftest_live.py"]
-        and all(a in {"-v", "--no-cov"} or a.startswith("--basetemp=") for a in args[1:])
-    )
+    """True only for the one step CI writes: a name and this exact command, nothing else.
+    Any other key or word is refused, so no way of narrowing or skipping pytest can slip past."""
+    return set(step) == {"name", "run"} and str(step["run"]).strip() == _LIVE_RUN
 
 
 def test_a_narrowed_live_self_test_step_does_not_count_as_running_every_test() -> None:
-    run = "uv run pytest tests/test_selftest_live.py --no-cov"
-    assert _runs_every_test_on_every_cell({"run": run})
-    assert _runs_every_test_on_every_cell({"run": "X=1 " + run + " -v --basetemp=.live-tmp"})
-    for narrowed in (
-        {"run": run + " -k gut"},
-        {"run": run + " -kgut"},
-        {"run": run + " -k='not command'"},
-        {"run": run + " -m slow"},
-        {"run": run + " --deselect tests/test_selftest_live.py::test_x"},
-        {"run": run + " --ignore-glob=tests/x*.py"},
-        {"run": run + " --lf"},
-        {"run": run + "::test_gdunit4_against_real_godot"},
-        {"run": run.replace("test_selftest_live", "test_other")},
-        {"run": "uv run python -m unittest"},
-        {"run": run, "if": "matrix.godot != '4.5.2'"},
-        {"run": run, "env": {"PYTEST_ADDOPTS": "-k gut"}},
+    name = "Live self-test (real Godot)"
+    assert _runs_every_test_on_every_cell({"name": name, "run": _LIVE_RUN + "\n"})
+    for run in (
+        _LIVE_RUN + " -k gut",
+        _LIVE_RUN + " -kgut",
+        _LIVE_RUN + " --deselect tests/test_selftest_live.py::test_x",
+        _LIVE_RUN + " --lf",
+        _LIVE_RUN.replace("live.py", "live.py::test_gdunit4_against_real_godot"),
+        "PYTEST_ADDOPTS='-k gut' " + _LIVE_RUN,
+        "true || " + _LIVE_RUN,
+        "exit 0\n" + _LIVE_RUN,
+        _LIVE_RUN.replace("uv run", "uv run --env-file narrow.env"),
     ):
-        assert not _runs_every_test_on_every_cell(narrowed), narrowed
+        assert not _runs_every_test_on_every_cell({"name": name, "run": run}), run
+    for key, value in (("if", "matrix.godot != '4.5.2'"), ("env", {"PYTEST_ADDOPTS": "-k gut"})):
+        step = {"name": name, "run": _LIVE_RUN, key: value}
+        assert not _runs_every_test_on_every_cell(step), key
 
 
 def _lowest_ci_version_per_runner() -> dict[str, str]:
