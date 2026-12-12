@@ -41,6 +41,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
   one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
   the Invalid list already did.
+- In the GitHub Actions job summary, a changed line with a very long run of spaces no longer
+  slows the report: the time was growing with the square of the run's length (0.9 s for 16,000 spaces) and now grows
+  with the length.
 
 ## [0.1.11] - 2026-12-11
 

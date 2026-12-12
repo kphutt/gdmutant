@@ -309,7 +309,8 @@ def _code_span(text: str) -> str:
     """`text` as one Markdown code span on one line, whatever it holds: a fence longer than any run
     of backticks inside it, padded when the text starts or ends with a backtick. `<`, `|` and the
     rest are inert inside a code span."""
-    text = re.sub(r"\s*[\r\n]\s*", " ", text)
+    # One pass over each whitespace run: `\s*[\r\n]\s*` retried from every space of a long run.
+    text = re.sub(r"\s+", lambda run: " " if re.search("[\r\n]", run[0]) else run[0], text)
     fence = "`" * (max((len(run) for run in re.findall("`+", text)), default=0) + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
     return f"{fence}{pad}{text}{pad}{fence}"
