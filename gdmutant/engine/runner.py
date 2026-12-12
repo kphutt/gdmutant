@@ -341,9 +341,10 @@ class RunWarning(Protocol):
     is called once, *after* a mutation run ends, and returns a stderr warning string, or ``None``
     when nothing is amiss. A run ends when it finishes, or when it stops on an error (a baseline
     error, or a source, journal or saved baseline it cannot use), which can come before any
-    measurement and after some. It must return, not raise, then. A run that stops before it starts
-    the runner does not call it, and ``--save-baseline`` calls it only when it stops on a baseline
-    error.
+    measurement and after some, and before the runner has run at all (a refused journal or saved
+    baseline), so it must return, not raise, then, whatever state the runner is in. A run refused
+    before that (an unreadable source, a bad ``--project``) does not call it, and
+    ``--save-baseline`` calls it only when it stops on a baseline error.
 
     Unlike a per-mutant error, this **never** changes the mutation score or the exit code — it flags
     a condition the operator should investigate (e.g. `GutRunner`'s non-determinism canary: test
