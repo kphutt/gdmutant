@@ -935,8 +935,8 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
 
 #: Appended to every `BaselineFailed` raised from a baseline that ran in an isolated copy. Two
 #: things make this baseline red where the project's own directory is green, and the message has
-#: to name both: the copy leaves out every `.git` (`_COPY_IGNORE`), and it carries none of the state
-#: the run keeps outside the project. Without this, the user sees a suite that passes everywhere
+#: to name both: the copy leaves out every `.git` and any link it cannot follow (`_left_out_of_copy`),
+#: and it carries none of the state the run keeps outside the project. Without this, the user sees a suite that passes everywhere
 #: they try it and a tool that refuses to run, with nothing linking the two.
 #:
 #: One note for all three failures rather than a tailored sentence each, which is why it is phrased
@@ -944,9 +944,9 @@ def _runs_in_parallel(path: str, project_dir: str, jobs: int, jobs_auto: bool) -
 #: places for it to go stale.
 _ISOLATED_BASELINE_NOTE = (
     " The baseline ran in an isolated copy of the project, which is what every --jobs worker gets: "
-    "the project directory copied without any .git (folder or file), and none of the state "
-    "the run keeps outside it. If this suite is fine in the project's own directory, then it "
-    "reads .git, or something out there that no test in the run creates. Make the suite create "
+    "the project directory copied without any .git (folder or file) or any link that can't be "
+    "followed, and none of the state the run keeps outside it. If this suite is fine in the "
+    "project's own directory, then it reads .git, such a link, or something out there that no test in the run creates. Make the suite create "
     "what it reads, or pass --jobs 1, which runs the baseline and every mutant in the project's "
     "own directory."
 )
@@ -992,18 +992,24 @@ def warn_if_left_behind(folder: str | Path) -> None:
 #: holds the import cache a suite needs.
 _COPY_IGNORE = shutil.ignore_patterns(".git")
 
-#: Links `_link_cannot_be_copied` has been reported for, so a run that copies the project several
-#: times names each one once.
+#: The links this run has already warned about, so a run that copies the project several times names
+#: each one once. `_run_baseline`, which every run goes through once, empties it.
 _LINKS_NAMED: set[str] = set()
 
 
 def _link_cannot_be_copied(path: str) -> bool:
     """Whether `path` is a link a copy cannot follow: one that leads nowhere (a missing target, or
-    links that go round in a loop), or one to a folder that holds it, which has no bottom. A
-    junction is Windows' folder link."""
-    folder = Path(os.path.realpath(os.path.dirname(path)))
+    links that go round in a loop), or one back to a folder the copy is already inside, which has no
+    bottom. A junction is Windows' folder link.
+
+    Every folder on the way down is checked, not only the nearest: two folders that link to each
+    other lead back only through both links."""
     return (os.path.islink(path) or os.path.isjunction(path)) and (
-        not os.path.exists(path) or folder.is_relative_to(os.path.realpath(path))
+        not os.path.exists(path)
+        or any(
+            Path(os.path.realpath(above)).is_relative_to(os.path.realpath(path))
+            for above in Path(path).parents
+        )
     )
 
 
@@ -1169,6 +1175,7 @@ def _run_baseline(
     either way, deliberately: one baseline, one set of guards below, one message per failure."""
     # One-time setup (e.g. a Godot import scan) runs BEFORE the clock starts, so its cost never
     # inflates the baseline wall-clock that derives per-mutant timeouts and the ETA.
+    _LINKS_NAMED.clear()
     _prepare_runner(runner, project_dir, progress)
     if progress is not None:
         progress("running the unmutated (baseline) suite ...")

@@ -2557,6 +2557,38 @@ def test_the_project_copy_leaves_out_links_it_cannot_follow_and_names_each_once(
     )
 
 
+def test_the_project_copy_ends_at_folders_that_link_to_each_other(tmp_path: Path) -> None:
+    # Neither link points at a folder that holds it. Only the whole way down shows the loop.
+    project = tmp_path / "project"
+    for here, there in (("a", "b"), ("b", "a")):
+        (project / here).mkdir(parents=True)
+        (project / here / f"{here}.gd").write_text(here, encoding="utf-8")
+        _link_or_skip(project / here / f"to_{there}", os.path.join("..", there), folder=True)
+    loop_mod._copy_project(project, tmp_path / "copy")
+    copied = {p.relative_to(tmp_path / "copy").as_posix() for p in (tmp_path / "copy").rglob("*")}
+    assert copied == {
+        "a",
+        "a/a.gd",
+        "a/to_b",
+        "a/to_b/b.gd",
+        "b",
+        "b/b.gd",
+        "b/to_a",
+        "b/to_a/a.gd",
+    }
+
+
+def test_each_run_names_a_link_it_leaves_out_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _write(tmp_path, "f.gd", _TWO_RUNNABLE)
+    _link_or_skip(tmp_path / "gone.gd", "missing.gd")
+    for _ in range(2):
+        runner = ScriptedRunner([SuiteResult(1, 0, 0)] * 3)
+        run(str(tmp_path), path, _TWO_RUNNABLE, runner, jobs=2)
+        assert capsys.readouterr().err.count("gone.gd") == 1
+
+
 @pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows folder link")
 def test_the_project_copy_leaves_out_a_junction_back_into_the_project(tmp_path: Path) -> None:
     import _winapi

@@ -288,7 +288,8 @@ same as with `--jobs 1`, which runs mutants one at a time in generation order.
 
 The baseline run, the one that checks your suite passes before any mutant runs, happens in a
 copy of the project too, the same kind of copy each worker gets. A copy holds everything inside
-your project folder except every `.git` (folder or file, at any depth), and none of the state a
+your project folder except every `.git` (folder or file, at any depth) and any link that can't be
+followed, and none of the state a
 run keeps outside it. For Godot that state is
 `user://`, the folder Godot keeps a game's saved data in. So a suite that passes only because
 some file already sits in your real `user://`, and that no test creates, now stops the run with a
