@@ -9,12 +9,15 @@ the same prose, so this test is the thing that keeps them one fact: edit
 import re
 from pathlib import Path
 
+from markdown_headings import headings
+
 from gdmutant.adapters.gdscript import find_sites
 from gdmutant.engine.explain import ENUM_SECTION, context_section, doc_url
 from gdmutant.engine.operators import COMPARISON, NUMERIC
 from gdmutant.engine.survivor_reference import SURVIVOR_REFERENCE
 
 PAGE = Path(__file__).resolve().parent.parent / "docs" / "survivors" / "README.md"
+GUIDE = PAGE.parent.parent / "gdmutant-guide.md"
 
 
 def _body(operator: str, label: str) -> str:
@@ -129,3 +132,20 @@ def test_the_exclusions_umbrella_describes_the_inert_shape_as_well_as_the_invali
     assert [site.token for site in find_sites(dead_initializer_mutant)] == ["5"]
     umbrella = PAGE.read_text(encoding="utf-8").split("### What is never generated")[1]
     assert "inert" in umbrella.split("\n## ")[0]
+
+
+def test_the_page_is_titled_as_the_readme_links_it() -> None:
+    # The README links this page as the survivor reference three times, so a reader who follows
+    # one lands on a page with that name.
+    assert headings(PAGE.read_text(encoding="utf-8"))[0] == (1, "Survivor reference")
+
+
+def test_the_guide_and_the_page_both_say_per_file_reports_no_coverage() -> None:
+    # `--coverage-analysis per-file` skips a mutant no test reaches, the same as `all` (the guide's
+    # Coverage analysis section). The guide's Output schema and this page's "The score" are twins
+    # of that one claim, so each must name both settings.
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    page = " ".join(PAGE.read_text(encoding="utf-8").split())
+    both = "`--coverage-analysis all` or `per-file`"
+    assert f"only with {both}, `NoCoverage`" in guide
+    assert f"No coverage appears only with {both}:" in page
