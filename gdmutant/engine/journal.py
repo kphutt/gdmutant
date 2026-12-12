@@ -37,7 +37,7 @@ class JournalRefused(Exception):
 def source_key(path: str, project_dir: str) -> str:
     """`path` as the journal names it: relative to `project_dir` when inside it, so the same file
     matches however the command spelled it, else resolved. A path `Path.resolve` cannot resolve
-    (a symlink loop raises `RuntimeError` on Python 3.12) is made absolute, links not followed."""
+    (a symlink loop raises `RuntimeError` on Python 3.12) keeps its name in its resolved folder."""
     resolved = _resolved(path)
     try:
         return resolved.relative_to(_resolved(project_dir)).as_posix()
@@ -49,7 +49,11 @@ def _resolved(path: str) -> Path:
     try:
         return Path(path).resolve()
     except (RuntimeError, OSError):
-        return Path(os.path.abspath(path))
+        absolute = Path(os.path.abspath(path))
+    try:
+        return absolute.parent.resolve() / absolute.name
+    except (RuntimeError, OSError):
+        return absolute
 
 
 def _digest(data: bytes) -> str:

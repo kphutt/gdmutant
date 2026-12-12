@@ -113,7 +113,7 @@ def test_a_source_in_a_symlink_loop_still_gets_its_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
     # Python 3.12 raises RuntimeError from `Path.resolve()` on a symlink loop, even non-strict.
-    # The key falls back to the absolute path without following links, so no link is read.
+    # With no folder resolving either, the key falls back to the absolute path, no link followed.
     def loop(self: Path, strict: bool = False) -> Path:
         raise error("Symlink loop")
 
@@ -122,6 +122,22 @@ def test_a_source_in_a_symlink_loop_still_gets_its_key(
     assert source_key(str(project / "a" / ".." / "a" / "f.gd"), str(project)) == "a/f.gd"
     outside = tmp_path / "elsewhere.gd"
     assert source_key(str(outside), str(project)) == outside.as_posix()
+
+
+@pytest.mark.parametrize("error", [RuntimeError, OSError])
+def test_a_loop_script_in_a_project_reached_through_a_link_is_keyed_relative_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    # Only the script is in a loop. Its folder resolves, through the link, as the project does.
+    link, real = tmp_path / "link", tmp_path / "real"
+
+    def through_the_link(self: Path, strict: bool = False) -> Path:
+        if self.name == "loop.gd":
+            raise error("Symlink loop")
+        return real / self.relative_to(link)
+
+    monkeypatch.setattr(Path, "resolve", through_the_link)
+    assert source_key(str(link / "a" / "loop.gd"), str(link)) == "a/loop.gd"
 
 
 def test_a_changed_source_refuses_the_journal_and_says_how_a_kill_could_cause_it(
