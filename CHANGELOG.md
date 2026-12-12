@@ -10,7 +10,7 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.12] - 2026-12-12
 
 ### Changed
 
@@ -58,6 +58,7 @@ All notable changes to gdmutant are recorded here. The format follows
   nothing to mutate, such as a `--since` run whose changed lines hold no mutant, now ends with 0
   mutants and a clean exit. A run whose mutants all sit where no marker can go, such as a changed
   `const` line, now runs each of them against the whole suite, as with `--coverage-analysis off`.
+  A run that places markers where no test reaches any of them still stops with the same error.
 
 ## [0.1.11] - 2026-12-11
 
