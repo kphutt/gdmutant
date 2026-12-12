@@ -13,9 +13,9 @@ suite via a `Runner`, and classifies the outcome:
   compile; never counted as killed,
 * **error** — the runner failed to execute the mutant (e.g. a Godot crash); tallied so one bad run
   doesn't discard the whole pass, and excluded from the score.
-* **no coverage**: only with coverage analysis on (``--coverage-analysis all``): the marker run
-  showed that no test reaches the mutant's spot, so it is decided without running the suite and
-  scored like a survivor (the schema's ``NoCoverage``). See `engine.coverage` and
+* **no coverage**: only with coverage analysis on (``--coverage-analysis all`` or ``per-file``):
+  the marker run showed that no test reaches the mutant's spot, so it is decided without running
+  the suite and scored like a survivor (the schema's ``NoCoverage``). See `engine.coverage` and
   docs/decisions/0017.
 
 With coverage analysis off, a mutant on a line no test runs is simply *survived*. Each mutant is
