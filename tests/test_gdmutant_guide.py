@@ -129,13 +129,13 @@ def _flat() -> str:
 def test_guide_never_says_a_no_coverage_mutant_never_runs_without_the_sample() -> None:
     # A few no coverage mutants (the self-check sample) do run, against the whole suite. Every
     # sentence that says one never runs or never ran has to name that sample.
-    for sentence in re.split(r"(?<=[.:])\s", _flat()):
+    for sentence in re.split(r"(?<=[.:])(?<!e\.g\.)(?<!i\.e\.)\s", _flat()):
         about_no_coverage = (
             "no coverage" in sentence.lower()
             or "NoCoverage" in sentence
             or "no test reaches" in sentence
         )
-        if about_no_coverage and re.search(r"\bmutant\b[^.]*\bnever (runs|ran)\b", sentence):
+        if about_no_coverage and re.search(r"\bmutant\b.*\bnever (runs|ran)\b", sentence):
             assert "self-check sample" in sentence, sentence
 
 
@@ -146,3 +146,8 @@ def test_guide_names_the_two_statuses_the_console_spells_differently() -> None:
         "`invalid` is `CompileError`, `error` is `RuntimeError`" in _flat()
     )
     assert "these last two" not in _flat()
+
+
+def test_options_table_names_the_sample_beside_not_running_no_coverage_mutants() -> None:
+    # The `--coverage-analysis` row says uncovered mutants are reported without running them.
+    assert "without running them, apart from the self-check sample" in _flat()
