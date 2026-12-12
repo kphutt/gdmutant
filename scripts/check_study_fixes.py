@@ -200,13 +200,13 @@ def judge(
     return {**row, "verdict": "qualifies", "reason": ""}
 
 
-def older_tests(project: Project, folder: Path) -> list[str]:
-    """The folders of the older tests. GUT's own settings name them, since it ran only some of
-    its tests while it moved to Godot 4."""
+def test_folders(project: Project, clone: Path, before: str) -> list[str]:
+    """The folders whose tests count, each ending in "/". GUT's own settings name them, since it
+    ran only some of its tests while it moved to Godot 4."""
     if project.repo == "bitwes/Gut":
-        settings = json.loads((folder / ".gutconfig.json").read_text(encoding="utf-8"))
-        return [name.removeprefix("res://").rstrip("/") for name in settings["dirs"]]
-    return [name.rstrip("/") for name in project.tests if (folder / name).is_dir()]
+        dirs = json.loads(git(clone, "show", f"{before}:.gutconfig.json"))["dirs"]
+        return [name.removeprefix("res://").rstrip("/") + "/" for name in dirs]
+    return list(project.tests)
 
 
 def check(project: Project, commit: str, version: str, clone: Path, work: Path) -> dict[str, str]:
@@ -226,6 +226,10 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
     own = [name for name in own if name.startswith(project.tests)]
     if not own:
         return {"verdict": "dropped", "reason": "the fix only deletes tests"}
+    folders = test_folders(project, clone, f"{commit}^")
+    own = [name for name in own if name.startswith(tuple(folders))]
+    if not own:
+        return {"verdict": "dropped", "reason": "the fix's tests are outside the folders GUT ran"}
     # Every file of the test folder comes along, since a new test may need a new scene.
     mixed = state("before", f"{commit}^")
     whole = {_WHOLE_TEST_FOLDER.match(path)[0] for path in own}  # type: ignore[index]
@@ -233,7 +237,7 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
 
     def older() -> list[Outcomes]:
         folder = state("older", f"{commit}^")
-        return repeat(folder, older_tests(project, folder))
+        return repeat(folder, [name.rstrip("/") for name in folders if (folder / name).is_dir()])
 
     return judge(repeat(state("after", commit), own), repeat(mixed, own), older)
 

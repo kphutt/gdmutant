@@ -241,12 +241,25 @@ def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any) -> None:
     assert whole <= folders and len(whole) == (2 if project.repo == "bitwes/Gut" else 1)
 
 
-def test_guts_older_tests_are_in_the_folders_its_own_settings_name(tmp_path: Path) -> None:
-    gut = next(p for p in csf.PROJECTS if p.repo == "bitwes/Gut")
-    (tmp_path / "test/unit").mkdir(parents=True)
+def test_gut_tests_count_only_in_the_folders_its_own_settings_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = '{"dirs": ["res://tests_4_0", "res://test/new/"], "_dirs": ["res://test/unit/"]}'
-    (tmp_path / ".gutconfig.json").write_text(settings, encoding="utf-8")
-    assert csf.older_tests(gut, tmp_path) == ["tests_4_0", "test/new"]
+
+    def git(clone: Path, *args: str) -> str:
+        if args[0] == "show":
+            assert args == ("show", "abc^:.gutconfig.json")
+            return settings
+        assert args[0] == "diff", "a fix with no test that counts needs no checkout"
+        return "addons/gut/utils.gd\ntest/unit/test_utils.gd\n"
+
+    monkeypatch.setattr(csf, "git", git)
+    gut = next(p for p in csf.PROJECTS if p.repo == "bitwes/Gut")
+    assert csf.test_folders(gut, tmp_path, "abc^") == ["tests_4_0/", "test/new/"]
+    assert csf.check(gut, "abc", "4.0", tmp_path, tmp_path) == {
+        "verdict": "dropped",
+        "reason": "the fix's tests are outside the folders GUT ran",
+    }
 
 
 def test_the_jobs_cover_every_listed_fix_once() -> None:
