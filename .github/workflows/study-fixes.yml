@@ -1,0 +1,84 @@
+name: Check the study's bug fixes
+
+# Runs the tests of each listed bug fix before and after it, for docs/design/bug-finding-study.md.
+# Start it with `gh workflow run study-fixes.yml`. The projects are third-party code, so they run
+# only on the runner and never on a pull request. tests/test_check_study_fixes.py pins this file.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Which project's fixes to check
+        type: choice
+        default: all
+        options:
+          - all
+          - bitbrain/beehave
+          - bitwes/Gut
+          - MikeSchulze/gdUnit4
+          - nathanhoad/godot_dialogue_manager
+
+# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Split the list into jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: plan
+        env:
+          PROJECT: ${{ inputs.project }}
+        run: |
+          matrix=$(python3 scripts/check_study_fixes.py plan docs/data/study-fixes.csv "$PROJECT" 6)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PROJECT: ${{ matrix.project }}
+      GODOT: ${{ matrix.godot }}
+      SKIP: ${{ matrix.skip }}
+      TAKE: ${{ matrix.take }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gdmutant
+          persist-credentials: false
+
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+        with:
+          version: ${{ matrix.release }}
+          use-dotnet: false
+          cache: true
+
+      # Each commit is checked out by the full hash in the list, so a moved branch changes nothing.
+      - name: Check the fixes
+        run: |
+          git clone --quiet --bare "https://github.com/$PROJECT" clone.git
+          mkdir work
+          python3 gdmutant/scripts/check_study_fixes.py check gdmutant/docs/data/study-fixes.csv "$PROJECT" "$GODOT" "$SKIP" "$TAKE" clone.git work fixes.csv
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: study-fixes-${{ matrix.name }}
+          path: fixes.csv
+          if-no-files-found: error
