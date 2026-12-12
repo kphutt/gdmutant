@@ -91,7 +91,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
 | `--timeout <seconds>` | derived from the baseline | Per-mutant test timeout. See [How long a mutant gets](#how-long-a-mutant-gets). |
-| `--coverage-analysis {off,all,per-file}` | `off` | `all` finds the mutants no test reaches before any mutant runs, and reports them as `no coverage` without running them. `per-file` does that and runs every other mutant against only the test files that reach it, which is the setting that saves real time. See [Coverage analysis](#coverage-analysis). |
+| `--coverage-analysis {off,all,per-file}` | `off` | `all` finds the mutants no test reaches before any mutant runs, and reports them as `no coverage` without running them, apart from the self-check sample. `per-file` does that and runs every other mutant against only the test files that reach it, which is the setting that saves real time. See [Coverage analysis](#coverage-analysis). |
 | `--coverage-self-check N\|all` | `3` | How many of coverage analysis's own decisions are re-run against the whole suite to confirm them. `all` checks every mutant both ways. |
 | `--require-clean` / `--no-require-clean` | warn only | Refuse to run on an uncommitted source file. |
 | `--trust-config` | off | Act on `.gdmutant.toml`'s `command`/`godot`/`project` keys (a `project` naming the file's own folder needs no trust). |
@@ -382,8 +382,8 @@ Why these inputs are checked and the others are not:
 `--coverage-analysis all` runs the whole suite once, before any mutant, on a throwaway copy of the
 project with a small marker call in front of each mutated statement. Each marker records that the
 suite reached it. A mutant whose statement no test reached gets the verdict `no coverage`
-(`NoCoverage` in the JSON) and never runs: until that statement runs, the mutant changes nothing,
-so no test could fail because of it. Every other mutant runs the whole suite exactly as with the
+(`NoCoverage` in the JSON) and does not run, apart from the self-check sample (below): until that
+statement runs, the mutant changes nothing, so no test could fail because of it. Every other mutant runs the whole suite exactly as with the
 option off. The default, `off`, is what gdmutant has always done.
 
 - The score does not move. A `no coverage` mutant counts as undetected, like a survivor (the usual
@@ -510,7 +510,9 @@ if it had run. What it shows depends on the settings:
 
 - **`--coverage-analysis off` and `all`**: every mutant that ran used the whole suite, so each
   file is counted once per mutant that ran. The list is then your files ranked by their own time.
-  Under `all`, a mutant on a line no test reaches never ran and is not counted.
+  Under `all`, a mutant on a line no test reaches is not counted: it did not run, apart
+  from the self-check sample, whose whole-suite run is one of the extra runs the estimate leaves
+  out.
 - **`--coverage-analysis per-file`**: each mutant counts only for the files that reach its line, so
   a quick file that many mutants run can outrank a slow file that few do. A mutant re-run against
   the whole suite because its files did not pass alone counts for every file.
@@ -778,9 +780,9 @@ two comes back entirely CRLF.
   from the score), `CompileError` (the mutant didn't parse, or, under GdUnit4 and GUT, Godot
   could not compile it; never counted as killed), or
   `RuntimeError` (the runner failed to execute it, e.g. a Godot crash), or, only with
-  `--coverage-analysis all` or `per-file`, `NoCoverage` (no test reaches it, so it never ran, and it is scored
+  `--coverage-analysis all` or `per-file`, `NoCoverage` (no test reaches it, so it did not run, apart from the self-check sample, and it is scored
   like `Survived`). The console summary and
-  the job summary use different names for these last two: `invalid` is `CompileError`, `error` is
+  the job summary use different names for `CompileError` and `RuntimeError`: `invalid` is `CompileError`, `error` is
   `RuntimeError`. Same counts, same meaning, just spelled differently between the human-facing
   summary and the JSON `status` enum.
 - A `CompileError` mutant carries `statusReason`: Godot's error message for the mutated file (for
