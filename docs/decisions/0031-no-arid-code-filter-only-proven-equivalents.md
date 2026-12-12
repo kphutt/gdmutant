@@ -63,8 +63,8 @@ on purpose where the source cannot say more, and each says where.
 
 - **A1, print call.** An expression statement whose whole expression is a plain (not a method) call to
   `print`, `print_rich`, `print_verbose`, `printerr`, `printraw`, `prints` or `printt`
-  ([global scope](https://docs.godotengine.org/en/stable/classes/class_@globalscope.html)), or to
-  `print_debug` or `print_stack` ([GDScript](https://docs.godotengine.org/en/stable/classes/class_@gdscript.html)).
+  ([global scope](https://docs.godotengine.org/en/stable/classes/class_%40globalscope.html)), or to
+  `print_debug` or `print_stack` ([GDScript](https://docs.godotengine.org/en/stable/classes/class_%40gdscript.html)).
   This is the shape the paper's evidence fits best. One Java mutation tester skips lines that call
   common logging packages by default
   ([`avoidCallsTo`](https://pitest.org/quickstart/maven/)).
