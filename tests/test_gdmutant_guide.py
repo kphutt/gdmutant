@@ -126,16 +126,17 @@ def _flat() -> str:
     return " ".join(_text().split())
 
 
-def test_guide_never_says_a_no_coverage_mutant_never_runs_without_the_sample() -> None:
+def test_guide_never_says_a_no_coverage_mutant_does_not_run_without_the_sample() -> None:
     # A few no coverage mutants (the self-check sample) do run, against the whole suite. Every
-    # sentence that says one never runs or never ran has to name that sample.
-    for sentence in re.split(r"(?<=[.:])(?<!e\.g\.)(?<!i\.e\.)\s", _flat()):
+    # sentence that says one never runs, does not run or did not run has to name that sample.
+    for sentence in re.split(r"(?<=[.])(?<!e\.g\.)(?<!i\.e\.)\s", _flat()):
         about_no_coverage = (
             "no coverage" in sentence.lower()
             or "NoCoverage" in sentence
             or "no test reaches" in sentence
         )
-        if about_no_coverage and re.search(r"\bmutant\b.*\bnever (runs|ran)\b", sentence):
+        does_not_run = r"\bmutant\b.*\b(never|does not|did not) (runs|run|ran)\b"
+        if about_no_coverage and re.search(does_not_run, sentence):
             assert "self-check sample" in sentence, sentence
 
 
