@@ -12,6 +12,10 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [0.1.12] - 2026-12-12
 
+gdmutant 0.1.12 finishes `--coverage-analysis` runs that used to stop with an error: a change with
+nothing to mutate, one whose lines cannot be marked, and one that no test reaches. When a time limit
+stops a run, the error now names the limit and the setting that raises it.
+
 ### Changed
 
 - The guide now says that the few no coverage mutants in the self-check sample do run, against the whole
@@ -39,14 +43,27 @@ All notable changes to gdmutant are recorded here. The format follows
   (`_notification`, a field set to `null`, default parameter values on `_init` and on helpers), and
   says why each is still mutated and scored: no Godot documentation page guarantees a test cannot
   see the change. Scores do not change. A test checks that gdmutant suppresses none of them.
+- When the unmutated suite or the coverage marker run runs past its time limit, the error now
+  names the limit in seconds and says to raise `--timeout` or the `timeout` key in `.gdmutant.toml`.
+  `--help`, the guide and the file `gdmutant init` writes now say that `--timeout` limits those two
+  runs as well as each mutant.
 
 ### Fixed
 
+- A `--coverage-analysis` run no longer stops when no test reaches any of the code being mutated, for
+  example a `--since` change inside a function no test calls. It says so and runs every mutant
+  against the whole suite, as with coverage analysis off, so each one no test catches is reported as
+  survived and not as no coverage. The score is the same either way.
 - A run that stops on an error now prints the GUT runner's warning "warning: test collection was
   non-deterministic. ..." on stderr first, as a finished run does. This covers a baseline error (for
   example coverage analysis that cannot be trusted, after a marker run collected more tests than
   the baseline) and a source file that cannot be written mid-run, a journal or saved baseline that is
   refused, or a source outside the project. The exit code is unchanged.
+- `--save-baseline` now prints the GUT runner's warning on stderr when it writes the saved baseline
+  and when it cannot write it, as it already did when it stops on a baseline error. Stdout and the
+  exit codes are unchanged.
+- A project script in a symlink loop no longer stops a run that writes or reads a `--resume` journal
+  or a saved baseline with a `RuntimeError`.
 - In the GitHub Actions job summary, a file name or a changed line that holds a backtick now shows as
   one code span in the "No coverage" list and in each surviving mutant's heading and change note, as
   the Invalid list already did.
@@ -58,7 +75,6 @@ All notable changes to gdmutant are recorded here. The format follows
   nothing to mutate, such as a `--since` run whose changed lines hold no mutant, now ends with 0
   mutants and a clean exit. A run whose mutants all sit where no marker can go, such as a changed
   `const` line, now runs each of them against the whole suite, as with `--coverage-analysis off`.
-  A run that places markers where no test reaches any of them still stops with the same error.
 
 ## [0.1.11] - 2026-12-11
 

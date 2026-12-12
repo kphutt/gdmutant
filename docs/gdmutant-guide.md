@@ -90,7 +90,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
-| `--timeout <seconds>` | derived from the baseline | Per-mutant test timeout. See [How long a mutant gets](#how-long-a-mutant-gets). |
+| `--timeout <seconds>` | derived from the baseline | Time limit for each mutant's test run. It also limits the unmutated suite and the coverage marker run, which get 600 seconds when it is unset. See [How long a mutant gets](#how-long-a-mutant-gets). |
 | `--coverage-analysis {off,all,per-file}` | `off` | `all` finds the mutants no test reaches before any mutant runs, and reports them as `no coverage` without running them, apart from the self-check sample. `per-file` does that and runs every other mutant against only the test files that reach it, which is the setting that saves real time. See [Coverage analysis](#coverage-analysis). |
 | `--coverage-self-check N\|all` | `3` | How many of coverage analysis's own decisions are re-run against the whole suite to confirm them. `all` checks every mutant both ways. |
 | `--require-clean` / `--no-require-clean` | warn only | Refuse to run on an uncommitted source file. |
@@ -398,8 +398,8 @@ option off. The default, `off`, is what gdmutant has always done.
   reaches those, so they always run the whole suite.
 - The marker run must be clean, or the whole run stops (exit 1) and says which rule failed: every
   test passes, no `SCRIPT ERROR` appears anywhere in the output, the hits file exists and parses,
-  at least one marker fired, and the test count matches the baseline's. Turn the option off to run
-  without it.
+  and the test count matches the baseline's. Turn the option off to run without it. A clean run in
+  which no marker fired does not stop: every mutant then runs against the whole suite.
 - A few `no coverage` mutants (three by default, picked the same way every run) also run against
   the whole suite as a self-check. Each must survive there. If one does not, the map is wrong and
   the run stops (exit 1), naming the mutant and both verdicts. The console summary always says how
@@ -420,7 +420,8 @@ only it reaches is reported as no coverage. gdUnit4 matches an entry against any
 path, so `slow_test` also leaves out `slow_test_extra.gd`.
 
 - The marker run becomes two passes instead of one: the suite forwards, then the same test files in
-  the opposite order. Every clean-run rule above applies to both, plus two more: at least one test
+  the opposite order. The second pass stops the run if no marker fires in it, since one did in the
+  first. Every clean-run rule above applies to both, plus two more: at least one test
   file must open a window, and the number of test files that opened one must match the number the
   run's own report names. A hook that never fires would otherwise make every line look unreached.
 - A line is only run against a chosen few test files when both passes credit it to exactly the same
@@ -453,10 +454,13 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
 Both settings were measured on three real projects before the default was chosen, and the default
 stayed `off`. Two of the three could not run them at all: on one, a test asserts its own project's
 top-level directory list and gdmutant's recorder adds a directory to it, and on the other, tests
-produce Godot runtime errors on purpose, which the marker run refuses to trust. A third way to be
-stopped needs no unusual project at all: run gdmutant on one file whose mutants all sit on lines no
-test reaches, and no marker fires, which reads the same as a recorder that never ran. Every one of
-those refusals is a rule doing its job, and none of them is something the project did wrong.
+produce Godot runtime errors on purpose, which the marker run refuses to trust. Both refusals are a
+rule doing its job, and neither is something the project did wrong.
+
+When no test reaches any of the code being mutated, the run does not stop. It says so and runs every
+mutant against the whole suite, as with coverage analysis off, so you see those mutants as survivors
+and not as `no coverage`. A marker run that recorded nothing cannot show that its recorder worked, so
+gdmutant reports nothing from it.
 
 Where it does run, the two settings behave differently. `all` buys an honest verdict rather than
 speed, and it costs a marker run plus its self-check runs, so it is a small loss on wall-clock
@@ -717,7 +721,8 @@ do, cancelled the parallelism on exactly the mutants that hang: N hanging mutant
 workers, each allowed N times the budget, take as long as running them one at a time.
 
 Setting `--timeout` yourself fixes the budget at that number and turns the second run off. You
-named a number, so gdmutant uses it.
+named a number, so gdmutant uses it. The same number limits the unmutated suite and the coverage
+marker run, so set it higher than your whole suite takes. Unset, those two get 600 seconds.
 
 ### How gdmutant writes to your files
 

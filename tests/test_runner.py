@@ -170,8 +170,10 @@ def test_command_runner_timeout_raises_suite_timeout(tmp_path: Path) -> None:
         "-c",
         "import pathlib, time; time.sleep(5); pathlib.Path('finished').touch()",
     ]
-    with pytest.raises(SuiteTimeout):
+    with pytest.raises(SuiteTimeout) as caught:
         CommandRunner(slow, timeout=0.2).run(str(tmp_path))
+    assert str(caught.value) == "test command exceeded 0.2s"
+    assert caught.value.seconds == 0.2  # the limit that was hit, for the message that names it
     assert not (tmp_path / "finished").exists(), "the command ran out its sleep: never stopped"
 
 

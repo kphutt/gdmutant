@@ -1258,8 +1258,10 @@ def save_baseline(
             _project_scripts(project_dir),
         )
     except OSError as error:
+        _emit_runner_warning(runner)
         print(f"error: cannot write the saved baseline to {path}: {error}", file=sys.stderr)
         return 2
+    _emit_runner_warning(runner)
     mapped = (
         ""
         if state.coverage is None
@@ -1950,9 +1952,10 @@ def _scaffold_config_text(runner: str | None) -> str:
         "tests = \"res://test\"  # the test directory (gdunit4's -a / gut's -gdir)",
         "",
         "# Optional, and never trust-required:",
-        "# timeout = 30  # per-mutant timeout in seconds; left unset, gdmutant derives one from "
-        "the",
-        "# baseline run itself, multiplying the tests' own time and not the framework startup",
+        "# timeout = 600  # seconds allowed for the unmutated suite, the coverage marker run and "
+        "each",
+        "# mutant; left unset, the first two get 600 and gdmutant derives each mutant's limit from",
+        "# the baseline run itself, multiplying the tests' own time and not the framework startup",
         "# require-clean = true  # refuse to run on an uncommitted source file "
         "(default: warn only)",
         '# exclude = ["*_generated.gd", "*/vendor/*"]  # globs to skip when expanding a directory',
@@ -2082,9 +2085,8 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "--timeout",
         type=float,
         default=None,
-        help="per-mutant test-run timeout, in seconds (default: derived from the baseline, "
-        "multiplying only the time its tests took, and re-checking any mutant that runs past "
-        "it)",
+        help="seconds allowed for the unmutated suite, the coverage marker run and each mutant "
+        "(default: 600 for the first two, and derived from the baseline for a mutant)",
     )
     run_parser.add_argument(
         "--json",

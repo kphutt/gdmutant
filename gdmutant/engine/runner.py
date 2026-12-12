@@ -117,7 +117,13 @@ class SuiteTimeout(Exception):
     is a **detection** — the change altered behavior observably — so the loop counts a timeout as
     killed (the schema's ``Timeout`` status), not as an ``error``. Runners raise this instead of
     letting ``subprocess.TimeoutExpired`` leak, so the engine stays subprocess-agnostic.
+
+    `seconds` is the limit that was hit, so a message that stops a run can name it.
     """
+
+    def __init__(self, message: str, seconds: float) -> None:
+        super().__init__(message)
+        self.seconds = seconds
 
 
 class CompileFailed(RuntimeError):
@@ -343,8 +349,9 @@ class RunWarning(Protocol):
     error, or a source, journal or saved baseline it cannot use), which can come before any
     measurement and after some, and before the runner has run at all (a refused journal or saved
     baseline), so it must return, not raise, then, whatever state the runner is in. A run refused
-    before that (an unreadable source, a bad ``--project``) does not call it, and
-    ``--save-baseline`` calls it only when it stops on a baseline error.
+    before that (an unreadable source, a bad ``--project``) does not call it. ``--save-baseline``
+    calls it once the baseline is measured, on its exit that writes the file and its exit that
+    cannot, and when it stops on a baseline error.
 
     Unlike a per-mutant error, this **never** changes the mutation score or the exit code — it flags
     a condition the operator should investigate (e.g. `GutRunner`'s non-determinism canary: test
@@ -405,7 +412,7 @@ class CommandRunner:
             # A mutation-induced hang is a detection, not a crash — surface it distinctly so the
             # engine tallies Timeout (killed), not error. `run_bounded` has already killed
             # the child process by the time it raises.
-            raise SuiteTimeout(f"test command exceeded {budget:g}s") from expired
+            raise SuiteTimeout(f"test command exceeded {budget:g}s", budget) from expired
         except FileNotFoundError as error:
             # On Windows this arrives with .filename == None (see `with_filename`), so the CLI's
             # missing-executable hint would otherwise fall back to a generic placeholder instead of
