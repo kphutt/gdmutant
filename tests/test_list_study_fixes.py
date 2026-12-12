@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -28,11 +29,19 @@ def test_a_candidate_changes_the_source_and_a_test(files: list[str], expected: b
     assert study.changes_source_and_tests(DEMO, files) is expected
 
 
+@pytest.mark.parametrize("folder", ["test/unit", "test/ported_to_4/unit", "tests_4_0"])
+def test_gut_tests_from_its_move_to_godot_4_count(folder: str) -> None:
+    gut = next(project for project in study.PROJECTS if project.repo == "bitwes/Gut")
+    files = ["addons/gut/logger.gd", f"{folder}/test_gut.gd"]
+    assert study.changes_source_and_tests(gut, files)
+
+
 @pytest.mark.parametrize(
     ("project_file", "expected"),
     [
         (GODOT_4, "4.7"),
         ("config_version=5\n", "4"),
+        ('config_version=5\nconfig/features=PackedStringArray("1.0", "4.2")\n', "4.2"),
         ("config_version=4\n", None),
         ("", None),
     ],
@@ -43,7 +52,9 @@ def test_the_godot_version_comes_from_the_project_file(
     assert study.godot_version(project_file) == expected
 
 
-@pytest.mark.parametrize("title", ["Fix a", "Parser: Fixing a", "fixed a", "Bugfix/a", "a crash"])
+@pytest.mark.parametrize(
+    "title", ["Fix a", "Parser: Fixing a", "fixed a", "Bugfix/a", "a crash", "regression in a"]
+)
 def test_a_title_that_names_a_fix_is_kept(title: str) -> None:
     assert study.verdict(title, "4.7") == ("to check", "")
 
@@ -63,7 +74,7 @@ def test_a_dropped_candidate_says_why(title: str, godot: str | None, reason: str
 def _history(monkeypatch: pytest.MonkeyPatch, *files: str, project_file: str | None) -> None:
     def git(clone: Path, *args: str) -> str:
         if args[0] == "log":
-            assert args[-1] == DEMO.pinned
+            assert args[-1] == DEMO.pinned and {"--no-merges", "--no-renames"} <= set(args)
             return "\x1e" + "\x1f".join(
                 ("a" * 40, "2026-01-02", "Fix a", "\n\n" + "\n".join(files))
             )
@@ -92,6 +103,32 @@ def test_a_project_with_no_candidate_fails(monkeypatch: pytest.MonkeyPatch) -> N
     _history(monkeypatch, "README.md", project_file=GODOT_4)
     with pytest.raises(SystemExit, match="no candidate at all"):
         list(study.candidates(DEMO, Path("demo.git")))
+
+
+def test_a_git_command_that_fails_stops_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 128, "", "not a repository")
+
+    monkeypatch.setattr(study.subprocess, "run", run)
+    with pytest.raises(SystemExit, match="not a repository"):
+        study.git(Path("demo.git"), "log")
+    # Without this setting git quotes a name outside ASCII, so its ending no longer matches.
+    assert "core.quotePath=false" in commands[0]
+
+
+def test_the_script_writes_one_row_for_each_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = dict.fromkeys(study.COLUMNS, "x")
+    monkeypatch.setattr(study, "candidates", lambda project, clone: iter([row]))
+    output = tmp_path / "fixes.csv"
+    assert study.main(["clones", str(output)]) == 0
+    with output.open(encoding="utf-8", newline="") as file:
+        assert list(csv.DictReader(file)) == [row] * len(study.PROJECTS)
+    assert study.main([]) == 2
 
 
 def test_the_committed_list_follows_the_rule() -> None:
