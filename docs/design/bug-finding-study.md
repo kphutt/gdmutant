@@ -53,6 +53,13 @@ Candidates: beehave first, then GUT, gdUnit4 and Godot Dialogue Manager. GUT and
 
 Commit the full list of candidates and the rule to the repo before running anything, the checks in this rule included. Every candidate appears in the results, with the reason for any that drop out.
 
+The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`scripts/list_study_fixes.py`](../../scripts/list_study_fixes.py) holds the rule that made it. These readings of the rule were also fixed before any run:
+
+- A fix is a commit whose title names one. The list misses a fix whose title doesn't say so.
+- The fix's test must run and fail before the fix. A test file that doesn't load there doesn't count, because it shows a missing function, not a caught bug.
+- The older tests are the project's whole test folder as it stood before the fix, and every one must pass.
+- Before the fix, after it, and the older tests each run three times, and all three runs must agree.
+
 ## Part 1. Could a mutant have pointed at the bug?
 
 No AI is needed, and it runs on GitHub's runners.
@@ -143,4 +150,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 
 ## Changes
 
-None yet.
+- 2026-12-12, before any run: added the candidate list and the four readings of the rule under "The bugs".
