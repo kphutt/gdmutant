@@ -38,8 +38,12 @@ the report as `Ignored`.
 ### What the shapes cost here
 
 Measured on 2026-12-11 with gdmutant's own mutant generator (`generate_mutants`, the code behind
-`--dry-run`). No test ran. A mutant counts for a shape when its start lies inside that shape's
-statement or function.
+`--dry-run`). No test ran. Each row counts every mutant the generator makes, statement deletions
+included, whose start (line and column) lies inside that shape's node in gdtoolkit's parse tree: the
+expression statement for A1, A2 and A4, the whole function for A5, and the function or `get`/`set`
+block for A6. A mutant inside two shapes, such as a `print` call in `_ready`, counts in both rows.
+The last row counts each mutant once if any listed row holds it. A3 has no row, since the source
+cannot tell a project logger apart.
 
 | Shape (defined below) | GUT v9.7.1, `addons/gut` (86 files, 8,799 mutants) | Godot demo projects, tag 4.2-31d1c0c (329 files, 16,606 mutants) |
 |---|---|---|
@@ -48,7 +52,7 @@ statement or function.
 | A4 signal wiring | 94 (1.1%) | 150 (0.9%) |
 | A5 `_ready` body | 284 (3.2%) | 1,375 (8.3%) |
 | A6 trivial accessor | 111 (1.3%) | 31 (0.2%) |
-| Any of the above | 621 (7.1%) | 1,671 (10.1%) |
+| Any of the above, each mutant once | 557 (6.3%) | 1,533 (9.2%) |
 
 The repo's own corpus and the bundled example (26 mutants) have none. Sources:
 [GUT v9.7.1](https://github.com/bitwes/Gut/tree/v9.7.1) and
@@ -73,7 +77,7 @@ on purpose where the source cannot say more, and each says where.
   [`test.gd`](https://github.com/bitwes/Gut/blob/v9.7.1/addons/gut/test.gd#L2389)), so a deleted
   error report is a gap a test can catch.
 - **A3, project logger.** A method call on the project's own logger. It cannot be told from the
-  source alone. GUT's logger is `_lgr` (88 call lines), and the demos use `Log.print_log`. The
+  source alone. GUT's logger is `_lgr` (123 statement lines in `addons/gut` start with `_lgr.`), and the demos use `Log.print_log`. The
   paper's rule, a name starting with `log`, would also match GDScript's `log()`, which is the
   natural logarithm.
 - **A4, signal wiring.** An expression statement calling `connect` or `disconnect`, bare or as a
