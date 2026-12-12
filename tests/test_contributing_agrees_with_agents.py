@@ -1,5 +1,6 @@
 """CONTRIBUTING.md links AGENTS.md for what it used to copy and states the same mutation rule."""
 
+import importlib.util
 import re
 from pathlib import Path
 
@@ -9,6 +10,13 @@ _AGENTS = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
 _README = (_ROOT / "README.md").read_text(encoding="utf-8")
 _MUTATION_CMD = "uv run python scripts/check_mutation_baseline.py"
 
+_spec = importlib.util.spec_from_file_location(
+    "check_backlog", _ROOT / "scripts" / "check_backlog.py"
+)
+assert _spec is not None and _spec.loader is not None
+_FENCES = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_FENCES)
+
 
 def _slug(heading: str) -> str:
     # GitHub's anchor for a heading: lower case, punctuation dropped, spaces to hyphens.
@@ -17,20 +25,9 @@ def _slug(heading: str) -> str:
 
 def _heading_slugs(text: str) -> set[str]:
     """The anchors of the headings in `text`. A `#` line inside a fenced code block is a comment,
-    not a heading, so it is skipped. A fence closes only on its own character, at least as long as
-    the line that opened it."""
-    slugs: set[str] = set()
-    fence = ""
-    for line in text.split("\n"):
-        stripped = line.strip()
-        if fence:
-            if re.fullmatch(re.escape(fence[0]) + f"{{{len(fence)},}}", stripped):
-                fence = ""
-        elif opener := re.match(r"(`{3,}|~{3,})", stripped):
-            fence = opener.group(1)
-        elif found := re.match(r"#{1,6} (.+)$", line):
-            slugs.add(_slug(found.group(1)))
-    return slugs
+    not a heading, so the repo's own fence reader blanks those lines first."""
+    found = re.findall(r"^#{1,6} (.+)$", _FENCES.outside_fences(text), re.M)
+    return {_slug(heading) for heading in found}
 
 
 def test_a_hash_comment_in_a_code_block_is_not_read_as_a_heading() -> None:
@@ -47,6 +44,8 @@ def test_a_shorter_or_different_fence_line_does_not_close_a_code_block() -> None
     assert _heading_slugs(other_character) == {"real", "after"}
     longer_close = "## Real\n\n```\n# Inside\n`````\n\n## After\n"
     assert _heading_slugs(longer_close) == {"real", "after"}
+    indented = "## Real\n\n```\n    ```\n# Inside\n```\n\n## After\n"
+    assert _heading_slugs(indented) == {"real", "after"}
 
 
 def test_it_links_the_non_goals_and_the_heading_exists() -> None:
