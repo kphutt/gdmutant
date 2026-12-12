@@ -55,12 +55,15 @@ def reuse_key(
     plan's files did not pass on their own (`covering_test_files`): a run looking a verdict up
     before it knows passes true, and so only reuses a verdict its plan's files decided alone."""
     tests = covering_test_files(coverage, plan, selected, set_passes=set_passes)
+    # `set_passes` is recorded only where it picks the covering files, so a value that cannot
+    # change them cannot change the key either.
+    decides = set_passes or coverage is not CoverageAnalysis.PER_FILE or plan.files is None
     files = None if plan.files is None else sorted(source_key(f, project_dir) for f in plan.files)
     kept = {name: value for name, value in settings.items() if name not in _LEFT_OUT}
     kept |= {"gdmutant": gdmutant_version, "godot-version": godot_version}
     record = {
         "mutant": mutant_key(project_dir, mutant),
-        "plan": _plan_entry(plan) | {"files": files, "set_passes": set_passes},
+        "plan": _plan_entry(plan) | {"files": files, "set_passes": decides},
         "tests": run_identity(project_dir, {}, {}, tests)["scripts"],
         **run_identity(project_dir, {mutant.path: source}, kept, scripts),
     }

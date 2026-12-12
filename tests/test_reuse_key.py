@@ -207,6 +207,30 @@ def test_the_godot_version_is_the_one_passed_in_not_the_settings_one(tmp_path: P
     assert _key(root, settings=settings) == _key(root)
 
 
+@pytest.mark.parametrize(
+    ("coverage", "plan"),
+    [
+        (CoverageAnalysis.OFF, WHOLE_SUITE),
+        (CoverageAnalysis.ALL, WHOLE_SUITE),
+        (PER_FILE, WHOLE_SUITE),
+        (CoverageAnalysis.OFF, MutantPlan(files=("tests/test_calc.gd",))),
+    ],
+)
+def test_set_passes_leaves_the_key_alone_where_it_cannot_change_the_covering_files(
+    tmp_path: Path, coverage: CoverageAnalysis, plan: MutantPlan
+) -> None:
+    root = _project(tmp_path)
+    keys = {_key(root, coverage=coverage, plan=plan, set_passes=passes) for passes in (True, False)}
+    assert len(keys) == 1
+
+
+def test_set_passes_changes_the_key_where_it_changes_the_covering_files(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    plan = MutantPlan(files=(str(root / "tests/test_calc.gd"),))
+    keys = {_key(root, coverage=PER_FILE, plan=plan, set_passes=passes) for passes in (True, False)}
+    assert len(keys) == 2
+
+
 # --- the covering test files -------------------------------------------------------------------
 
 
@@ -505,6 +529,11 @@ def test_words_that_only_look_like_loads_do_not_fall_back(tmp_path: Path) -> Non
         "Expression",
         "ConfigFile",
         "change_scene_to_file",
+        "load_resource_pack",
+        "load_extension",
+        "add_resource_format_loader",
+        "ResourceFormatLoader",
+        "ClassDB",
     ],
 )
 def test_each_name_that_loads_at_run_time_takes_every_script(tmp_path: Path, name: str) -> None:
@@ -598,6 +627,45 @@ def test_escapes_that_spell_a_name_or_cannot_be_read_fall_back(
     files = {
         "start.gd": f"extends Node\nvar s = {literal}\n",
         "a.gd": "class_name \u30a2\nextends Node\n",
+        "other.gd": "extends Node\n",
+    }
+    assert _reached(tmp_path, files) == _everything(tmp_path, files)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'var s = load("enemy.glb")',
+        'var s = preload("skin.material")',
+        'var s = load("level.TSCN")',
+        'var s = load("res://enemy.glb")',
+        'var s = load("lib/a.GD")',
+        'var s = load("lib/a.gd.import")',
+        'var s = ResourceLoader.load("data.json")',
+        'var s = load("A2")',
+    ],
+)
+def test_a_followed_load_of_anything_but_a_gd_path_takes_every_script(
+    tmp_path: Path, line: str
+) -> None:
+    files = {
+        "start.gd": f"extends Node\n{line}\n",
+        "lib/a.gd": "class_name A2\nextends Node\n",
+        "other.gd": "extends Node\n",
+    }
+    assert _reached(tmp_path, files) == _everything(tmp_path, files)
+
+
+@pytest.mark.parametrize(
+    "extends",
+    ['extends "lib/a.GD"', 'extends "scene.tscn"', 'class_name B extends "x.glb"', 'extends "A2"'],
+)
+def test_an_extends_path_that_is_not_a_gd_path_takes_every_script(
+    tmp_path: Path, extends: str
+) -> None:
+    files = {
+        "start.gd": f"{extends}\n",
+        "lib/a.gd": "class_name A2\nextends Node\n",
         "other.gd": "extends Node\n",
     }
     assert _reached(tmp_path, files) == _everything(tmp_path, files)

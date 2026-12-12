@@ -5,8 +5,15 @@ with a literal path (``ResourceLoader.load`` too), an ``extends`` path, any name
 is a project ``class_name``, and every autoload in ``project.godot``. It repeats from each script
 it reaches. Wherever it cannot tell from the text what gets loaded, it gives up and answers with
 every project script, so a missed dependency can never keep a stale verdict. That covers a load
-whose path is not one literal, a path to a scene or other resource, a ``uid://`` path, a name
+whose path is not one literal, a loaded or extended path that is not a ``.gd`` script, a name
 that loads from a value known only at run time (`_RISKY`), and a script it cannot parse.
+
+A string that is not a loaded or extended path can only reach a loader through a variable or a
+call, and each of those falls back already, so such a string is followed only when it is a
+project class name or ends in ``.gd`` (which can only add files), and falls back when it looks
+like any other path. A name that is not in `_RISKY` and is not a project class cannot load
+anything. `_RISKY` is the one list a missing entry would narrow, so it names every engine call
+that loads a script or resource from a path or a value, or hands out an object that can.
 """
 
 from __future__ import annotations
@@ -42,6 +49,11 @@ _RISKY = _LOADS | {
     "Expression",
     "ConfigFile",
     "change_scene_to_file",
+    "load_resource_pack",
+    "load_extension",
+    "add_resource_format_loader",
+    "ResourceFormatLoader",
+    "ClassDB",
 }
 
 #: Path endings that name a scene, a resource or a script the walk cannot read.
@@ -120,11 +132,17 @@ class ScriptWalk:
         if path.suffix != ".gd":
             raise _Unresolved
         tree = self._tree(path)
-        followed = _followed_loads(tree)
+        followed, paths = _followed_loads(tree)
         found: set[Path] = set()
         for token in tree.scan_values(lambda value: isinstance(value, Token)):
             if "STRING" in token.type:
                 text, escaped = _unquote(token)
+                if id(token) in paths:
+                    # A path Godot loads: only an unescaped ``.gd`` path is followed.
+                    if escaped or not text.endswith(".gd"):
+                        raise _Unresolved
+                    found |= _resolve(text, path.parent, self._root)
+                    continue
                 edges = self._string_edges(text, path.parent)
                 if escaped and edges:  # spelled with escapes: not trusted to be read right
                     raise _Unresolved
@@ -149,11 +167,20 @@ class ScriptWalk:
         return set()
 
 
-def _followed_loads(tree: Tree[Token]) -> set[int]:
+def _followed_loads(tree: Tree[Token]) -> tuple[set[int], set[int]]:
     """The ids of the name tokens of each ``load("...")``, ``preload("...")`` and
-    ``ResourceLoader.load("...")`` call with one literal path, which `_edges` then follows
-    through that string. Every other use of those names falls back."""
+    ``ResourceLoader.load("...")`` call whose first argument is one literal, and the ids of the
+    string tokens Godot reads as a path: those literals and each ``extends`` string. Every other
+    use of those names falls back."""
     followed: set[int] = set()
+    paths = {
+        id(child.children[0])
+        for statement in tree.find_pred(
+            lambda node: node.data in ("extends_stmt", "classname_extends_stmt")
+        )
+        for child in statement.children
+        if isinstance(child, Tree) and child.data == "string"  # the grammar has no raw extends
+    }
     for call in tree.find_pred(lambda node: node.data in ("standalone_call", "getattr_call")):
         callee, *arguments = call.children
         names = callee.children if isinstance(callee, Tree) else [callee]
@@ -165,7 +192,8 @@ def _followed_loads(tree: Tree[Token]) -> set[int]:
             and arguments[0].data in ("string", "rstring")
         ):
             followed |= {id(name) for name in names}
-    return followed
+            paths.add(id(arguments[0].children[0]))
+    return followed, paths
 
 
 def _declared_classes(tree: Tree[Token]) -> list[str]:
