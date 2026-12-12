@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 
 from gdmutant.engine.explain import (
+    _CONTEXT_EXPLAIN,
     _EXPLAIN,
+    _FALLBACK,
     ASSERT_SECTION,
     ENUM_SECTION,
     _block,
@@ -65,9 +67,12 @@ def test_no_explanation_says_whether_a_test_runs_the_line() -> None:
     """A survivor alone does not say whether any test reached its line: with coverage analysis off,
     one on a line no test runs reads the same."""
     reference = [text for s in SURVIVOR_REFERENCE.values() for _, text in s]
-    texts = [gap for gap, _, _ in _EXPLAIN.values()] + reference
+    explanations = [*_EXPLAIN.values(), _FALLBACK, *_CONTEXT_EXPLAIN.values()]
+    texts = [text for explanation in explanations for text in explanation] + reference
     assert len(texts) > len(_EXPLAIN)
-    claim = re.compile(r"\btests?\s+(runs?|reach(es)?|execut\w+)\b|\bthey run\b", re.IGNORECASE)
+    claim = re.compile(
+        r"\b(tests?|they|suite)\s+(runs?|reach(es)?|executes?|exercises?)\b", re.IGNORECASE
+    )
     # "where a test can reach it" is advice about the fix, not a claim about the suite, and does not
     # match.
     assert [text for text in texts if claim.search(text)] == []
