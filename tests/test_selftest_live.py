@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from canary_check import assert_no_canary, assert_no_canary_on_stderr
 from gdtoolkit.parser import parser as gdscript_parser
 from launch_budget import COUNTER, in_ci, live_group, live_verdict
 from live_ahead import Ahead
@@ -326,6 +327,7 @@ def _run_gdmutant(project: Path, extra: list[str], out: Path) -> dict:
         f"gdmutant exited {completed.returncode}\n--- stdout ---\n{completed.stdout}\n"
         f"--- stderr ---\n{completed.stderr}"
     )
+    assert_no_canary_on_stderr(completed.stderr)
     return json.loads(out.read_text(encoding="utf-8"))
 
 
@@ -480,6 +482,7 @@ def test_gut_crash_safety_never_reports_a_false_survivor_at_n_gt_1(tmp_path: Pat
                 f"(tests={result.tests}, failures={result.failures}, errors={result.errors})"
             )
 
+    assert_no_canary(runner)
     AHEAD.say(f"\n[GUT crash-safety probe] real GUT branch: {branch}")
     # The one outcome that must never happen: a clean pass off the healthy suite alone.
     assert result is None or result.failed, (
@@ -655,6 +658,7 @@ def test_gut_runtime_script_error_is_never_a_silent_pass(tmp_path: Path) -> None
         GutRunner(test_dir="res://gut_test_script_error_probe", godot=str(_GODOT))
     )
     result = runner.run(str(project))
+    assert_no_canary(runner)
     assert result.failed, (
         "GUT reported a PASS for a runtime SCRIPT ERROR whose aborted-call default happened to "
         f"satisfy the test's own assertion — a false survivor: {result}"
@@ -1040,6 +1044,7 @@ def test_the_marked_corpus_passes_its_tests_exactly_as_before(
         project = _marker_project(tmp_path, f"{runner_name}-{marked}", {}, marked)
         results[marked] = runner.run(str(project))
         hits[marked] = _marker_hits(project)
+    assert_no_canary(runner)
     plain, marked_result = results[False], results[True]
     assert plain.passed, plain.detail
     assert (marked_result.tests, marked_result.failures, marked_result.errors) == (
@@ -1197,6 +1202,7 @@ def _gdmutant(
     done = subprocess.run(
         cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=1800, check=False
     )
+    assert_no_canary_on_stderr(done.stderr)
     report = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
     return done, report
 
@@ -1626,16 +1632,19 @@ def _per_file_run(
     whether its kill was trusted, and how many marked lines the two passes disagreed about.
     """
     source = (project / target).read_text(encoding="utf-8")
-    return engine_run(
+    live = _live_runner(runner, tests)
+    result = engine_run(
         str(project),
         str(project / target),
         source,
-        _live_runner(runner, tests),
+        live,
         ADAPTER,
         coverage=CoverageAnalysis.PER_FILE,
         marker=GDScriptMarker(godot=_GODOT_EXE),
         self_check=self_check,
     )
+    assert_no_canary(live)
+    return result
 
 
 def _skip_without(runner: str) -> None:
@@ -1688,17 +1697,19 @@ def _split_per_file(runner: str, tmp_path: Path) -> tuple[MutationRun, list[str]
         test_dir = "res://" + next(iter(tests)).split("/")[0]
         project = _fixtures(tmp_path, f"share-{runner}", runner)
         messages: list[str] = []
+        live = _live_runner(runner, test_dir)
         result = engine_run(
             str(project),
             str(project / "split.gd"),
             (project / "split.gd").read_text(encoding="utf-8"),
-            _live_runner(runner, test_dir),
+            live,
             ADAPTER,
             coverage=CoverageAnalysis.PER_FILE,
             marker=GDScriptMarker(godot=_GODOT_EXE),
             self_check=0,
             progress=messages.append,
         )
+        assert_no_canary(live)
         return result, messages
 
     return _once(("split per-file", runner), make)
@@ -1900,7 +1911,9 @@ def _run_order(project: Path, runner: str, test_dir: str) -> list[str]:
     Linux, and a fixture that needs one file to run before another has to know which way round it
     will be on the machine it is running on.
     """
-    result = _live_runner(runner, test_dir).run(str(project))
+    live = _live_runner(runner, test_dir)
+    result = live.run(str(project))
+    assert_no_canary(live)
     return [Path(suite.name.split(".")[0]).stem for suite in result.suites]
 
 
@@ -2013,17 +2026,19 @@ def test_a_map_that_drops_the_file_that_kills_a_mutant_is_caught_loudly(
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
     project = _fixtures(tmp_path, f"blind-{runner}", runner)
+    live = _live_runner(runner, test_dir)
     with pytest.raises(CoverageSelfCheckFailed) as caught:
         engine_run(
             str(project),
             str(project / "split.gd"),
             _SPLIT,
-            _live_runner(runner, test_dir),
+            live,
             ADAPTER,
             coverage=CoverageAnalysis.PER_FILE,
             marker=_Blindfolded("test_earlier.gd", f"{test_dir}/test_under.gd"),
             self_check=None,
         )
+    assert_no_canary(live)
     assert "gave 'survived'" in str(caught.value)
     assert "running it against the whole suite gave 'killed'" in str(caught.value)
     # And the project was left exactly as it was.
@@ -2049,7 +2064,9 @@ def _split_baseline(runner: str, tmp_path: Path) -> tuple[SuiteResult, dict[str,
         project = _fixtures(tmp_path, f"budget-{runner}", runner)
         live = _live_runner(runner, test_dir, imported=False)
         live.prepare(str(project))
-        return live.run(str(project)), tests
+        result = live.run(str(project))
+        assert_no_canary(live)
+        return result, tests
 
     return _once(("split baseline", runner), make)
 
