@@ -2190,7 +2190,7 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "needs files in your real user:// that no test creates is refused with a message saying "
         "so, instead of being scored wrongly: make the suite create them, or pass --jobs 1. "
         "Bounded by your cores/RAM and disk: each worker gets a full copy of the project except "
-        "every .git. Pass "
+        "every .git and any link that can't be followed. Pass "
         "'auto' instead of a number to "
         "pick a worker count from your CPU count and hold off starting another worker while the "
         "system is already under load (POSIX only, via the load average make -l uses; always "
