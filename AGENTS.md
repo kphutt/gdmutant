@@ -293,16 +293,21 @@ Closes #377
 
 1. `git fetch origin`, then branch from `origin/main`.
 2. Find the last sync, the newest commit titled `chore(backlog): sync to <hash>`. List the PRs merged
-   since, and read each one's `Closes:` line from its squash commit body. Then, for each open row
-   whose Next step says the next backlog step finds a PR closed unmerged, run
-   `gh pr list --state closed --search "<ID> in:title is:unmerged"` (REST form:
-   `gh api -X GET search/issues -f q='repo:kphutt/gdmutant is:pr is:closed is:unmerged <ID> in:title'`).
+   since, and read each one's `Closes:` line from its squash commit body. Then list the PRs closed
+   unmerged since that sync's commit date:
+   `gh pr list --state closed --search "is:unmerged closed:>=<YYYY-MM-DD>" --json number,title,body --limit 200`
+   (REST form:
+   `gh api -X GET search/issues -f q='repo:kphutt/gdmutant is:pr is:closed is:unmerged closed:>=<YYYY-MM-DD>'`).
+   Keep, with a script, each one whose title names the ID of a row still open once the merged PRs'
+   rows are archived.
 3. Move each closed row to the top of the archive, with the PR number and the full commit hash. For an
    outside contributor's PR, also credit them by @handle in What wrapped up. A PR with no `Closes:`
-   line at all is a finding: report it in the sync PR body. For each PR closed unmerged that step 2
-   found, copy the Decision or Deferred line in its body into `gdmutant-notes.md` and archive the row
-   as its Next step says, with the PR number and the PR's head commit
-   (`gh pr view <n> --json headRefOid`) where a merged PR's commit hash goes. Drop each archived row's ID from its
+   line at all is a finding: report it in the sync PR body. For each PR step 2 kept whose body
+   holds a Decision or Deferred line, while no open PR carries the row's ID in its title, copy that
+   line into `gdmutant-notes.md` and make the move the row's Next step or Done when names for that
+   outcome (archive it, archive it as declined, or park it in On hold), citing the PR number and the
+   PR's head commit (`gh pr view <n> --json headRefOid`) where a merged PR's commit hash goes. List
+   any other PR step 2 kept in the sync PR body, and change nothing for it. Drop each archived row's ID from its
    feature's Rows cell. For each feature whose Done when now holds, ask the maintainer to confirm it
    in the PR's "Features for review" list, and hold the PR until they do. In the same PR, add its
    line under `## Features done` in `gdmutant-notes.md` (the date, the feature name, the IDs of the
