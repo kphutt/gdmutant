@@ -58,29 +58,12 @@ jobs:
           PY
 
       # `release: published` fires before publish.yml has uploaded to the index, and the action
-      # installs the pinned version from there. Wait for it, so the run does not fail on a race.
+      # installs the pinned version from there. Wait until pip itself can install it, so the run
+      # does not fail on a race: the index page pip reads can lag behind PyPI's other pages.
       - name: Wait for the pinned release to reach the index
         env:
           VERSION: ${{ steps.pin.outputs.version }}
-        run: |
-          python - <<'PY'
-          import os
-          import sys
-          import time
-          import urllib.request
-
-          version = os.environ["VERSION"]
-          url = f"https://pypi.org/pypi/gdmutant/{version}/json"
-          for attempt in range(40):
-              try:
-                  urllib.request.urlopen(url, timeout=30).close()
-                  print(f"gdmutant {version} is on the index")
-                  sys.exit(0)
-              except OSError as exc:
-                  print(f"attempt {attempt + 1}: {exc}")
-              time.sleep(60)
-          sys.exit(f"gdmutant {version} never reached the index")
-          PY
+        run: python scripts/check_published_package.py --version "$VERSION" --attempts 40 --delay 60
 
       - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

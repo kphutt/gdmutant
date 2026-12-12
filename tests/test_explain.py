@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from gdmutant.engine.explain import (
+    _CONTEXT_EXPLAIN,
+    _EXPLAIN,
+    _FALLBACK,
     ASSERT_SECTION,
     ENUM_SECTION,
     _block,
@@ -18,6 +22,7 @@ from gdmutant.engine.explain import (
 )
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.spans import Span
+from gdmutant.engine.survivor_reference import SURVIVOR_REFERENCE
 
 
 def _mutant(op: str, original: str, replacement: str, line: int = 2, col: int = 6) -> Mutant:
@@ -35,9 +40,9 @@ _GOLDEN_COMPARISON = """\
       2 |     if _major > other._major:
         |               ^  changed  >  to  >=: every test still passed
 
-  gap    Your tests pass whether this says `>` or `>=`. They run this
-         line, but never with an input the two decide differently, so what
-         this comparison decides is untested.
+  gap    Your tests pass whether this says `>` or `>=`. No test checks
+         this line with an input the two decide differently, so what this
+         comparison decides is untested.
 
   risk   Passing here is false confidence, not proof. A later refactor or
          merge that changes this comparison slips through green. If it has
@@ -56,6 +61,28 @@ def test_render_matches_the_golden_block_exactly() -> None:
     src = ["func is_greater(other):", "\tif _major > other._major:"]
     m = Mutant("V.gd", Span(2, 12, 2, 13), "comparison", ">", ">=")
     assert "\n".join(render_survivor(m, src)) == _GOLDEN_COMPARISON
+
+
+def test_no_explanation_says_whether_a_test_runs_the_line() -> None:
+    """A survivor alone does not say whether any test reached its line: with coverage analysis off,
+    one on a line no test runs reads the same."""
+    reference = [text for s in SURVIVOR_REFERENCE.values() for _, text in s]
+    explanations = [*_EXPLAIN.values(), _FALLBACK, *_CONTEXT_EXPLAIN.values()]
+    texts = [text for explanation in explanations for text in explanation] + reference
+    assert len(texts) > len(_EXPLAIN)
+    claim = re.compile(
+        r"\b(tests?|they|suite)\s+(runs?|reach(es)?|executes?|exercises?)\b", re.IGNORECASE
+    )
+    # "where a test can reach it" is advice about the fix, not a claim about the suite, and does not
+    # match.
+    assert [text for text in texts if claim.search(text)] == []
+
+
+def test_the_removed_not_explanation_says_the_branch_is_unchecked() -> None:
+    assert _EXPLAIN["logical-not"][0] == (
+        "Your tests pass whether this condition is negated or not. No test checks this branch "
+        "with the condition both ways."
+    )
 
 
 def test_full_block_shows_code_caret_and_enclosing_func() -> None:
@@ -154,7 +181,7 @@ def test_survivor_report_fields_reuse_the_same_narrative_as_the_console_block() 
     m = _mutant("comparison", ">", ">=")
     description, status_reason = survivor_report_fields(m)
     gap, risk, start = (
-        "Your tests pass whether this says `>` or `>=`. They run this line, but never with an "
+        "Your tests pass whether this says `>` or `>=`. No test checks this line with an "
         "input the two decide differently, so what this comparison decides is untested.",
         "Passing here is false confidence, not proof. A later refactor or merge that changes this "
         "comparison slips through green. If it has a right answer, no test guards it.",

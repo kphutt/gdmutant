@@ -1548,6 +1548,13 @@ def test_run_help_is_unchanged_by_the_top_level_epilog() -> None:
     assert "Quickstart" not in sub.choices["run"].format_help()
 
 
+def test_the_jobs_help_names_what_a_worker_copy_leaves_out() -> None:
+    sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    text = next(a for a in sub.choices["run"]._actions if "--jobs" in a.option_strings).help
+    assert text is not None and text.startswith("evaluate N mutants in parallel")
+    assert "except every .git and any link that can't be followed" in text
+
+
 def test_parser_defaults() -> None:
     # The parsed Namespace pins each argument's default (public API — a mutant that drops or nulls
     # a default is caught here).
