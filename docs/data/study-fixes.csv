@@ -1,0 +1,711 @@
+project,commit,date,godot,verdict,reason,fix_word
+bitbrain/beehave,4de23ea109d4b0198a5d8adf42a5c867f99d63b0,2026-07-06,4.7,dropped,the title does not name a fix,
+bitbrain/beehave,3d0b744aa56262fac4b3df25397b34a75b6576d2,2026-07-06,4.7,dropped,the title does not name a fix,
+bitbrain/beehave,9bef3736c5b4617b1b3a0821e4c75dd76b60c667,2025-12-02,4.5,to check,,Fix
+bitbrain/beehave,2f6c7c0878df2bc4d0873fc9736a422a8cf35a56,2025-05-02,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,7d30a8e5a170e3a7d32ab84fe59f80628ff222a9,2025-04-25,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,6d6d1905ae2c05a4ee665479ec689dcdf3e0d0f8,2025-04-25,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,2be16dbdd04dd835b763c3cb4108a24cbfe55e25,2025-04-20,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,d75656ae5ddfc58cec037ceeb8c6f1c76ab119f1,2025-04-19,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,b7e334af6a474853761961d3ed36e8a632235dd3,2025-04-14,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,499d974a9a46f10ae13bb80d166455295f490b4b,2025-04-10,4.4,dropped,the title does not name a fix,
+bitbrain/beehave,320f6d2695a9ea944e49a58e62b796fdfc1acfab,2025-03-01,4.3,dropped,the title does not name a fix,
+bitbrain/beehave,f80784d57fc1e3a25bdbb89a56e0633b40c8e205,2024-06-22,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,2e51a717a5c947658b0e5f3ea41519e1e746082c,2024-04-23,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,f5e92157e199ca4ace837df2700cbad53b281b60,2024-04-16,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,f8771082fda6facaceb927a78e87fb40278690a8,2024-02-08,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,c95040ffa7899a2d1d91cbbaa85a44892c2ce829,2024-01-10,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,53cc6d6ca23d684ad5a3bac055156fbd3cdd40d5,2024-01-07,4.2,to check,,bug
+bitbrain/beehave,32d456ae664cbdf18c6f40ec2f4e72eb49cfc517,2024-01-06,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,8228d42609c23fd77d2b7233d9c425c8a0c4b49c,2023-12-04,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,d607a201b2c74fc52a30a7a8a6f3aab77fc3e145,2023-12-04,4.2,to check,,bug
+bitbrain/beehave,b4f477e53217a6b1cf2ef2c7bfcd8dc1b5a8c277,2023-12-02,4.2,to check,,Fix
+bitbrain/beehave,1acf5499a659faaee65320c10691a9ab8444ff84,2023-11-17,4.2,to check,,fix
+bitbrain/beehave,ac045a5b3a2643411486bb2ab3ac7b0d7221fe2a,2023-11-17,4.2,to check,,bug
+bitbrain/beehave,fbf4b655faf3d670e1de75855eb6a12397965cd6,2023-11-13,4.2,dropped,the title does not name a fix,
+bitbrain/beehave,25b8e4834833c550c141bf1da6fb3a0f0df0726f,2023-10-14,4.1,dropped,the title does not name a fix,
+bitbrain/beehave,d8269d1023410be23a6c664358b5232e88c7db6f,2023-10-14,4.1,dropped,the title does not name a fix,
+bitbrain/beehave,f8912cf58fa7162267fd89ae48cbd59013348c07,2023-10-01,4.1,to check,,fixed
+bitbrain/beehave,78b89ff0fd7430eadd0170ba9ec355bab0b19f3e,2023-08-29,4.1,dropped,the title does not name a fix,
+bitbrain/beehave,f07d16967c548a756a4da179393bbc61b2846c78,2023-08-21,4.1,dropped,the title does not name a fix,
+bitbrain/beehave,977b98900d7056812e195bc8c67eec312764d1ac,2023-08-20,4.1,to check,,fixes
+bitbrain/beehave,f99d88e36ff6d2634394437ed97917195136fa32,2023-05-21,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,8c385aca855600e6ffb95a98035ff1d5b4c923aa,2023-03-02,4.0,to check,,bug
+bitbrain/beehave,8f51e9b430d442930526d9c7a80e94a71cd4b26f,2023-02-28,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,c625acf6efd1c5ff4a900d5c160742fb6ee6e665,2023-02-28,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,2d60ab4e5c8815c17633f95cf675222e34e531a0,2023-02-21,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,ebcd24d0300522192e8c76ee8d7c06e817b06aae,2023-02-17,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,5cdcf6f8d08946a0c1653ba79726802b79512400,2023-02-15,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,3a416b2b5cec252ebba786e98cd0a10b67733be0,2023-01-28,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,474ac0a56610c8451c7ea810d7ba795db2122dba,2023-01-28,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,8dfa4a1fb652f37238ef134f63fb7246cead4300,2023-01-27,4.0,dropped,the title does not name a fix,
+bitbrain/beehave,dca91f10bf70f98622d5fed286f5fd221205b91c,2023-01-26,4.0,dropped,the title does not name a fix,
+bitwes/Gut,cf45f668709d988346e766afee916d4169a9283b,2026-08-18,4.6,dropped,the title does not name a fix,
+bitwes/Gut,70263408b0240ee162d6eb550d8217aab15d3c99,2026-06-22,4.6,dropped,the title does not name a fix,
+bitwes/Gut,c737df638c1d4b422b51f4af30035feeedadbcf5,2026-06-22,4.6,dropped,the title does not name a fix,
+bitwes/Gut,8590082b11697b8dd876a5a9072e5bfd7e98781d,2026-06-19,4.6,dropped,the title does not name a fix,
+bitwes/Gut,0951a3a3b44c41eb15840541dd49e2fb9d53dd87,2026-03-11,4.6,dropped,the title does not name a fix,
+bitwes/Gut,8ceae01f5a98340a7c73c1e94dd6fdf2cdaaac7c,2026-03-11,4.6,dropped,the title does not name a fix,
+bitwes/Gut,071753755a7fc2d57f0277b7c02a0423a01be953,2026-03-08,4.6,dropped,the title does not name a fix,
+bitwes/Gut,1217e9873ba7122791ab300e840611dd60fe2e04,2026-03-04,4.6,dropped,the title does not name a fix,
+bitwes/Gut,9f3edeb19df664ad32c369353d8d62dbb7b80673,2026-02-19,4.6,dropped,the title does not name a fix,
+bitwes/Gut,a198095aba79c599d1ae57a3028ac21ee18ee809,2026-02-19,4.6,dropped,the title does not name a fix,
+bitwes/Gut,a0f3de68faec49f01009bea26befa8d77814e348,2025-11-24,4.5,to check,,fix
+bitwes/Gut,c8fa82126d16bd915fb0b51a101582b20e77f7ef,2025-11-22,4.5,dropped,the title does not name a fix,
+bitwes/Gut,ebf010a24cf9d1067941f2ac8a151694244f40c1,2025-10-16,4.5,dropped,the title does not name a fix,
+bitwes/Gut,b366b70c3e1d5e5a34741f44ef6fd862610b9fe0,2025-10-08,4.5,dropped,the title does not name a fix,
+bitwes/Gut,6508fa77dc39b31fb4c962c1df329e7020faa1e1,2025-10-06,4.5,dropped,the title does not name a fix,
+bitwes/Gut,b099d312816dfc80a8de2f4a353c259316a8c0d2,2025-09-16,4.5,dropped,the title does not name a fix,
+bitwes/Gut,9cdba73c7651e997840fddc034537bb6ce3cff60,2025-09-05,4.4,to check,,fix
+bitwes/Gut,8a76ae8aa506646fa5b0b45c0adcbd980536c44f,2025-07-11,4.4,to check,,fix
+bitwes/Gut,4ac61c2709e403a6c953e24c8efab3e9965cef50,2025-07-09,4.4,dropped,the title does not name a fix,
+bitwes/Gut,ded7a878d6515bdf5a9ace992a0dee93cdd77df9,2025-05-28,4.3,dropped,the title does not name a fix,
+bitwes/Gut,2d706354cbb7d6521107b98b001d0a3a2256d652,2025-05-27,4.3,dropped,the title does not name a fix,
+bitwes/Gut,9494bb75f661dc08f986b88ee3490d54bc669288,2025-05-27,4.3,dropped,the title does not name a fix,
+bitwes/Gut,12ac1f284f65142e7438c52ea06370ab05c12d6a,2025-05-01,4.3,dropped,the title does not name a fix,
+bitwes/Gut,c665e0faebe2fcd4b456c9cd919c95c2c4e17fc8,2025-04-24,4.3,dropped,the title does not name a fix,
+bitwes/Gut,c465468e2d67b54921b900419bcf8f8761acde52,2025-04-17,4.3,dropped,the title does not name a fix,
+bitwes/Gut,b686426fee818b19144082c86f89c1365819bd96,2025-04-17,4.3,dropped,the title does not name a fix,
+bitwes/Gut,4b9a7ab082aaba37cb4d56b2e355e7805b55d178,2025-04-10,4.3,to check,,fixed
+bitwes/Gut,64e58f3797cb398ba2641bdbc0251b1100be92f8,2025-01-15,4.3,dropped,the title does not name a fix,
+bitwes/Gut,8bc304f4f9cbf40ccf516e2e2595390b77b83800,2025-01-12,4.3,dropped,the title does not name a fix,
+bitwes/Gut,e53505d80a4aebf896b1adf1c30b577ff8fabd6e,2025-01-11,4.3,dropped,the title does not name a fix,
+bitwes/Gut,09fbde3d7513bc526963da6da5d44a379ac3019b,2025-01-11,4.3,dropped,the title does not name a fix,
+bitwes/Gut,11cbfc3fde2756e09a37bf85e5131f1dffd77d23,2024-12-05,4.3,dropped,the title does not name a fix,
+bitwes/Gut,817e65cccf5795f3bc0d0a4dc4c4cb5be9cb1eae,2024-11-29,4.3,dropped,the title does not name a fix,
+bitwes/Gut,b88fcdf52a8db6a51ec88133398fba0faa258bc1,2024-11-29,4.3,dropped,the title does not name a fix,
+bitwes/Gut,26e0a80da156af1515d63032f5cf0bd4048609f0,2024-08-03,4.2,dropped,the title does not name a fix,
+bitwes/Gut,351544651d88af947ff1749cb6a4bedff83a0afc,2024-08-01,4.2,dropped,the title does not name a fix,
+bitwes/Gut,3f7ac3acc6863d90ee80f225b8108acddd09eed9,2024-07-26,4.2,dropped,the title does not name a fix,
+bitwes/Gut,6fc7c17eade9e422497795ae3067666f02fc70c8,2024-07-24,4.2,dropped,the title does not name a fix,
+bitwes/Gut,e26457601d23e1e665e63490ddc80bc1ab0dcf83,2024-07-24,4.2,to check,,fixed
+bitwes/Gut,61e9dbf532c639cda1a967c84feed54a4825441f,2024-07-18,4.2,dropped,the title does not name a fix,
+bitwes/Gut,ceaf58f800f1e740ecb27b80b0fadb49db2db6c5,2024-07-16,4.2,dropped,the title does not name a fix,
+bitwes/Gut,2c061c9c8b391d7ec0653ab51f412baeff5fbba8,2024-07-09,4.2,to check,,Bugfix
+bitwes/Gut,bb45afdf67fa9b488d42f56198cafdb6b4fd96f4,2024-06-25,4.2,dropped,the title does not name a fix,
+bitwes/Gut,874dddcd8c9aeebe94e117da1f276867874af93c,2024-06-21,4.2,dropped,the title does not name a fix,
+bitwes/Gut,bf2c09fbfc007c944f58ad879dadc1c31a86d724,2024-06-14,4.2,dropped,the title does not name a fix,
+bitwes/Gut,f5dd27ab908124f3ff6e56c96d571148ac5da75d,2024-06-11,4.2,dropped,the title does not name a fix,
+bitwes/Gut,4f9653ed2d23eff1c4fb2012e44fd1f72cefe88e,2024-06-10,4.2,to check,,Fix
+bitwes/Gut,97b24ff9f3a09905e8b0717bf8beea0a9751b4fc,2024-06-07,4.2,dropped,the title does not name a fix,
+bitwes/Gut,5dc6f07116f47e67682bc3114e6171eaac462c98,2024-05-31,4.2,dropped,the title does not name a fix,
+bitwes/Gut,c9b2c83a83d6582a8f49c5658fa9e47f66690de5,2024-05-31,4.2,dropped,the title does not name a fix,
+bitwes/Gut,afe4882031f831c9c66b686f612cc801fef528fb,2024-05-29,4.2,dropped,the title does not name a fix,
+bitwes/Gut,8167e874c89e994b0fad9d41a0b096f0005c68e3,2024-05-10,4.2,dropped,the title does not name a fix,
+bitwes/Gut,1ac05f19db51a879113a86c8811a85dfe5e60ba1,2024-05-10,4.2,dropped,the title does not name a fix,
+bitwes/Gut,ac23d67c704fd813edcc68e211f2ba159903f65f,2024-02-26,4.2,dropped,the title does not name a fix,
+bitwes/Gut,479c992bd5c04e5139bd75b4fdc946e207dec3d4,2024-02-04,4.2,to check,,fix
+bitwes/Gut,6b53b8b506ce963e62d027c2566b25d7aff4ad4b,2024-01-26,4.2,to check,,fixed
+bitwes/Gut,a4b7e0068d4ba79a93db0cda651b26590a095cba,2024-01-25,4.2,dropped,the title does not name a fix,
+bitwes/Gut,5b9f4b09ef76d60b844a504cdabbfae8fc9d095d,2024-01-24,4.2,dropped,the title does not name a fix,
+bitwes/Gut,6ea6e21cf36d9755d9ad429b7146ca88f24866a7,2024-01-16,4.2,to check,,bug
+bitwes/Gut,87f049a09822a057b97eab45b5d686507c1b4cb4,2024-01-16,4.2,to check,,Fix
+bitwes/Gut,f3f76ee9a42cf7a54080013256a2030750f47942,2024-01-14,4.2,dropped,the title does not name a fix,
+bitwes/Gut,c8b5a7b7b4671f31e4d1067a0cf3d0c680d04f85,2024-01-13,4.2,dropped,the title does not name a fix,
+bitwes/Gut,f7c5491d25def5ef4ff9a4c08628eb7303b6b195,2023-11-26,4.1,dropped,the title does not name a fix,
+bitwes/Gut,80f6f9663ccdbc108ec55da2d39e2456b68be840,2023-11-22,4.1,dropped,the title does not name a fix,
+bitwes/Gut,6def18e7b03f7b959278e05cd867d2639d75b01f,2023-11-21,4.1,to check,,fix
+bitwes/Gut,fccb72b695f9016b7b682b5fe896e35910f4e4ce,2023-07-30,4.1,to check,,fixes
+bitwes/Gut,01d233f73ce01e1864d03579db8083d17daa5997,2023-07-15,4.1,dropped,the title does not name a fix,
+bitwes/Gut,770c4049955cac4ec7b98d1d4009f04f951396e1,2023-07-15,4.1,to check,,Fix
+bitwes/Gut,cb13a6ffd11bf7f70d836c0042d0b0891e6db3ac,2023-07-07,4.1,dropped,the title does not name a fix,
+bitwes/Gut,3e63af8ce42c9a258dffa9677d8921b171746522,2023-07-06,4.1,dropped,the title does not name a fix,
+bitwes/Gut,a42c1e0b368e23f0bf8eb3ffcbb3775fc213fa05,2023-05-24,4.0,dropped,the title does not name a fix,
+bitwes/Gut,4d18eca8de75335bdd5eca9d94076c14deb9ba1c,2023-05-23,4.0,dropped,the title does not name a fix,
+bitwes/Gut,a0513afb5a4ef2938b77734131040b8339df846f,2023-05-21,4.0,to check,,Fixes
+bitwes/Gut,6e8dca6bca15bf25dd87631d3acdd197e126156f,2023-03-12,4.0,dropped,the title does not name a fix,
+bitwes/Gut,d1ee2eaf33a145d6e61301453cf0c48c0cf1e025,2023-03-03,4.0,dropped,the title does not name a fix,
+bitwes/Gut,eaf2062a1a91353ca62a864fb4118b5c23ae43a1,2023-03-01,4.0,to check,,fixes
+bitwes/Gut,f78065725dbcb3bc767999b4ce70aeb242e9554f,2023-02-27,4.0,to check,,fixes
+bitwes/Gut,fc12c5f36f17e25b61a86c8d120ff03db0c65c16,2023-02-25,4.0,dropped,the title does not name a fix,
+bitwes/Gut,981a6aba323dc3ab8bd2dc634156133fcd0cab87,2023-02-25,4.0,to check,,fix
+bitwes/Gut,7beabefbda7fd5c1d3f4f3656979a5a76f42d44c,2023-02-22,4.0,to check,,fix
+bitwes/Gut,1e844923be84b08b49a898a25322485592945304,2023-02-12,4.0,dropped,the title does not name a fix,
+bitwes/Gut,75a7702a45f875666bbd79f290e6279ee076d8d0,2022-12-05,4.0,dropped,the title does not name a fix,
+bitwes/Gut,def36207ba6f6b419cdf4f300526098b93a59a70,2022-12-05,4.0,dropped,the title does not name a fix,
+bitwes/Gut,15ce8d0449cb02675b81022625051b3992360ea1,2022-11-27,4.0,dropped,the title does not name a fix,
+bitwes/Gut,b1eaf4f94b4d658c1e25ace04105833c4612db00,2022-11-23,4.0,dropped,the title does not name a fix,
+bitwes/Gut,c5a702aedefb106ac46202eb2616d8cbd0f5d96e,2022-11-23,4.0,to check,,fix
+bitwes/Gut,5f18bb972677c0368993d9fcb54db7e25c367810,2022-10-09,4.0,dropped,the title does not name a fix,
+bitwes/Gut,e3754bd47808f559e26780b25ea9c2dd68fa691d,2022-10-01,4.0,dropped,the title does not name a fix,
+bitwes/Gut,15a5836e1ef68895297d3e2a80207ab053f8f3a0,2022-09-30,4.0,dropped,the title does not name a fix,
+bitwes/Gut,39fb02c78e8bbaeb9623aa27a49ff89c1ce6dd26,2022-09-26,4.0,dropped,the title does not name a fix,
+bitwes/Gut,2361362dce705af34551fe7dfe79c71bf2947492,2022-09-21,4.0,to check,,Fix
+bitwes/Gut,ee2b927f318b6452217da7fb6d4d08eab00cfaba,2022-08-30,4.0,dropped,the title does not name a fix,
+bitwes/Gut,f3ad2ee0cc957c1b682bf19d29d522a54769716b,2022-08-30,4.0,dropped,the title does not name a fix,
+bitwes/Gut,75fef3b09cf2aef4cbd465f916016e2b0f8f3c0c,2022-08-24,4.0,dropped,the title does not name a fix,
+bitwes/Gut,4369d177b5a63fc3784c399c8b5ddbe60fd65e73,2022-08-20,4.0,to check,,crashes
+bitwes/Gut,d075ad4e36c820b967e29baf6a24182b5d09e5b3,2022-08-17,4.0,dropped,the title does not name a fix,
+bitwes/Gut,ac3d98ca7201f76863f53729b896c8dc4db4018f,2022-08-16,4.0,dropped,the title does not name a fix,
+bitwes/Gut,31148b0f4b3e82ace4314e78fe8bdbd3fc9d876b,2022-08-15,4.0,dropped,the title does not name a fix,
+bitwes/Gut,f28e7d52edfeef3daaf6c70c14d1371b97a2e582,2022-08-04,4.0,dropped,the title does not name a fix,
+bitwes/Gut,6157ab6086aafb1d371e437e88845d9a4046a297,2022-08-04,4.0,dropped,the title does not name a fix,
+bitwes/Gut,143b67bfd68aafc06b562e271bc68a3984baf945,2022-08-03,4.0,dropped,the title does not name a fix,
+bitwes/Gut,14e8e660bd9d1319a47f11c63e7efca0cb26b4e1,2022-07-31,4.0,to check,,bug
+bitwes/Gut,6ff954c7a75826f7d62071a97e9a64e079e8a4d1,2022-07-30,4.0,dropped,the title does not name a fix,
+bitwes/Gut,86dcc705a589e5d90ac703562940a25a8a2acb70,2022-06-21,,dropped,the title does not name a fix,
+bitwes/Gut,644f57936ddfff9f169044f7c2242874f54b2b7e,2022-06-21,,dropped,the title does not name a fix,
+bitwes/Gut,f78e7457853a0efcd76611d41b72c1fd261170e6,2022-06-21,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,8818a9e765345a99295add2ce1c39d0a1da9bed2,2022-06-12,,dropped,the title does not name a fix,
+bitwes/Gut,794b3c00c55fc8cda49c74837a9b539429ec85e8,2022-05-21,,dropped,the title does not name a fix,
+bitwes/Gut,3ab859d2e1defb33a8d21c55e94eff8eaa7c100c,2022-05-09,,dropped,the title does not name a fix,
+bitwes/Gut,56e9147d385055e42b72ddb7ca171b951c05091c,2022-05-04,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,48775e3cb4b0871edbbca6d88876607d7c3cd9be,2022-04-22,,dropped,the title does not name a fix,
+bitwes/Gut,d6dc8669b869e8319fb425def384089208bdd9b1,2022-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,9e6bc8ace545bf681ff3b3110a934c8e8e6a42ba,2022-01-17,,dropped,the title does not name a fix,
+bitwes/Gut,b862af18f0bcc7d0f70142e52febcce688a201ea,2022-01-17,,dropped,the title does not name a fix,
+bitwes/Gut,afc8245b51711e5ff2167a7dfd8631ce2eca7d66,2022-01-17,,dropped,the title does not name a fix,
+bitwes/Gut,83cdecd007409ff6980062029941bc7303554ebe,2022-01-05,,dropped,the title does not name a fix,
+bitwes/Gut,6b03544f4b9db597f0924370a68233b2601e58ed,2021-12-27,,dropped,the title does not name a fix,
+bitwes/Gut,053c3040820b0401281505421a5977c8bf31cdf3,2021-12-02,,dropped,the title does not name a fix,
+bitwes/Gut,dcfb57f84ee74a3799d23c224c9b9ea1619677dd,2021-12-02,,dropped,the title does not name a fix,
+bitwes/Gut,886300f565ee127c9eae53c5b9fb9aacee2cedd6,2021-12-02,,dropped,the title does not name a fix,
+bitwes/Gut,c221f7584170ecc630067e0b67b597c8a2fe8c4f,2021-11-30,,dropped,the title does not name a fix,
+bitwes/Gut,49f6e6e58d534a7144cf1cfd5ba3efa0bc5ae57b,2021-10-25,,dropped,the title does not name a fix,
+bitwes/Gut,613aaa7f0068ab0334b31783472641fe5b1bf0c3,2021-10-20,,dropped,the title does not name a fix,
+bitwes/Gut,a54f5a4e6847559aa0adb97e1bb016728add84dd,2021-10-19,,dropped,the title does not name a fix,
+bitwes/Gut,0c0e51fa4f55599ec78edc98af7190a583e4e2f1,2021-10-19,,dropped,the title does not name a fix,
+bitwes/Gut,461359269174f8d772c0fb9cdd0981ab71bcd559,2021-10-18,,dropped,the title does not name a fix,
+bitwes/Gut,358ca215d26da762062398d7cd05ca6776e89461,2021-10-18,,dropped,the title does not name a fix,
+bitwes/Gut,6de693ee39aac6ab37ce26ce5b8d33ccb7100339,2021-09-22,,dropped,the title does not name a fix,
+bitwes/Gut,f867df6b2626f0701725e3c2c2e615cca85b60a9,2021-08-31,,dropped,the title does not name a fix,
+bitwes/Gut,2025c13e7ef16b8442e5dbb4e2373941460439a2,2021-08-30,,dropped,the title does not name a fix,
+bitwes/Gut,31f5f91b328a03f8193e3141b303fe5092d00419,2021-08-26,,dropped,not a Godot 4 project at this commit,fixes
+bitwes/Gut,3e360286518e1c797fb7c79999433ed5915328f9,2021-02-15,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,5b6583acc24c6b24c232a65f56fd967f1588acc7,2021-02-14,,dropped,the title does not name a fix,
+bitwes/Gut,1715fce1668cedda2a821c189ebccea92eb2bd44,2021-02-09,,dropped,the title does not name a fix,
+bitwes/Gut,f8ce32409cb053ac65e4042c240539e701feabda,2020-11-30,,dropped,the title does not name a fix,
+bitwes/Gut,875abe2dc383209eb86b9593cf4218460bfec885,2020-11-02,,dropped,the title does not name a fix,
+bitwes/Gut,161f7727d18c31f8f5d3aced14919708bf297e30,2020-11-02,,dropped,not a Godot 4 project at this commit,Fixes
+bitwes/Gut,9baa7342776f687735982b74db1b599710171f3d,2020-11-02,,dropped,not a Godot 4 project at this commit,Fixes
+bitwes/Gut,b4baace3c36285d3654d3c09dfa24b95929301ad,2020-11-02,,dropped,the title does not name a fix,
+bitwes/Gut,f273642e30bd99b1e1b3e8ff5b03fb4aca9a1e10,2020-11-02,,dropped,the title does not name a fix,
+bitwes/Gut,557493eab3e4df187ea26c09064d30c9f92b83d8,2020-10-08,,dropped,the title does not name a fix,
+bitwes/Gut,a09051019d3cca4b8b1c04809a0aac2fb64c044b,2020-10-02,,dropped,the title does not name a fix,
+bitwes/Gut,d7de6aa2d1d90cf1e7229459d5595c6ac68c7b45,2020-10-02,,dropped,the title does not name a fix,
+bitwes/Gut,be0338e9e859b849b4db2e2e2d90a2aae7a79157,2020-10-01,,dropped,the title does not name a fix,
+bitwes/Gut,df4eb3cd39a667f3e0fe013bf4b6a1e1fbe2fa90,2020-10-01,,dropped,the title does not name a fix,
+bitwes/Gut,6873ee62905490892a065775594ea02b20bf44be,2020-09-30,,dropped,the title does not name a fix,
+bitwes/Gut,ac150eb37adcb77f99b38d6d4a91761df2c40d2c,2020-09-28,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,7866e14e63955728fa6049475ec892c4d76eb7a8,2020-09-25,,dropped,not a Godot 4 project at this commit,Fixes
+bitwes/Gut,e512ab21a19a12d48267d0fec8f7ba2a3cce1bb5,2020-09-20,,dropped,the title does not name a fix,
+bitwes/Gut,91c6b522eb6e6dd9dc87efb86127c0a950e1318b,2020-09-16,,dropped,not a Godot 4 project at this commit,Fixes
+bitwes/Gut,080c5f0a6eb54ed382ce840fe847b457c28e9dbb,2020-06-24,,dropped,the title does not name a fix,
+bitwes/Gut,775c194303ced11ae6da7cc7efe5f1d69b482143,2020-05-13,,dropped,the title does not name a fix,
+bitwes/Gut,7759117faef5fef93e7004761e42b854ee95df14,2020-03-30,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,92582942e706daa96dbf9de2e5218be73c566928,2020-02-14,,dropped,not a Godot 4 project at this commit,fixed
+bitwes/Gut,255fdc45295858ce6011dfd3ea540394a8afea81,2020-02-14,,dropped,the title does not name a fix,
+bitwes/Gut,d89add71b6dbaa6e3bae4458ede4bdc443ec69ac,2020-02-13,,dropped,the title does not name a fix,
+bitwes/Gut,7a1be4e9a59b7e8e4dbf137d9249dd05b55a37cd,2020-02-13,,dropped,the title does not name a fix,
+bitwes/Gut,51137f83e9bf48cdcc617c06a9e095c173e2760f,2020-02-08,,dropped,the title does not name a fix,
+bitwes/Gut,05ca5c1eb02a0530257838a39926e30b68b58a05,2020-02-07,,dropped,the title does not name a fix,
+bitwes/Gut,c8d2f1cebab6cee609c7b30a5c585fdf91b0ada2,2020-02-05,,dropped,the title does not name a fix,
+bitwes/Gut,beda2ee10f348441a7dde4acc354636b45506573,2020-02-03,,dropped,the title does not name a fix,
+bitwes/Gut,c32026782ef222aac1c3caec3cfb670879cb93fa,2020-02-03,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,0d151ac4b76dac80c002710d25ee118733dcecf3,2020-02-02,,dropped,the title does not name a fix,
+bitwes/Gut,c884d9dc3d89f812eae858e64083150221bc61e8,2020-02-02,,dropped,the title does not name a fix,
+bitwes/Gut,505fcb854a5fedac1994ee41f0b5a862a11626ec,2020-02-02,,dropped,the title does not name a fix,
+bitwes/Gut,059fa972bec312e6333b6c840d13db07166a3041,2020-02-02,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,cfe68b3299df5ad5d1d4ffc16abd793556de81f0,2020-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,7bf23d4f7fb2d40e2ce2e6932c37cbfeb1dec6a9,2020-01-17,,dropped,not a Godot 4 project at this commit,fixed
+bitwes/Gut,e0f9cdf800a112f71e1ff46fc3bc0c8e4dc29065,2020-01-17,,dropped,the title does not name a fix,
+bitwes/Gut,87fb64824d4e454e495d4976622472e36740f6ca,2019-12-21,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,b0331f04fdb5001346fff983ac9c0ba23bbf846c,2019-11-16,,dropped,the title does not name a fix,
+bitwes/Gut,2612419b9a63b0f9716f68b171f2b01ce468849f,2019-11-16,,dropped,the title does not name a fix,
+bitwes/Gut,e220f13af387496479796b1e3ad6ea77baea0183,2019-11-16,,dropped,the title does not name a fix,
+bitwes/Gut,05be59a13ecc1ac13763db7b50eb2e0a9e8a9ecb,2019-10-19,,dropped,the title does not name a fix,
+bitwes/Gut,bf78bc16f1740684816a269b0733b31d8eb2c287,2019-10-19,,dropped,the title does not name a fix,
+bitwes/Gut,3e47760f3b69ef18e2cc02ce5afe9284ad2aa883,2019-10-19,,dropped,the title does not name a fix,
+bitwes/Gut,1f11f07f17da2cbe6c50bcdd58b6b14115ae9abb,2019-10-13,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,94652685b9c2020c2ebdb80a7f1a1b888bdb5088,2019-10-13,,dropped,not a Godot 4 project at this commit,fixed
+bitwes/Gut,066587dd66d7ed50c9ce16742a199123b4fa3c7b,2019-05-28,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,4c7b38fbb87cacbdb07ed3a47d61403ee50bcd8d,2019-05-26,,dropped,the title does not name a fix,
+bitwes/Gut,108ae13f4c2c5614c03b46ad58bd693f8ab09513,2019-05-26,,dropped,the title does not name a fix,
+bitwes/Gut,0d25ff451d73fdcf6f062cc90d2391c26be18fed,2019-05-25,,dropped,the title does not name a fix,
+bitwes/Gut,c5e2f00b8266c1dadca4b818df906e68aee29ae7,2019-05-24,,dropped,the title does not name a fix,
+bitwes/Gut,5642567b83fbf55b30f1735e9d7fb9019a9efd49,2019-03-16,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,7974880a28ba6597ca7c53b2b8ab7660641704ef,2019-03-15,,dropped,not a Godot 4 project at this commit,fixing
+bitwes/Gut,28be35857d2732572f8e578cc9ec822a26baa2bd,2019-03-10,,dropped,the title does not name a fix,
+bitwes/Gut,7008e89d927535b0885a017d2c1ce5d19bfb9e5a,2019-03-09,,dropped,the title does not name a fix,
+bitwes/Gut,9c1714aa3607e89acadeabff0065483f9179a2e2,2019-03-05,,dropped,the title does not name a fix,
+bitwes/Gut,79f88b911b7597a5c8f67d980d67abefec274fd4,2019-03-05,,dropped,the title does not name a fix,
+bitwes/Gut,38f50c36b42326364582870f65a4b2dd03c1e58e,2019-03-04,,dropped,the title does not name a fix,
+bitwes/Gut,dc15450414d3072d4908010caaf590b414bb7718,2019-03-03,,dropped,the title does not name a fix,
+bitwes/Gut,e62fb39dff118e24d39b1c477f78d684290d98d9,2019-03-02,,dropped,the title does not name a fix,
+bitwes/Gut,4c3267d867d0f0f60798ac707c3330f271ce1715,2019-03-02,,dropped,the title does not name a fix,
+bitwes/Gut,a8b63654532483342ba9d4c618829036d609b9d6,2019-03-02,,dropped,the title does not name a fix,
+bitwes/Gut,0eecc6673b916b7ff42eae6e6992472422fe359d,2019-02-28,,dropped,the title does not name a fix,
+bitwes/Gut,0d345bfd83d8f6b2df309c8e8f96d74af553d13a,2019-02-26,,dropped,the title does not name a fix,
+bitwes/Gut,527c0ccae6b807af190b52150f6e2a42d91665c3,2019-02-26,,dropped,the title does not name a fix,
+bitwes/Gut,fb5bc6109545b01e8a4c86233d026b40541db580,2019-02-26,,dropped,the title does not name a fix,
+bitwes/Gut,f0c2cbec1e62f46fad396e448ca56e1e03adebf1,2019-02-25,,dropped,the title does not name a fix,
+bitwes/Gut,beafe35404ad82e8569d8d12594aa8a86bd91f2b,2019-02-25,,dropped,the title does not name a fix,
+bitwes/Gut,48ff518f67b7f8b4cc02f5b91781cc0a5f4fc4d8,2019-02-24,,dropped,the title does not name a fix,
+bitwes/Gut,3e8872e58d50790b5848979721ca10291d1d9c3c,2019-02-01,,dropped,the title does not name a fix,
+bitwes/Gut,7660778129451eeb16928aedc28d38e9c3c02e1b,2019-01-26,,dropped,the title does not name a fix,
+bitwes/Gut,a5444662f0dd19065cab47b7510edb2775759d77,2019-01-26,,dropped,the title does not name a fix,
+bitwes/Gut,23746d58bd614971b8c6e34150b41e8008e28011,2019-01-26,,dropped,the title does not name a fix,
+bitwes/Gut,9582cb75df669820a4ccca8db908070167dd4bc6,2019-01-25,,dropped,the title does not name a fix,
+bitwes/Gut,309390d21a70d567c3cf861e7986f0c5d1a36a60,2019-01-25,,dropped,the title does not name a fix,
+bitwes/Gut,df96b414451e6cb8a393a77330a77ffd765c8052,2019-01-25,,dropped,the title does not name a fix,
+bitwes/Gut,359bb41f03b0a1daadeff3d4b17808bd1b464060,2019-01-25,,dropped,the title does not name a fix,
+bitwes/Gut,6a29fc745cc3a898ef63a5d7bf59d0c84711ea2e,2019-01-25,,dropped,the title does not name a fix,
+bitwes/Gut,1965cb733edd44a083387bd04c79d0a558af7a7b,2019-01-24,,dropped,not a Godot 4 project at this commit,Fix
+bitwes/Gut,06b74f82077d21a10f6dcee6b7bcf8adaec58e6d,2019-01-23,,dropped,the title does not name a fix,
+bitwes/Gut,34a616e023d9f51dc23cb386a2e3ec65a464bdb0,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,bfdfa71662d54f4888baf8e6ee356fe17e89fba1,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,7846f05212f23d6f0782a6e4e1fd529d55d9c574,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,4982d2eaceb4ccd73e9ee171c75e75806853c416,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,a08c8b286c2d8f99b8f337cbbc4e50a77f59f00c,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,4a6116c19eb48a911b19cda0d0b8409134244f21,2019-01-21,,dropped,the title does not name a fix,
+bitwes/Gut,10b8d388d9a1f7a03e492897c50ab30e6b4e8f0d,2019-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,77759af3dd00c8c37c68694b21f85d4a39da97f5,2019-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,2b31c00da899d594a3b2cc746056700dc519ae3e,2019-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,5a25df82e331ba84107029b65aa9d2d7cd5e57b7,2019-01-20,,dropped,the title does not name a fix,
+bitwes/Gut,475933940497ac141494e3b8dcb2f84d93d3e202,2018-12-09,,dropped,the title does not name a fix,
+bitwes/Gut,d728487d9dbf48111f2a42dcaf83f0643f5ba41d,2018-12-05,,dropped,the title does not name a fix,
+bitwes/Gut,aab1256dd40e0454f7ebeaa37740110d3d2f626e,2018-12-03,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,3d915065f113911c25d809b72ed6efe7274ee03d,2018-12-03,,dropped,the title does not name a fix,
+bitwes/Gut,7f7f79c97ebae59e72778935c73afa0aa4c01e1f,2018-12-03,,dropped,the title does not name a fix,
+bitwes/Gut,0f7b989ecd901c16f9309d7f741accdaee9d8d2f,2018-12-02,,dropped,the title does not name a fix,
+bitwes/Gut,535d66be868b4a2b2612bb4e2050731d544008c8,2018-11-18,,dropped,the title does not name a fix,
+bitwes/Gut,c491164fcf53c23cc9cb097f63b6117429f148ed,2018-09-23,,dropped,the title does not name a fix,
+bitwes/Gut,b7d735bd75b4d05150a1193e2d570678ea2883c5,2018-09-23,,dropped,the title does not name a fix,
+bitwes/Gut,1701a05bc4053eac8a721cc149b23529fc96bb60,2018-09-23,,dropped,the title does not name a fix,
+bitwes/Gut,7525a76452f8101e3af2ec97d5da3bb586f47d97,2018-09-23,,dropped,the title does not name a fix,
+bitwes/Gut,8a86e009ae5b0153914a052a70f8cfc9735903ec,2018-09-17,,dropped,the title does not name a fix,
+bitwes/Gut,0298c136a3b5462af1f0ff0de908953ee18febe4,2018-07-07,,dropped,the title does not name a fix,
+bitwes/Gut,ca7d7ca0706e8642d630b3c99ff84ab334fb53bf,2018-07-01,,dropped,the title does not name a fix,
+bitwes/Gut,1507567615a290a157619d1b1e08b30dfa1c15c7,2018-05-10,,dropped,the title does not name a fix,
+bitwes/Gut,5800c1306e1a05556028fa04339e4cff609d08b5,2018-05-09,,dropped,the title does not name a fix,
+bitwes/Gut,7c0e49df2f29e344bc14cf64edd16e687412e7f1,2018-05-08,,dropped,the title does not name a fix,
+bitwes/Gut,74fca9202387bc91e84b74884f702625823d7407,2018-05-07,,dropped,the title does not name a fix,
+bitwes/Gut,7ad33a9f340448ed11bf7d29b7f0400ca310e794,2018-05-07,,dropped,the title does not name a fix,
+bitwes/Gut,06e8eb844feebf9583379292152b8d00a6826dc8,2018-05-05,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,33caeae5945fcb70b92c74357569eeb9e9f198ea,2018-05-04,,dropped,the title does not name a fix,
+bitwes/Gut,47dbb62705ef4e8d76e5fbf983a9b47bd5b64258,2018-05-04,,dropped,the title does not name a fix,
+bitwes/Gut,6e206e680d576de8e82189b7af7fff2dd9e8d532,2018-05-01,,dropped,the title does not name a fix,
+bitwes/Gut,bb4bb38c1bd77a8e8e525c4ecaba2e6d28fb2306,2018-04-18,,dropped,not a Godot 4 project at this commit,fix
+bitwes/Gut,47850dfeb41980a2f4d90b9d96ecb26d371b58ec,2018-04-15,,dropped,the title does not name a fix,
+bitwes/Gut,590527d3caf562918572b7cb1710883c9b90c676,2018-04-15,,dropped,the title does not name a fix,
+bitwes/Gut,ebc2c042dbb29a592e32e5692d9de3523e2f63c9,2018-04-15,,dropped,the title does not name a fix,
+bitwes/Gut,e2e4ff85e5d01c92cd455034fbb0b89c6844bd0f,2018-04-09,,dropped,the title does not name a fix,
+bitwes/Gut,76f67c26afd1d98d64c7f88602f055fb37d34593,2018-04-08,,dropped,the title does not name a fix,
+bitwes/Gut,d899d5f5521fb975585ad20f3bffb94e342abc16,2018-03-03,,dropped,the title does not name a fix,
+bitwes/Gut,c16d7dc6bd323163ec4308c28b9135eeebb6e741,2018-03-03,,dropped,the title does not name a fix,
+bitwes/Gut,fba851fa54ba33136cf91a417c263e16d4929c98,2018-03-03,,dropped,the title does not name a fix,
+bitwes/Gut,c55a4547f589f0176c8ad5ddeca0f17e773df2b8,2018-03-03,,dropped,the title does not name a fix,
+bitwes/Gut,823d3ab44ed5de885a39e4b4f454aba19bec9001,2018-03-02,,dropped,the title does not name a fix,
+bitwes/Gut,7114ee880febe9714e69865bb4a32c5d1115bb26,2017-01-28,,dropped,the title does not name a fix,
+bitwes/Gut,7ee6ce5cb2cbab57b9d0014c00765009971c165f,2017-01-28,,dropped,the title does not name a fix,
+bitwes/Gut,e9e0037dfd9fe8e3582f3b3a0de99241fd6c1b89,2017-01-28,,dropped,the title does not name a fix,
+bitwes/Gut,79feb90869d0cc0d95c867ccb0ea212059b0d4ed,2017-01-28,,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2e4c574fa5fc989396e3e6444dfaeeb04c1a3d9d,2026-11-22,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,93c5fa720588c4b817a823d2128dbbd01b4d9a93,2026-11-22,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3b0fc8ea395b819befaabd5d68e9f4ccc67ca85b,2026-11-11,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2cc420ad90a82b2190a229a8e0a4c65be35ab21e,2026-11-06,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c7d13f77b6a7086ca08499c8c71a2445a408a741,2026-11-01,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,956bbffab815f2afa68b00b2c6dbff0d6b7d2667,2026-10-30,4.7,to check,,Fixing
+MikeSchulze/gdUnit4,b7a6519eee87bfcc1e40b2b988c6e37dba17d332,2026-10-30,4.7,to check,,Fixing
+MikeSchulze/gdUnit4,a42e05b74c24e0bc3a05b9deef045e19a1dc727c,2026-10-30,4.7,to check,,Fixing
+MikeSchulze/gdUnit4,674fec8694c4446a1433c60519090811223c30a7,2026-10-30,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,9adc8e4e9de80a683d14a07cb3988648f547b4f0,2026-10-30,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b2d258e7914b04e11017a4b65469c9e08f7165d4,2026-10-25,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,9bc1a450682c9c0d337e1b8977535f0a710385e1,2026-10-18,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e7aaa13df0bac10b18308af2fa6a3839cedaaab6,2026-10-17,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,85b192862ca6f5879652438741b3e1ceb631bfb4,2026-10-17,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,54cff78447a18774882b19acb00eebc0902d35ae,2026-10-17,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,37bdb181549b70c245bb4e8c714b71a81b3e849f,2026-10-16,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,63194d235978cfd81d5c989c2742defa740667f5,2026-10-16,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a11316888fe9da383f482902d6962a43f90d1533,2026-10-16,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,894a9ace985a4a5a28da2960f349bc6e153f8e5d,2026-10-16,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b2378ee54154a85391814a69e9bffe60a8d35b59,2026-10-16,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a3d5d3c3ba0553614bf28b6a77660f3534ed66ef,2026-10-14,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,8613b2b7e3afebed47ec0bf262df9f58dac1cfda,2026-10-14,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2c3a5151cd5c0f74bf108a5d9e4d1186d16864f8,2026-10-14,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3234562dceedecdf6084752dc523b4e3ff5fd731,2026-10-14,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0b1748a9f1b86901d71c3c145a6a50342a9d2458,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,abbf6681bee1f1d094654a7f8e535e627bc23492,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d2853cb46123aa18ee2e2f10a2995130141de4ff,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7d394dbc3652b7fa96c2d64b809de4741e879423,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c3962748566af864bf1b68184850853cc2f71729,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,44060f99a20a29d6906616d496e9413e74cb3ebd,2026-10-13,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,06d2f127113dc31f631d1fdc27c9d78d881b3479,2026-10-11,4.7,to check,,Fixing
+MikeSchulze/gdUnit4,d2fc64fbe04bf556f0b38dac3561d5d04033cc9a,2026-10-11,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,9b11c6b11422689806f729dbeee17646fd32ef8b,2026-10-11,4.7,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7e3f734b468d39bf56027f29ddb5d20709f0fdbb,2026-10-11,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,6f1e38b8c31b8c050f5bf959dd51a94c25a4380d,2026-10-10,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,55c440bfa888b34121e6c450d50146137b154fc9,2026-10-10,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,dfb9d193ff1f2a6ce122a5509e42208fd09acbd2,2026-10-07,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,2fc9a89c0552ed7a9c9337463596a27c28c9199b,2026-10-06,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,43df284fdffe60b81f2023c12c7f64099589fddc,2026-10-06,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,d269323e310bc28a2a0e30109be957ad87f9927a,2026-10-06,4.6,to check,,Fix
+MikeSchulze/gdUnit4,250143cf337b87cdfb9437adb5d644b052f49af6,2026-10-05,4.6,to check,,Fix
+MikeSchulze/gdUnit4,9bff8eadcda6406922a26de781b62cd68809e854,2026-10-05,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e42b04ac7db21a1fbeec89134290aeaf4727b670,2026-10-04,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,08ffc7c65b61b1b2edd545616061a99973c13ce1,2026-08-20,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,6d112bb0f2e1c94b8b0fa1c57401c45e5bd04396,2026-08-20,4.6,to check,,Fix
+MikeSchulze/gdUnit4,7ab119d0bab744e32d173f1478af12238de33285,2026-08-20,4.6,to check,,Fix
+MikeSchulze/gdUnit4,68d1507ebd8a0c0b12c676cc28c5d2bbd44a4168,2026-08-18,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,f765a554c8dcd3e4f93ebac14105545daedb1c76,2026-08-17,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,24f51ca23e5f28734c00a2ce6e23209386ca2ac5,2026-08-13,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b566f8dfa7a6106310a3ad876cdb22042e3cf461,2026-08-11,4.6,to check,,Fix
+MikeSchulze/gdUnit4,df2dcdd7e9f3b2ae44a006883b986cd996b13b2e,2026-08-11,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,4586b80801280829f7efcf7322f27ed757980047,2026-08-03,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e5e295b68ac28b977599aba6532739f884f4dc36,2026-07-25,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,aedcfd8baf4f7d4806e8f372d9144f44b4f84fff,2026-07-25,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2c0c097eee90de76ff02e48b252778c29754368a,2026-07-25,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,fd1d51827dc17779d6ceb1bb4275989ddec77535,2026-07-22,4.6,to check,,Fix
+MikeSchulze/gdUnit4,237b1b19c2041790b277d6dbae10b402ffb9cb69,2026-07-12,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d954801c8855c56109e3cdb00e54c6f2e066626c,2026-07-12,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ae4e3c8ee201db1b6cfb4207f5fa1a784b8a396f,2026-07-12,4.6,to check,,Fix
+MikeSchulze/gdUnit4,4d91abdd255aa5f00e5f35819c2eedbbf699085b,2026-07-03,4.6,to check,,Fix
+MikeSchulze/gdUnit4,3d9758c5d305bbaaea712fff8cd24a36db1322c9,2026-07-01,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3be8bc2ea461951890dd9b24fc27e2416a92d260,2026-07-01,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,00b1c8a122a3bcb04c122621c2e777be9b5987a6,2026-07-01,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5c3ba49357e7f1f640d8ccba0e9292012acd1e47,2026-07-01,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,51e34e4c0fa3fb0145f390db05ef2e9547a494a4,2026-06-30,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,247c8c3d781aabe09afb64352001aee45cf428bb,2026-06-30,4.6,to check,,Fix
+MikeSchulze/gdUnit4,efe816ae82193ac5c0f825357da4abbf8d595aff,2026-06-30,4.6,to check,,Fix
+MikeSchulze/gdUnit4,5c89d063970328bf20910a7b7d9858408cbdff25,2026-06-27,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d660a6767a66c59c8ef51c507b88b870f05fef3e,2026-06-27,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,71ec9409bcd4a8488fca90cb56e22a34d4e71916,2026-06-14,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4be59c064e91f2abc1e7a9d7963f8c7b1213ae6b,2026-06-13,4.6,to check,,Fix
+MikeSchulze/gdUnit4,a20fa5dcc8052930b7101a7169ac76dc7392a025,2026-06-09,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a227b46c50488074ec057e9396e2a035f814e96c,2026-06-06,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,691c1e2a6333f2a05f2deab89b13b75632042bc3,2026-06-05,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,8c2c1c361a13e2185f9426e906db18049637c036,2026-06-02,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,f1874e8c3e4c15c1b79e84a374a00dfdd189d567,2026-05-31,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,75a5d3f4c7adeb6bcad2f3d643ff1d49bcaea52d,2026-05-31,4.6,to check,,fix
+MikeSchulze/gdUnit4,fd8442b545b18fa9ea4dcf8895f9c0ba013badc9,2026-05-28,4.6,to check,,Fix
+MikeSchulze/gdUnit4,9488a0c5235fa164579d052b0c6dcb66b78c2ea6,2026-05-25,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,bf6b8ac1b10ecfdfa2390b6e371c2a01195b318f,2026-05-25,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,96d1eb9a5e01eac1f7eb113296d77bc5449834ef,2026-05-17,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c08fbe5cdfbbc84eae8dd9bf31a10fa201bc0cc9,2026-05-17,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,426f6ac0fec6b924328542d27be3380819c561b2,2026-05-16,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6efb14c20cf90bae81c2967894933978b70762dd,2026-05-16,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,679d3366a468ff55d6daab5cecea393bfa0b01a2,2026-05-14,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c636b09eea34a2b1286b2620c4b4cc9f5db33ade,2026-05-12,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6020c5c3824c92fa18ba0ae94af3424526ec6772,2026-05-12,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c354e7226ecefe0e324f2c50db217c90657bc91c,2026-05-09,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,27d07a044ebcff8d46733377a22c8a550c0f0028,2026-05-08,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4f91f21b37356437d4f7f361361dd7e6c6a04e4f,2026-04-28,4.6,to check,,fix
+MikeSchulze/gdUnit4,1579130d73f15f628fd0cfdbf7d60bdc39144a26,2026-04-26,4.6,to check,,Fix
+MikeSchulze/gdUnit4,b9daf7db3934c80b663b511fd1b39672739159a4,2026-04-23,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b914248a7bf0eb147e6c2a54363789df256a5ba3,2026-04-23,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,dd71a8d0bae88ec9d7649aee078174fdc6765d66,2026-04-13,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a4024ce180c02ddd3d7edf723cbede5e33c2ac76,2026-04-11,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a3c9df719a24392da401ac07678c85341165a5fa,2026-01-29,4.6,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ed031def00c0ee7971bf49ed4b38adafb8a5a227,2026-01-29,4.6,to check,,Fixing
+MikeSchulze/gdUnit4,81992564ce56d8dc38775c93a82e0cd0fd915437,2026-01-23,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,efecdce5b0350c7582bb731db6f6bd68bbafcf61,2026-01-17,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,928ed0e9f83979d27111244340a5171aca2f981d,2026-01-09,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c8d63a903b8be964b1564112abc18b95723bbb16,2026-01-06,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7d035e24c89b84e231f452632ea1bdd04100a5b3,2025-12-22,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,96c39840657ba453645e3564c00cd9a64c2f8e68,2025-12-22,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4579957d32f53faaa0d08687b242719f306af727,2025-12-21,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6a64fe3c5d0688fde86ee334f69abc09fcbfdab2,2025-12-21,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,64d90fb4ec633eff44bf673a907bcafb81c3a0fd,2025-12-19,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1199313f23996629562cee7b676ee061c8c6c95a,2025-12-15,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,195653a1232541ddc8961869db4900db267db19b,2025-12-15,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e5c6ff58ddc50ecba1a29818306ba54cf27e5554,2025-12-10,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c8136acd832edbe924011523e49f795374468e73,2025-12-09,4.5,to check,,Fix
+MikeSchulze/gdUnit4,e5ead9621bc1777069e8eb506f823639468fdc35,2025-12-05,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6d6b5858660265b63c09996e2421d8805f53e4b2,2025-12-05,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5867d9e3a4f4ae218be4e5ef35a996e30a4d72cf,2025-12-04,4.5,to check,,Fixing
+MikeSchulze/gdUnit4,67166d43764055ac0420b1243dfc6cafb80875ff,2025-12-04,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ebd099c750977bd2d72547f7d1d5539c4db474a7,2025-11-24,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e8085c68a2818bb0913e32c0b5de827cf05b0245,2025-11-24,4.5,to check,,Fix
+MikeSchulze/gdUnit4,c735a92b0428d1a5d3f8405740ac5ec64ce25b32,2025-10-31,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1553f01d08775cb6cb8d4d66146e24e17ea3465e,2025-10-29,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0263f4f8a0139e8dbfce6ff0b56e43359a8f97f7,2025-10-17,4.5,to check,,Fixes
+MikeSchulze/gdUnit4,51e841acad40c4b96853c879468072575af7508e,2025-10-16,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,8b57526d56e20a82d9050757dfd0acb3fe3ca474,2025-10-11,4.5,to check,,Fixes
+MikeSchulze/gdUnit4,1d1f028a5c2360133675aaf3b9134663a66aaa2b,2025-10-04,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5402196e67a9994e06a0b73fbda6b75f5b2c2a7b,2025-10-01,4.5,to check,,Fix
+MikeSchulze/gdUnit4,695de79d2bf86c61e7c796fad2537fd39bc464d2,2025-10-01,4.5,to check,,Fix
+MikeSchulze/gdUnit4,613c4dd246b9f940068da89da2a7b571f7227ad9,2025-09-30,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a50aaf1031c5d0290fd54f85eb9c0a23a7772d29,2025-09-30,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a8497c3f4f4386a72a764aede1a54849af0dc412,2025-09-30,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,fe362dc8c62f60f2e1b164ab26c3330de385c709,2025-09-29,4.5,to check,,fix
+MikeSchulze/gdUnit4,025ad25bb3c00a0def20580514ca0eac07f78a17,2025-09-28,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a71429142477a3db449a476e2430c8b614ce6f50,2025-09-27,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5143ffa96d2ac6f7b5e200cf635ea720703ee4ea,2025-09-26,4.5,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,49698786f59d920593343b0ecafe4fea2d430104,2025-09-20,4.4,to check,,Fixes
+MikeSchulze/gdUnit4,7546f438cae5830b5254047139753a16814fdef6,2025-08-30,4.4,to check,,Fixing
+MikeSchulze/gdUnit4,11ed83a6909a438921b6414def2d00b81cfe07f2,2025-08-17,4.4,to check,,Fix
+MikeSchulze/gdUnit4,e13622394347fd7ca7a372c0a3ffc8603fa3d945,2025-08-16,4.4,to check,,Fixes
+MikeSchulze/gdUnit4,954cc6572370423b8bf92621dccef00dac07a49b,2025-08-16,4.4,to check,,Fix
+MikeSchulze/gdUnit4,d47f949300bfffeeda2073e831cdfc68e483f09e,2025-08-14,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c3308da859c4edc8fd6c5a484f1cff32f2bb9f4f,2025-08-10,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,cd99fd28ff9164f1af4c664a6ba73db804718180,2025-08-10,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ede63fb967b6b71fa63f58a8f18f6e2287c714b8,2025-08-01,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,87b7c30e947f3ac05cb47670a5f64f70cbca4916,2025-07-25,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,bbae1ed6407836c8fe4d1f4be7fbb71a40a663bc,2025-07-24,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5c89ad289c81b127d69c48708f8c7859137a54b3,2025-06-28,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,845fcb8fc66e0bcfffda7e79171a6bee3ca15e85,2025-06-17,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,556be1c6c7c8f8a2fd953847850aec20f5692d92,2025-06-11,4.4,to check,,Fix
+MikeSchulze/gdUnit4,674664342e240ddf5e0e30806f17470ba9a5b3dd,2025-06-08,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6449fb47d8a69e7c51ecb6ec75f4fdc2a0187656,2025-06-08,4.4,to check,,Fix
+MikeSchulze/gdUnit4,6e8ec0b0c7eaff66cd0bb4dcdb3efa0c2448b604,2025-06-08,4.4,to check,,Fix
+MikeSchulze/gdUnit4,3eea231b9674ee1d3a093dd4717b6ef4cbde49aa,2025-06-08,4.4,to check,,Fix
+MikeSchulze/gdUnit4,21e62f66ea65824e30b46d6fcf1b6bb191c264b9,2025-06-07,4.4,to check,,Fix
+MikeSchulze/gdUnit4,5a2876f9447d20e9c006bee2be6789b7c319910a,2025-06-07,4.4,to check,,Fix
+MikeSchulze/gdUnit4,16d97f1879f8b90acd765997c061649f70abff22,2025-06-06,4.4,to check,,Fix
+MikeSchulze/gdUnit4,06c1c39ce365a44944fc773ea3bd5b65c8a16049,2025-06-04,4.4,to check,,Fix
+MikeSchulze/gdUnit4,40cb3cbff74f42cc55601ef73906b3c0b4ac3c92,2025-06-03,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,fea83c59015b7ae1e249c5a3ad00ce4d8c95a843,2025-06-03,4.4,to check,,Fix
+MikeSchulze/gdUnit4,fb303405f177037d5527a097d44d9bd2631a19ad,2025-04-05,4.3,to check,,Fix
+MikeSchulze/gdUnit4,4f659031ae5d80c7f8a82ff86546328d0c353741,2025-03-28,4.3,to check,,Fix
+MikeSchulze/gdUnit4,5acce351ebdf76e7282fea29a97b57485ed91e0f,2025-03-26,4.3,to check,,Fix
+MikeSchulze/gdUnit4,854cccb7a080a4d7a5c6d1ca615e3f6ab5c1a1ea,2025-03-25,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c1a504680351d3ee27b9fec853fa0d881908e82d,2025-03-10,4.3,to check,,Fix
+MikeSchulze/gdUnit4,fec13e3c2b77608ee6aedcf004b96031134f6ec2,2025-03-08,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,31a4aae055eab1c7970d71bbd4c2c5cfb0e6474d,2025-03-01,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,744877c581b15f0bbe5ae4c31babd904f764e3b5,2025-02-28,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d182fd819a4c1a10b89018ff9b36bd568d1de507,2025-02-26,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,30523633f1944cbd08d4b1318f23afbaebbd8a80,2025-02-22,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,84179566e0a8dbd462587e130e4f38962af2d623,2025-02-19,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7780927285e46c566fa39c3fed93712bd02f8f00,2025-02-18,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0124a25795934ea83fd16962190676ad8b47e03f,2025-02-13,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,77c66844a843d0188135c899d4d725e621e570a9,2025-02-06,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2e6f41d49116fa475c76baf809a54157cc4d0efa,2025-02-05,4.3,to check,,Fix
+MikeSchulze/gdUnit4,ac87465e906884862c6f49c125a0e12af141d9d2,2025-02-05,4.3,to check,,Fix
+MikeSchulze/gdUnit4,f845606811f92bcc5cb68488a585a4f34964d315,2025-02-04,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,bf13a86823d7f3066afc94c4099f9c3093e42353,2025-02-04,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6a35acd033363c0fa44ea33a5ff1c01821ca2b68,2025-01-30,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6ee0fdab943be38a8273e096dfa5549d0cb63174,2025-01-30,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,bf6dde746a400316b7e598d4c93cc29baba77343,2025-01-27,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0d6501e35cfd6d63b321784cbd2f6cd0dec56ced,2025-01-27,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3948e2aa9e3f6713b42276b094d2d1b008cc7294,2025-01-24,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,f47cd963c5f92e160050b3f48a7ce790b43b05b7,2025-01-09,4.3,to check,,Fix
+MikeSchulze/gdUnit4,21098ff193e1ffba73bc382ff229b3256a0aefdf,2025-01-02,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c1d5d74be8d4171965c76a9bac0d4128ca159fd7,2025-01-02,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a94c626e1ed40dd7d2df5f597727555e7e466657,2024-12-16,4.3,to check,,Fixed
+MikeSchulze/gdUnit4,8d4d66c12cfb2b2254720242e64a2f377b2cae58,2024-12-12,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2ec28a1848a851c83f68995b36614be9c8e30fce,2024-12-10,4.4,to check,,Fix
+MikeSchulze/gdUnit4,88643852262119043c06f7967770bc94abdad55d,2024-12-09,4.4,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7ad82a56663c4f46ed2790a5f779d4a66ad91496,2024-11-30,4.3,to check,,Fixes
+MikeSchulze/gdUnit4,24b87278422521e38991c594de1c9695d1e6ed21,2024-11-27,4.3,to check,,Fixed
+MikeSchulze/gdUnit4,b1a0c76e8c6ded67ceae12ad0b02aa576f0b14bf,2024-11-22,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5a745d46bf5ad40e8f60bb1e990648f048bf43fd,2024-11-21,4.3,to check,,Fixing
+MikeSchulze/gdUnit4,cacb527dc21bad506767b511c21c92b5ee7a662d,2024-11-19,4.3,to check,,Fixed
+MikeSchulze/gdUnit4,c3e213749476b167eddbe95b7a37b262697581e1,2024-11-07,4.3,to check,,Fix
+MikeSchulze/gdUnit4,ee47055878dd65d0f69f48be2fb8805a0477ada9,2024-09-30,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b36296d18764166f355c653549120b0d7aa25854,2024-09-30,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b80e1e0c7c05858046930db8852c1736933eb97b,2024-09-27,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3c059581f72d4400a8028e8a194a041cbb349e88,2024-09-26,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,27f4ad42ec97347c456f2543372b7e0a05634aae,2024-09-23,4.3,to check,,fix
+MikeSchulze/gdUnit4,4c962d33d238c3638f5b67ee5e573839ead5397e,2024-09-20,4.3,to check,,fix
+MikeSchulze/gdUnit4,00159ba70f2bd68cf471f9e0199d0a539df6eae1,2024-09-19,4.3,to check,,Fix
+MikeSchulze/gdUnit4,cee373f5d9eeb368965808a02076e85182c619c7,2024-09-15,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d16ba33cfb255fef9f3eeb1e2bbea996e38d756d,2024-09-14,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,879db6b6a66b26c178fd9261d6e4f4aa4c7f1719,2024-09-09,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e92ffbfc2b58c0862b4153138b3d293ec6c8a8b9,2024-08-22,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1c6b2e04f54ff0ebe1accb141401939417dc99d8,2024-08-21,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3edc885143e7675d94e0929178974f3dda8780d1,2024-07-22,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,fac168f617a8ac8b1624118e51912b0505a34796,2024-07-12,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d7b8e4267c9809c6334f2465f567444b6f223a09,2024-07-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,8dcb82631b157c4a98d18ee96a7e6882ad1eeaf7,2024-07-08,4.2,to check,,Fix
+MikeSchulze/gdUnit4,6a06abc11b3a63cf59171095edf6d98c545c70b1,2024-07-07,4.2,to check,,Fix
+MikeSchulze/gdUnit4,ed32e64c2ed0cc7f2aee0f832f2fd8806abd2246,2024-06-27,4.3,to check,,Fix
+MikeSchulze/gdUnit4,950f7e3328a2cf2e55d00b7224e7c8e2afc509d3,2024-06-22,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,edb26a89f91520c9cc3ce64bcb88984134938748,2024-06-16,4.3,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,eb44753c1bc2729abfb7ea7a2c59d34c935d455b,2024-06-01,4.2,to check,,Fix
+MikeSchulze/gdUnit4,7149166b7974532347b2cc62e915c735341ee713,2024-05-28,4.2,to check,,Fix
+MikeSchulze/gdUnit4,4f0d1626677f22dbdc37aa4a069b8ed1354f34f7,2024-05-28,4.2,to check,,Fix
+MikeSchulze/gdUnit4,2cfb398fcc6bec31a8caf8248438041b651597ef,2024-05-28,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b8a2f0d6921d0236fc33d4c4fb272b2be076220a,2024-05-22,4.2,to check,,Fix
+MikeSchulze/gdUnit4,6d5cc8b2ac7d4fca02ac8b234e027acd9d83f823,2024-05-21,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ddf974aac4aa30bc06611292e62926edcfdc82f4,2024-05-20,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,cf0347de1fcbda46938a4ceb080141aa3f8b0881,2024-05-18,4.2,to check,,Fix
+MikeSchulze/gdUnit4,0736ca3036dfab3ea0a3c0bb036e16c9cedd6cce,2024-05-18,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,843badf37842a080410bf795253ef584b63d8401,2024-05-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,da28cea0ed054d2e54720f1cd1436161db2d1e72,2024-05-07,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,15db6e6e958e4bf109eeb3cdef22b8e4e3426862,2024-05-07,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,dc5b9146f38e803638265ca42272d987ad396298,2024-05-07,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,05478c1e412989872cbdbcc54cd3e2401f945a8e,2024-05-07,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0501b01a3fddc64887b86dbdc8f92a5b942e2931,2024-05-07,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,398dbe9aed67e79819d139a037d0d5fc2ddc2b2e,2024-05-06,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e78fcaf5ef925d4c2e03b0c15ee392344c95bc11,2024-05-06,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,615f4b3d15eab725f49b676b8cbee369710ce9d0,2024-05-06,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,8608284a02b54d7e688ab14cebdb663a3c1edefe,2024-05-06,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4a0855c084865d1f09ef51a613dd2e8a2a06909b,2024-04-29,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5dfc5aef26eb32d312c04ff8b130e4eba79b76d1,2024-04-25,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d2e60ef63e2ff007748313d1b27d4985c2e4d9ab,2024-04-23,4.2,to check,,Fix
+MikeSchulze/gdUnit4,51a905698e2eda5a6ee646a9c3ad5581668fc2c3,2024-04-20,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c31d5184705ecbd51a967e52be54bb1e32ec03a6,2024-04-20,4.2,to check,,Fix
+MikeSchulze/gdUnit4,e1554c6b0a539b3b880a7aecdc92d1c5df436c18,2024-04-19,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,52de9ad74a4985c68804f8d95dfc142536db8eca,2024-04-09,4.2,to check,,Fixes
+MikeSchulze/gdUnit4,da332b70c0d6803d1509f13de82a47503c04d08d,2024-04-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,94c5f2010900362cfc1f27f42024b10243509b55,2024-04-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0b6cfaa16ef45acbe0241f4c0028f4eb56d4556d,2024-04-04,4.2,to check,,Fix
+MikeSchulze/gdUnit4,3b49255028257d73aeb6ca4a139a1e6f2d0ff651,2024-03-16,4.2,to check,,Fix
+MikeSchulze/gdUnit4,0d8629756dbf1184b8e2ed1187ab4b89d8bf84f4,2024-03-16,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,99b7c323f443e5fcc67f9a79b4df532727e8986f,2024-03-16,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,273bc631d856235bf707a2f3d2655163e46f8bee,2024-03-15,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,678c48c8debe1f57fd5030538a08e289b35c1224,2024-03-14,4.2,to check,,Fix
+MikeSchulze/gdUnit4,fb9ec7cfa93717f3c5d2c165ee426d41137f1be1,2024-03-09,4.2,to check,,fix
+MikeSchulze/gdUnit4,55e9cfa7452c1e6a36cf21a35fedde4c80fc37d1,2024-03-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ccbe892273390c037b82584e85ae1caf89b1185e,2024-03-09,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1340d012a6f5315eb08e141f250f7300f214f813,2024-02-10,4.2,to check,,Fix
+MikeSchulze/gdUnit4,1d383e8bd496e513fe0bd9c945f105ec859385fb,2024-02-02,4.2,to check,,fix
+MikeSchulze/gdUnit4,04a8df6a1f388084a7e44bc2c085cc376b8a5f49,2024-01-28,4.2,to check,,Fix
+MikeSchulze/gdUnit4,2ffbde2e95da6f2b6ef599ef07d3de94cc675630,2024-01-23,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,ad5a4ce14c845688b529efc4f91446e11839d231,2024-01-20,4.2,to check,,Fix
+MikeSchulze/gdUnit4,cd78aca15a9e60e024466a12711706503c6a377f,2024-01-20,4.2,to check,,Fix
+MikeSchulze/gdUnit4,61ed991fc97d710e35c0590b824cf1e5824b9699,2024-01-14,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,6a71e2e9161d5c569fa3d3df9b5820a7611282e6,2024-01-14,4.2,to check,,fix
+MikeSchulze/gdUnit4,23f31cf4f8395f09dedf86dd21af264c6aa9fb09,2024-01-14,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b6d6c688a4dc40e6bc6aa8858e169e95c735fff3,2024-01-14,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,bac65fbaf0741c86c5ee698e0f365e84218744a9,2024-01-03,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4f89a3d7a472757413f4de590df2a8fd66956ffc,2023-12-28,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b52f2a3d820bab7a8bd9fa551c944497bee11841,2023-12-22,4.2,to check,,Fix
+MikeSchulze/gdUnit4,34e74e9fb746db4a9554e48649c077d0c6b62e4e,2023-12-10,4.2,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,754eaa26828edd8f49434709584b0b5104ad96e6,2023-11-22,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2e91cc63afce3c8df3c9a3d93607be9888d6fbf9,2023-11-14,4.1,to check,,Fix
+MikeSchulze/gdUnit4,0e4e68d3b9e4f6a06b14430285d30e8bd5a6df0a,2023-11-05,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,941b4522b3f9a7c27bf44091c08c784b59817781,2023-10-27,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,f9986bec79ef0a9c44cceabd7d9d9585794d501e,2023-10-24,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4015b78db1df5afba09bc3a0479a5f08613134a3,2023-10-23,4.1,to check,,Fix
+MikeSchulze/gdUnit4,bc605e15949c489af57c38150fdfa4672d34505c,2023-10-21,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3158fb2feb836d69eb895ccc001d857d716bfca3,2023-10-18,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,7f0620af726ea921af3a7d3350652f9581efa1a8,2023-10-14,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5f9b4d296d3e5bf0f7d1fc0762bebec7d5143bd8,2023-09-24,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,51dc812469ef2088a80b260d90a68b16b12906ad,2023-09-20,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,97c58e3a6fde55c6e1532072e4fa64b768ff4099,2023-08-16,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,cef08b819550b3efcf2eafa856eec436fa2d0b69,2023-08-13,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,353946d7e345d4e6cb05c338be667d73c6da5575,2023-08-12,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2841b81b2a4e2e02a667bbe2d199a13bcad59321,2023-08-11,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2b00392baf9873182dec617982a979269f17c16b,2023-08-01,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,abb8299892b3537238d37892f4e4d3bb8bce6687,2023-07-27,4.1,to check,,Fix
+MikeSchulze/gdUnit4,037186284d99a482f417b34e0bb233385b7b6bf9,2023-07-27,4.1,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1224ff68b8f6c779e6fd98c160047c24e95b0099,2023-07-19,4.1,to check,,Fix
+MikeSchulze/gdUnit4,3439939e03eeae60b69a417ed6a264c00326340d,2023-06-19,4.0,to check,,Fix
+MikeSchulze/gdUnit4,986ad9577f7d41b75e02f6ff6ffef5e44e0c4dbd,2023-06-16,4.0,to check,,Fix
+MikeSchulze/gdUnit4,c4972c6bca3ef941afd2a61aa64037011d2f1010,2023-06-12,4.0,to check,,fix
+MikeSchulze/gdUnit4,135191e3f107a60cb3640ae95cfe141aad283044,2023-05-21,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5c4f56ae35d1fee181370ccd94cee2833833e8ec,2023-05-17,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,21dd9cdc4adceeeff326416e8a69da6a8bbf88c3,2023-05-16,4.0,to check,,Fix
+MikeSchulze/gdUnit4,a9304569a13172f313bb673bd3e9e3ce8bf48de5,2023-05-16,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a0b87d29835162fb669e4beb7ba57b77d8fd7ef8,2023-05-15,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,2a121c925c544b2888abbf44607fedbf354fa7ff,2023-05-01,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,11c0516203c3c10c6cc257605230ff6f67db1126,2023-04-29,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,03941e0010ff62f3b779ced4b32218865c1294d0,2023-04-29,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,cca64d410ca5057d75532706a03ace74e4199b0d,2023-04-25,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,a4a0e6076120e5c0d13c99343030452d0347c50d,2023-04-17,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,4ec231f13d221b2c540b1f276f1ae64e4efba07a,2023-04-16,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,f280ec9d14ab4d721a1b1e2a74278294ee6289b4,2023-04-15,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,41813b2b2cce44b1db6ddd3028abe9953d2dcbb2,2023-03-25,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,42c4d3c7346440704f935207b898c604cae56e95,2023-03-17,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e273029d5a076bd1dbbb6bb467af344d7dbdc1e3,2023-03-14,4.0,to check,,Fix
+MikeSchulze/gdUnit4,5f7bcbfcd2b0a57b21a73ba62fb1a0e50343da39,2023-03-09,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,acb0a2c488197dfaeec2a357e2890479fce9a984,2023-03-05,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,1e1130bb6f91f526f311913588c849e099613971,2023-02-25,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,5779a492c889eedd8706a292a1adc6661a8cfbcb,2023-02-22,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,000d5005252dc73ea316d75dec38c717f2e7c4c3,2023-02-22,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,939242d576ced12fca8f109290fb80d1bfda4d30,2023-02-20,4.0,to check,,Fix
+MikeSchulze/gdUnit4,8b1eceb9ff5ed4eb70f74ad1987ba5549384ba79,2023-02-18,4.0,to check,,Fix
+MikeSchulze/gdUnit4,01e10c1f6c516f953f385ed700500089e24814c2,2023-02-17,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,edcabe636b0aed4516feaf08bba9af67cd7c10c1,2023-02-10,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,0b8e2a4ef1211804a6be502205d15b41e16a156a,2023-02-05,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,91bb55e1b64baf533142558240adfb178c1345ae,2023-02-02,4.0,to check,,Fix
+MikeSchulze/gdUnit4,a9b0c26b1d03c9305d410b40608d3eaf25219f3d,2023-01-31,4.0,to check,,Fix
+MikeSchulze/gdUnit4,b3693ebe7514f015461f9e843abfc8ed196e641c,2023-01-30,4.0,to check,,Fix
+MikeSchulze/gdUnit4,5f09eea31f8c5be58486fc09cdf9e62c16a54158,2023-01-29,4.0,to check,,Fix
+MikeSchulze/gdUnit4,ba1f6163f9f4f4d91385698c2e5116c8122c7c41,2023-01-28,4.0,to check,,Fixed
+MikeSchulze/gdUnit4,0c94c7f7711d64c0820ac6c678a6451aadd5a0d2,2023-01-28,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,47e5ba84c790e35866ece009a22e8e0ecbb4aabd,2023-01-27,4.0,to check,,Fix
+MikeSchulze/gdUnit4,013e1151f8afef58198e35290c15680cb7bb2a24,2023-01-24,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,e71de87c338093a19579bdb7ef3bca9dce750123,2023-01-24,4.0,to check,,Fix
+MikeSchulze/gdUnit4,f545f88da4d7dfa4c22e8809b52f9a97d3645c5d,2023-01-24,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,10a93c1ac301e23cab760f2bb6ad78e2d8067286,2023-01-22,4.0,to check,,Fix
+MikeSchulze/gdUnit4,bce0ae08e0f086810bfc8d5b0cc149cc740f71a4,2022-12-27,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,c666f3beabd4095a09e87ee01e6e06c7f738631a,2022-12-27,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,d2bf68a15e2aa19aed60d0c2c5b9ff0ef2e7d49d,2022-12-11,4.0,to check,,Fix
+MikeSchulze/gdUnit4,4d725cd8d20ad4ca84d034daf54c2c9945c995df,2022-12-03,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,db12325da3f5b9dd91a32faea739048858c80517,2022-11-26,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,3d61e401072b25b135ded8096b0b96fad2863ea2,2022-11-22,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,eb6e5afdfe250cea6a272b88edd762c53b0cf6f2,2022-11-16,4.0,to check,,Fix
+MikeSchulze/gdUnit4,f7ab9fa7d43047598e5c0b670e92bdb06a12310b,2022-11-13,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,162969c84eb2da968f70b68f618d342f16c071f5,2022-11-13,4.0,dropped,the title does not name a fix,
+MikeSchulze/gdUnit4,b718b9ca9a114dae108eb0ab8700fad46819db94,2022-11-05,4.0,to check,,Fixes
+MikeSchulze/gdUnit4,44564636f3b444aee4747cd87e12ae4688707f42,2022-10-29,4.0,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,cade9fe05256f593e0363e93650938f8f1c67964,2026-12-08,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,4b4dd04164bd8b98c8e97c9ab8fc5442f6da9af8,2026-12-07,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,1a9a37967b46668d34369775f0cc2a321688608a,2026-11-20,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,b0663039813da70e6cc742ecf6465f6097a0530b,2026-11-16,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,9bf7b043adceefc6f0f79f824c0f9b375af891d3,2026-11-16,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,00b65141db56884865939874459ec4998e65ec6b,2026-11-16,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,ebfc3f0cb6e146f8b27c76be288157fcde0f0ffc,2026-10-25,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,5408bcaf4d54475aa529fce714560eaa23fb8ec9,2026-10-14,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,f6347ca92f0f7579285e51a6629c6603c089e4a0,2026-10-09,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,c3ad38b133c6ac9ac61bdf553c6bd4aef4f90f36,2026-10-09,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,8ffe461f2a69180a35b2f00f31b563bfe6231da8,2026-10-02,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,4aabf8c40693fedc387deb4839d7a797480720c7,2026-09-28,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,be8925054368a0429af69bad7bb3caf7ab66b2e4,2026-09-27,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,105ab1083ee24661c45fbab7bc1763b6e45d6746,2026-08-19,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,dca00cf2468197c75432cd538f517eb91a8185c4,2026-08-09,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,6473461b4c09a61b16d32afd246ee41362fd8091,2026-07-20,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,acd66909793b8bb05289aadb2842cc37e26c3f5b,2026-07-18,4.7,to check,,Fix
+nathanhoad/godot_dialogue_manager,ad9bd6a3d9bfe1ccb2391176c3c7780e40a7a573,2026-07-08,4.7,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,4ded1272ee37f790128040f5310550d01d030ecd,2026-05-16,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,a8f1b5d11bcf6f02946dcfa254339a543de2fabc,2026-05-10,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,f5e3f6a486ada32d69b4c7017c9787e1a4b703a4,2026-04-19,4.6,to check,,Fix
+nathanhoad/godot_dialogue_manager,cb67639b27e7616eebe546289d7fc0e50c0b5807,2026-04-17,4.6,to check,,Fix
+nathanhoad/godot_dialogue_manager,d1bfdf7ab0140e5fe9e5b626b607ffed70c4a79c,2026-03-29,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,673d3cb4b48c6b90b850a74e8cdbfd3b524583e6,2026-03-28,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,5c82526e402588b5d3e48d5b59f6c8f355de2f3b,2026-03-23,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,e8bde41e2a5446dfd85a14f7f12c53859b7cd512,2026-03-23,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,8a6e514bdb0064966832de26087f0f65e03bab65,2026-02-26,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,9f58a93e2fad09bf4ae71ef25bab0b0c7321cbe0,2026-02-20,4.6,to check,,Fix
+nathanhoad/godot_dialogue_manager,0b4902e57dbc1b75c05f39fce6f94947d5fae559,2026-02-17,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,419297c51dbfab72673f78f3c13d5d27c4d16e9c,2026-02-17,4.6,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,22a4e0b8dc399639faf7445d95caded33f28b0e2,2026-01-23,4.5,to check,,Fix
+nathanhoad/godot_dialogue_manager,03a2ff7be0423cd382c832aa96aafaaeec5eef85,2025-12-19,4.5,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,450161d47f015762c89756e048b249f71024a2fd,2025-12-19,4.5,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,59502cb8625984fdf80c8975e0b5728cb17fbf42,2025-11-14,4.5,to check,,Fix
+nathanhoad/godot_dialogue_manager,1adfa50d006c8455beb51ca9b787899bd836e79b,2025-11-14,4.5,to check,,Fix
+nathanhoad/godot_dialogue_manager,821b49bd1550021d62b2d18d407b9cc4f93234fe,2025-10-18,4.5,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,a5a488f47c73b147e58388e1acaf6e5537c61935,2025-10-03,4.5,to check,,Fix
+nathanhoad/godot_dialogue_manager,325eca1de6accb0e774b7e12757f4c38a94540c1,2025-09-01,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,233f2f876e86903c28e7f3db17397d80bab29f6f,2025-08-02,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,3c5dfb3c9aef6a743744ea428423a971e7695831,2025-07-26,4.4,to check,,Fix
+nathanhoad/godot_dialogue_manager,a73f725417f0b08f94aa10b048e4cc66bff115fb,2025-04-22,4.4,to check,,Fix
+nathanhoad/godot_dialogue_manager,3d23b0211fa94e48dee9a6d231045781b58934f3,2025-04-20,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,c288cf6513e148128fdf8ec79e5cda173cd88417,2025-04-19,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,b528841ed6cd98d1408f33ad07f59eac7df6e2d8,2025-04-16,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,39011070d1b289566c9430afc115ee9d70de6f13,2025-04-14,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,2fcbb57cbf44715431f1d332ecf9143dbd9d8122,2025-03-17,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,deef8a9f8537e283086eaee51b9893659d519e91,2025-02-12,4.4,to check,,Fix
+nathanhoad/godot_dialogue_manager,24ece347613c61b0623eb2bce50989d503b27378,2025-02-05,4.4,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,ac9aaa0f17abcdaf51664b0b58518dcb97e9b3f9,2025-02-02,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,fb1d2228042285e3fbdf1ac34e08231cee23ec47,2025-02-02,4.3,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,3717cad50ce054a07a873ed88a1e8d3987c12e00,2025-02-01,4.3,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,a587b2846e491552aa38773f17261cb6f7ad04d1,2025-02-01,4.3,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,e922e93e48c33fda12063e6bf8713feab9306de0,2025-01-31,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,302e70959c92629a231d2f4ee719a8f5a587b176,2025-01-31,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,db8c4c3ff02dc9297e5d3d0ee4c05458cd37290f,2025-01-31,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,c308040d24d61c7c20f2dd2723b2df8512222148,2025-01-29,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,a96962b87bf52590374e3eae6cb22abd691ef2bf,2025-01-28,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,a5206d97befc83f4c9e0281f81513ab3587eff72,2025-01-28,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,58893675dea617e2cc866591f8ca3114d03435c4,2025-01-27,4.3,to check,,Fix
+nathanhoad/godot_dialogue_manager,c0259c194f21f6d3515da764de3a39b7bf4f0d80,2025-01-25,4.3,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,d9aa5d032fb5d3312b13c04abb4a8f5872cdc265,2024-10-29,4.3,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,9d60bf785fc1313e09c4fb0d8681e955a5aeca4e,2024-09-12,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,db7ffbf0aa72bc741d18d4c27f9b32a962ba540d,2024-04-22,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,e6c522a4f0e0bc9c47709c6324c8b8fbf8604e8d,2024-04-19,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,847353400528251c68029113a1734e90d263ff4c,2024-03-28,4.2,to check,,Fix
+nathanhoad/godot_dialogue_manager,c843de0bd93e40554f74d9a59026b1cf12f65369,2024-03-26,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,1673745bdcaea2c6df2605ad226d680d160efa4c,2024-03-25,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,1cee00b8a8b7854715e34555bac1ce35a044e01e,2024-03-11,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,52e24b2b7854d2b9279c4911f240f53c90b05390,2024-02-17,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,bd80c14f85b102314b80a69118aa5f180ca7ca18,2024-02-03,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,7aa121cf56c568f17f6d50090de270f46882b646,2024-01-27,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,43ebc3f23ba0d51d4c2c32a2a92027f221a258b5,2024-01-06,4.2,to check,,Fix
+nathanhoad/godot_dialogue_manager,b862e74313ad4996f26ef4967ff09acd0dc5a611,2024-01-05,4.2,to check,,Fix
+nathanhoad/godot_dialogue_manager,f3bbd06a92c19482a9405b78aedf944e622d2db3,2024-01-05,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,405407305fe71bb78731a4f176e5c558d936a2da,2023-12-11,4.2,to check,,Fix
+nathanhoad/godot_dialogue_manager,96608364439ef2f5ec34f4451b563af9e5279cd1,2023-12-09,4.2,dropped,the title does not name a fix,
+nathanhoad/godot_dialogue_manager,9f3d1b44f54bf6db57808bb61d268228dc753ca1,2023-12-07,4.2,to check,,Fix
+nathanhoad/godot_dialogue_manager,e325ad126232095792871fcafbdbe42c9c13e80c,2023-12-02,4.2,dropped,the title does not name a fix,
