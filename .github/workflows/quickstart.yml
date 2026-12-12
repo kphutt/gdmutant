@@ -43,28 +43,13 @@ jobs:
           cache: true
 
       # `release: published` fires before publish.yml has uploaded to the index, and the README
-      # installs from there. Wait for this release, so the run does not test the one before it.
+      # installs from there. Wait until pip itself can install this release, so the run does not
+      # test the one before it: the index page pip reads can lag behind PyPI's other pages.
       - name: Wait for the release to reach the index
         if: github.event_name == 'release'
         env:
           TAG: ${{ github.event.release.tag_name }}
-        run: |
-          python - <<'PY'
-          import os
-          import sys
-          import time
-          import urllib.request
-
-          url = f"https://pypi.org/pypi/gdmutant/{os.environ['TAG'].removeprefix('v')}/json"
-          for attempt in range(40):
-              try:
-                  urllib.request.urlopen(url, timeout=30).close()
-                  sys.exit(0)
-              except OSError as exc:
-                  print(f"attempt {attempt + 1}: {exc}")
-              time.sleep(60)
-          sys.exit(f"{url} never answered")
-          PY
+        run: python gdmutant/scripts/check_published_package.py --version "$TAG" --attempts 40 --delay 60
 
       - name: Run the README quickstart
         run: |

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -117,27 +117,36 @@ def test_on_a_release_the_check_wants_that_release_installed(
             _check(tmp_path, monkeypatch, _page([_mutant()]), tag="v0.2.0")
 
 
-@pytest.mark.parametrize("answers", [1, 40, 41])
-def test_the_wait_polls_the_release_until_the_index_has_it(monkeypatch: Any, answers: int) -> None:
-    asked: list[str] = []
-    slept: list[int] = []
-
-    class Page:
-        def close(self) -> None:
-            pass
-
-    def urlopen(url: str, timeout: int) -> Page:
-        asked.append(url)
-        if len(asked) < answers:
-            raise OSError("not yet")
-        return Page()
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr("time.sleep", slept.append)
-    monkeypatch.setenv("TAG", "v0.2.0")
-    with pytest.raises(SystemExit) as stop:
-        exec(_script("Wait for the release to reach the index"), {"__name__": "__main__"})
-    assert set(asked) == {"https://pypi.org/pypi/gdmutant/0.2.0/json"}
-    assert len(asked) == min(answers, 40)
-    assert slept == [60] * min(answers - 1, 40)
-    assert stop.value.code == (0 if answers <= 40 else f"{asked[0]} never answered")
+@pytest.mark.parametrize(
+    ("workflow", "step", "script", "version"),
+    [
+        (
+            "quickstart.yml",
+            "Wait for the release to reach the index",
+            "gdmutant/scripts/check_published_package.py",
+            ("TAG", "${{ github.event.release.tag_name }}"),
+        ),
+        (
+            "action-published.yml",
+            "Wait for the pinned release to reach the index",
+            "scripts/check_published_package.py",
+            ("VERSION", "${{ steps.pin.outputs.version }}"),
+        ),
+    ],
+)
+def test_a_release_run_waits_until_pip_can_install_the_release(
+    workflow: str, step: str, script: str, version: tuple[str, str]
+) -> None:
+    """Only pip knows when pip can see a release: PyPI's JSON page answered for 0.1.12 while pip
+    still installed 0.1.11. The script asks pip, with its cache off, and retries."""
+    text = (REPO / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    assert "pypi.org/pypi/" not in text
+    (job,) = yaml.safe_load(text)["jobs"].values()
+    names = [s.get("name") for s in job["steps"]]
+    wait = job["steps"][names.index(step)]
+    assert wait["env"] == dict([version])
+    assert shlex.split(wait["run"]) == [
+        *("python", script, "--version", f"${version[0]}", "--attempts", "40", "--delay", "60")
+    ]
+    # 40 tries a minute apart, plus pip's own time, have to fit inside the job.
+    assert job["timeout-minutes"] >= 60
