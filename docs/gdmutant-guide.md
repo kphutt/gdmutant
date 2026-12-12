@@ -1017,7 +1017,7 @@ Each is a line a bug could live on that no test catches. gdmutant explains the g
 
 Changed `<` to `<=`: every test still passed.
 
-**The gap.** Your tests pass whether this says `<` or `<=`. They run this line, but never with an
+**The gap.** Your tests pass whether this says `<` or `<=`. No test checks this line with an
 input the two decide differently, so what this comparison decides is untested.
 
 **Why it matters, and where to start.**

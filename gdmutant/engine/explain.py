@@ -39,7 +39,8 @@ _EXPLAIN: dict[str, tuple[str, str, str]] = {
     "comparison": (
         # Deliberately not "they differ only on equal operands": `==` and `!=` are in the
         # comparison table too, and those two are complements that disagree on every input.
-        "Your tests pass whether this says `{a}` or `{b}`. They run this line, but never with an "
+        # "Checks", not "runs": a survivor does not say whether any test reached the line.
+        "Your tests pass whether this says `{a}` or `{b}`. No test checks this line with an "
         "input the two decide differently, so what this comparison decides is untested.",
         "Passing here is false confidence, not proof. A later refactor or merge that changes this "
         "comparison slips through green. If it has a right answer, no test guards it.",
@@ -76,7 +77,7 @@ _EXPLAIN: dict[str, tuple[str, str, str]] = {
         "which side each lands on.",
     ),
     "logical-not": (
-        "Your tests pass whether this condition is negated or not. No test runs this branch with "
+        "Your tests pass whether this condition is negated or not. No test checks this branch with "
         "the condition both ways.",
         "The guard could be inverted and nothing would fail: the wrong branch runs unchecked.",
         "Add a test that makes the condition true and another that makes it false, then "
