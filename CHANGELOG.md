@@ -53,6 +53,11 @@ All notable changes to gdmutant are recorded here. The format follows
 - In the GitHub Actions job summary, a changed line with a very long run of spaces no longer
   slows the report: the time was growing with the square of the run's length (0.9 s for 16,000 spaces) and now grows
   with the length.
+- A run with `--coverage-analysis all` or `per-file` no longer stops on "the coverage marker run
+  was not clean ... no marker recorded a single hit" when there was nothing to mark. A run with
+  nothing to mutate, such as a `--since` run whose changed lines hold no mutant, now ends with 0
+  mutants and a clean exit. A run whose mutants all sit where no marker can go, such as a changed
+  `const` line, now runs each of them against the whole suite, as with `--coverage-analysis off`.
 
 ## [0.1.11] - 2026-12-11
 
