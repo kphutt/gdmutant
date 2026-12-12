@@ -1723,8 +1723,8 @@ def _coverage_pass(
             # with coverage analysis off. A run with even one marker still runs every rule.
             if progress is not None:
                 progress(
-                    "coverage: no mutant could take a marker, so the marker run does not run and "
-                    "every mutant runs the whole suite ..."
+                    "coverage: no mutant could take a marker, so the suite does not run with "
+                    "markers after all, and every mutant runs the whole suite ..."
                 )
             return _classify(files, rel, frozenset(), marked.placements, None)
         hits_path = Path(marked.hits_path)

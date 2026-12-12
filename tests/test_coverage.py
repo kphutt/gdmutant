@@ -1347,8 +1347,8 @@ def test_a_since_run_whose_mutants_take_no_marker_runs_each_against_the_whole_su
     assert len(lab.marked) == 1
     assert lab.marker_timeouts == []  # the suite never ran on the marked copy
     assert (
-        "coverage: no mutant could take a marker, so the marker run does not run and every "
-        "mutant runs the whole suite ..."
+        "coverage: no mutant could take a marker, so the suite does not run with "
+        "markers after all, and every mutant runs the whole suite ..."
     ) in lines
 
 
