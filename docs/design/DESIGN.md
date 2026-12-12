@@ -102,6 +102,9 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   runner outside the check's reach is the exit-code command runner, which has no test count to read,
   so a harness used with it must exit non-zero when it discovers no tests
   ([ADR-0011](../decisions/0011-runner-agnostic-adapter-seam.md)).
+  One opt-in exception: with `--allow-failing-tests`, a GdUnit4 or GUT run goes on past a baseline
+  whose failing tests it can name, and counts a kill only when a test that passed at baseline fails
+  ([ADR-0032](../decisions/0032-running-against-a-baseline-with-known-failing-tests.md)).
 
 ### FG-4: Verdict tally
 - FG-4.1: Each mutant is classified as one of:
