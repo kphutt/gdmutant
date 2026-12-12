@@ -1704,8 +1704,10 @@ def test_a_parallel_baseline_names_git_when_the_suite_reads_it(tmp_path: Path) -
     with pytest.raises(BaselineFailed) as excinfo:
         _run(str(tmp_path), path, _TWO_RUNNABLE, parallel, adapter=adapter, jobs=2)
     message = str(excinfo.value)
-    assert "reads .git, or something out there" in message, f"the message omits .git: {message}"
-    assert "without any .git (folder or file)" in message, f"no copy rule: {message}"
+    causes = "reads .git, such a link, or something out there"
+    assert causes in message, f"the message omits a cause: {message}"
+    rule = "without any .git (folder or file) or any link that can't be followed"
+    assert rule in message, f"no copy rule: {message}"
     assert "--jobs 1" in message, f"the message omits the way out: {message}"
     assert len(parallel.seen) == 1 and parallel.seen[0] != str(tmp_path), parallel.seen
 
