@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 import re
 import subprocess
 import sys
@@ -48,6 +47,8 @@ COLUMNS = ("project", "commit", "godot", "verdict", "reason", "fix_tests", "olde
 COLUMNS += ("older_failed", "older_unsteady", "seconds")
 RUNS = 3
 _LIMIT = 900
+#: "test/unit/a.gd" is in the test folder "test", which also holds scenes the tests load.
+_WHOLE_TEST_FOLDER = re.compile(r"(?:.*?/)?test[^/]*")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 #: What one run of a suite reported: each test's name and "pass", "fail" or "skip".
@@ -201,7 +202,6 @@ def judge(
 
 def check(project: Project, commit: str, version: str, clone: Path, work: Path) -> dict[str, str]:
     run = RUNNERS[project.repo]
-    tests = os.path.commonpath(project.tests).replace(os.sep, "/")
 
     def state(name: str, revision: str) -> Path:
         folder = work / f"{commit[:12]}-{name}"
@@ -219,14 +219,15 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
         return {"verdict": "dropped", "reason": "the fix only deletes tests"}
     # Every file of the test folder comes along, since a new test may need a new scene.
     mixed = state("before", f"{commit}^")
-    git(mixed, "checkout", "--quiet", commit, "--", tests)
-    return judge(
-        repeat(state("after", commit), own),
-        repeat(mixed, own),
-        lambda: repeat(
-            state("older", f"{commit}^"), [folder.rstrip("/") for folder in project.tests]
-        ),
-    )
+    whole = {_WHOLE_TEST_FOLDER.match(path)[0] for path in own}  # type: ignore[index]
+    git(mixed, "checkout", "--quiet", commit, "--", *sorted(whole))
+
+    def older() -> list[Outcomes]:
+        folder = state("older", f"{commit}^")
+        # A folder the project had at another time is an error to some versions of its runner.
+        return repeat(folder, [p.rstrip("/") for p in project.tests if (folder / p).is_dir()])
+
+    return judge(repeat(state("after", commit), own), repeat(mixed, own), older)
 
 
 def to_check(listing: Path) -> list[dict[str, str]]:

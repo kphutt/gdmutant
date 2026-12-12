@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import dataclasses
 import re
 import subprocess
 import sys
@@ -184,19 +185,25 @@ def test_each_runner_asks_for_the_chosen_tests(
 def _git(repo: Path, *args: str) -> str:
     who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false")
     command = ["git", *who, "-C", str(repo), *args]
-    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+    done = subprocess.run(
+        command, check=True, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    return done.stdout.strip()
 
 
 def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = tmp_path / "repo"
-    files = {"addons/beehave/a.gd": "buggy", "test/a_test.gd": "old test"}
-    for texts in (files, {**files, "addons/beehave/a.gd": "fixed", "test/a_test.gd": "new test"}):
-        for name, text in {**texts, "test/scene.tscn": texts["test/a_test.gd"]}.items():
+    files = {"addons/beehave/a.gd": "buggy", "test/unit/a_test.gd": "old test"}
+    for texts in (
+        files,
+        {**files, "addons/beehave/a.gd": "fixed", "test/unit/a_test.gd": "new test"},
+    ):
+        for name, text in {**texts, "test/scene.tscn": texts["test/unit/a_test.gd"]}.items():
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text, encoding="utf-8")
-        gone = repo / "test/gone_test.gd"
+        gone = repo / "test/unit/gone_test.gd"
         if (repo / ".git").exists():
             gone.unlink()  # a test the fix deletes can't be run after it
         else:
@@ -207,7 +214,7 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
     seen = []
 
     def run(work: Path, paths: Any) -> dict[str, str]:
-        names = ("addons/beehave/a.gd", "test/a_test.gd", "test/scene.tscn")
+        names = ("addons/beehave/a.gd", "test/unit/a_test.gd", "test/scene.tscn")
         code, test, scene = ((work / name).read_text(encoding="utf-8") for name in names)
         assert test == scene
         seen.append((code, test, tuple(paths)))
@@ -216,14 +223,22 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
     monkeypatch.setitem(csf.RUNNERS, "bitbrain/beehave", run)
     monkeypatch.setattr(csf, "import_project", lambda work, version: None)
     project = next(p for p in csf.PROJECTS if p.repo == "bitbrain/beehave")
+    project = dataclasses.replace(project, tests=("test/unit/", "tests_4_0/"))
     (tmp_path / "work").mkdir()
     row = csf.check(project, _git(repo, "rev-parse", "HEAD"), "4.2", repo, tmp_path / "work")
     assert row["verdict"] == "qualifies"
     assert seen == [
-        *[("fixed", "new test", ("test/a_test.gd",))] * 3,
-        *[("buggy", "new test", ("test/a_test.gd",))] * 3,
-        *[("buggy", "old test", ("test",))] * 3,
+        *[("fixed", "new test", ("test/unit/a_test.gd",))] * 3,
+        *[("buggy", "new test", ("test/unit/a_test.gd",))] * 3,
+        *[("buggy", "old test", ("test/unit",))] * 3,
     ]
+
+
+@pytest.mark.parametrize("project", csf.PROJECTS, ids=lambda project: project.repo)
+def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any) -> None:
+    whole = {csf._WHOLE_TEST_FOLDER.match(folder + "a.gd")[0] for folder in project.tests}
+    folders = {"test", "tests", "tests_4_0", "addons/gdUnit4/test"}
+    assert whole <= folders and len(whole) == (2 if project.repo == "bitwes/Gut" else 1)
 
 
 def test_the_jobs_cover_every_listed_fix_once() -> None:
