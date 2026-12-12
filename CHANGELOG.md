@@ -17,6 +17,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - The README now opens with a before-and-after example of one mutant, names the kinds of bug
   gdmutant finds and the test runners it builds on, and says what `--json` writes, what each
   exit code means, and how to work through survivors.
+- The README now tells you above the Quickstart that gdmutant is at 0.x, that issues are welcome and where
+  to read how to help (`CONTRIBUTING.md`). Its `gdmutant init` paragraph links to the guide's Project
+  config section.
 - The README no longer claims Godot 4.3. It now says Godot 4.5+ for gdUnit4 and the command runner and
   4.7+ for GUT, the oldest versions CI runs each one on, and a test keeps it that way.
 
