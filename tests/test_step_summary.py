@@ -307,6 +307,20 @@ def test_no_coverage_change_holding_a_newline_stays_on_one_line() -> None:
     assert " · string_literal · `a b -> pass`\n" in md
 
 
+def test_survivor_heading_holding_a_backtick_renders_as_one_code_span() -> None:
+    m = Mutant("sub/a`b.gd", Span(2, 1, 2, 4), "boolean", "and", "or")
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.SURVIVED),)))
+    assert "#### ``sub/a`b.gd:2`` \u00b7 boolean\n" in md
+
+
+def test_survivor_change_note_holding_a_backtick_renders_as_one_code_span(tmp_path: Path) -> None:
+    path = tmp_path / "m.gd"
+    path.write_text('func f():\n\tvar s = "`"\n', encoding="utf-8")
+    m = Mutant(str(path), Span(2, 10, 2, 13), "string_literal", '"`"', '""')
+    md = job_summary_markdown(MutationRun((MutantOutcome(m, Verdict.SURVIVED),)))
+    assert 'Changed ``"`"`` to `""`: every test still passed.' in md
+
+
 # --- the survivor cap: `--since` runs show at most 7 survivors per changed file ------------------
 #
 # A large diff would otherwise flood the job summary. The cap trims only what the summary shows: the

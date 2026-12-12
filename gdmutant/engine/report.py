@@ -571,11 +571,11 @@ def _change_note(mutant: Mutant) -> str:
     """A plain-language, one-line rendering of what this survivor changed — the Markdown peer of the
     caret note `render_survivor` draws. The phrasing itself is `htmlreport.change_note`, shared so
     the Markdown summary and the HTML report can't describe the same mutant two different ways;
-    only the backticks around the tokens are Markdown's own."""
+    only the code spans around the tokens are Markdown's own."""
     return change_note(
         mutant.operator_id,
-        f"`{mutant.original}`",
-        f"`{mutant.replacement}`" if mutant.replacement else "",
+        _code_span(mutant.original),
+        _code_span(mutant.replacement) if mutant.replacement else "",
     )
 
 
@@ -596,7 +596,8 @@ def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[s
     if source_lines is not None and 1 <= line_no <= len(source_lines):
         src = source_lines[line_no - 1]
     gap, risk_start = survivor_report_fields(mutant, source_lines)
-    out = [f"#### `{Path(mutant.path).as_posix()}:{line_no}` · {mutant.operator_id}", ""]
+    location = _code_span(f"{Path(mutant.path).as_posix()}:{line_no}")
+    out = [f"#### {location} · {mutant.operator_id}", ""]
     if src is not None:
         out += [
             "```gdscript",
