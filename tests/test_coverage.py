@@ -460,8 +460,8 @@ def test_a_marker_run_that_hangs_stops_the_run(tmp_path: Path) -> None:
     )
     assert message == (
         "the coverage marker run ran past its 9s time limit. Raise --timeout (or the timeout "
-        "key in .gdmutant.toml), or turn coverage analysis off (--coverage-analysis off) to run "
-        "without it."
+        "key in .gdmutant.toml), which also sets the limit for every mutant, or turn coverage "
+        "analysis off (--coverage-analysis off) to run without it."
     )
 
 

@@ -550,12 +550,22 @@ def test_baseline_that_runs_past_its_limit_names_the_limit_and_the_way_to_raise_
         BaselineFailed,
         match=(
             r"^the unmutated suite for '.+' ran past its 600s time limit\. Raise --timeout "
-            r"\(or the timeout key in \.gdmutant\.toml\), then run gdmutant again\.$"
+            r"\(or the timeout key in \.gdmutant\.toml\), which also sets the limit for every "
+            r"mutant, then run gdmutant again\.$"
         ),
     ):
         run(
             str(tmp_path), path, src, ScriptedRunner([SuiteTimeout("gut run exceeded 600s", 600.0)])
         )
+
+
+def test_a_baseline_past_its_limit_in_an_isolated_copy_says_it_ran_in_one(tmp_path: Path) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    runner = ScriptedRunner([SuiteTimeout("gut run exceeded 600s", 600.0)])
+    with pytest.raises(BaselineFailed) as caught:
+        run(str(tmp_path), path, src, runner, jobs=2)
+    assert str(caught.value).endswith("then run gdmutant again." + _ISOLATED_BASELINE_NOTE)
 
 
 def test_runner_exception_is_tallied_as_error_and_file_restored(tmp_path: Path) -> None:

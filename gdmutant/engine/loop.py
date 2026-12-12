@@ -1153,8 +1153,8 @@ def _run_baseline(
             # `--timeout` sets the runner's own limit, which is the one that was hit here.
             raise BaselineFailed(
                 f"the unmutated suite for {project_dir!r} ran past its {error.seconds:g}s time "
-                "limit. Raise --timeout (or the timeout key in .gdmutant.toml), then run "
-                f"gdmutant again.{where}"
+                "limit. Raise --timeout (or the timeout key in .gdmutant.toml), which also sets "
+                f"the limit for every mutant, then run gdmutant again.{where}"
             ) from error
         except Exception as error:  # a runner that can't run the unmutated suite is a setup error
             raise BaselineFailed(
@@ -1550,8 +1550,9 @@ def _marker_pass(
         # The runner's own limit, the one `--timeout` sets, and the one the baseline ran under.
         raise CoverageRunFailed(
             f"the coverage marker run{which} ran past its {error.seconds:g}s time limit. "
-            "Raise --timeout (or the timeout key in .gdmutant.toml), or turn coverage analysis "
-            "off (--coverage-analysis off) to run without it."
+            "Raise --timeout (or the timeout key in .gdmutant.toml), which also sets the limit "
+            "for every mutant, or turn coverage analysis off (--coverage-analysis off) to run "
+            "without it."
         ) from error
     except Exception as error:
         raise CoverageRunFailed(

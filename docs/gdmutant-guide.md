@@ -90,7 +90,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
-| `--timeout <seconds>` | derived from the baseline | Per-mutant test timeout. See [How long a mutant gets](#how-long-a-mutant-gets). |
+| `--timeout <seconds>` | derived from the baseline | Time limit for each mutant's test run. It also limits the unmutated suite and the coverage marker run, which get 600 seconds when it is unset. See [How long a mutant gets](#how-long-a-mutant-gets). |
 | `--coverage-analysis {off,all,per-file}` | `off` | `all` finds the mutants no test reaches before any mutant runs, and reports them as `no coverage` without running them, apart from the self-check sample. `per-file` does that and runs every other mutant against only the test files that reach it, which is the setting that saves real time. See [Coverage analysis](#coverage-analysis). |
 | `--coverage-self-check N\|all` | `3` | How many of coverage analysis's own decisions are re-run against the whole suite to confirm them. `all` checks every mutant both ways. |
 | `--require-clean` / `--no-require-clean` | warn only | Refuse to run on an uncommitted source file. |
@@ -717,7 +717,8 @@ do, cancelled the parallelism on exactly the mutants that hang: N hanging mutant
 workers, each allowed N times the budget, take as long as running them one at a time.
 
 Setting `--timeout` yourself fixes the budget at that number and turns the second run off. You
-named a number, so gdmutant uses it.
+named a number, so gdmutant uses it. The same number limits the unmutated suite and the coverage
+marker run, so set it higher than your whole suite takes. Unset, those two get 600 seconds.
 
 ### How gdmutant writes to your files
 
