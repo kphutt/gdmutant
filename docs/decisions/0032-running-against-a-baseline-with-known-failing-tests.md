@@ -27,7 +27,8 @@ What the code reads today, and what this has to fit:
   child for a failed test (GdUnit4 also writes `<error>`, and both write `<skipped>`), per GdUnit4's
   `JUnitXmlReportWriter.gd` and GUT's `junit_xml_export.gd`.
 - `ReportedSuite.file` already names each suite's test file as a `res://` path, for GdUnit4 from
-  the `package` attribute and for GUT from the suite name. A `res://` path is the same in the
+  the suite's `package` and `name` attributes (empty when `package` is missing) and for GUT from
+  the suite name. A `res://` path is the same in the
   project and in every `--jobs` copy.
 - GdUnit4 stops at the first failing test unless it gets `-c`. gdmutant passes `-c` only on the
   coverage marker run (`GdUnit4Runner.command`). GUT always runs every test (ADR-0026).
@@ -82,16 +83,19 @@ mutate, as today. Whether it is red is decided as today, by its counts (`SuiteRe
 
 ### Verdicts under the opt-in, when the baseline was red
 
-What the engine does today stays, up to the point where a run returns a result:
+What `_run_one` does today stays, up to the point where a run returns a result:
 
-- An invalid mutant is `INVALID`, and a run that raises (a Godot crash, a missing report, GUT's
-  drop guard) is `ERROR`.
-- A timeout, after the confirmation run `_Evaluation.once` already makes, is `ERROR`, not
-  `TIMEOUT`, with the reason "timed out, and a known-failing test may be the one that hung". The run
+- A mutant that did not parse is `INVALID` and never runs. A run that raises `CompileFailed`
+  naming the mutated file is `INVALID`. Any other run that raises (a Godot crash, a missing report,
+  GUT's drop guard) is `ERROR`.
+- A `TIMEOUT` that `_Evaluation.once` returns, after the confirmation run it already makes, becomes
+  `ERROR`, with the reason "timed out, and a known-failing test may be the one that hung". The run
   writes no report, so gdmutant cannot tell which test hung, and counting it as caught could be a
   kill no baseline-passing test made.
 
-A result that comes back is then judged per test, in this order:
+A result that comes back is first checked as today: `INVALID` when its `uncompiled` names the
+mutated file, and `ERROR` when it ran zero tests with no failures. Only then is it judged per test,
+in this order:
 
 1. `ERROR` when the report is unreadable per test.
 2. `ERROR` when any baseline-passing test is missing from the report or skipped in it. That test
@@ -108,9 +112,10 @@ loses a known-failing test is `ERROR`, as it is today. That errs toward `ERROR`,
 ### What the user sees
 
 When the baseline was red, the console summary says how many tests were known to fail, then lists
-each triple, sorted by its three parts, one per line, as `file :: suite :: test`. The JSON report's
-top-level `config` object holds the same sorted list as `knownFailingTests`, an array of
-three-string arrays. A green baseline adds nothing to either.
+each triple, sorted by its three parts, one per line, as `file :: suite :: test`. The JSON report
+gains a top-level `config` object (today only a `--shard` report has one, and the opt-in refuses
+`--shard`) holding the same sorted list as `knownFailingTests`, an array of three-string arrays. A
+green baseline adds nothing to either.
 
 Under `--resume`, right after the baseline, the journal holds one `baseline-tests` line: the
 known-failing and the baseline-passing triples, both empty for a green baseline. A resumed run
