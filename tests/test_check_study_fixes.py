@@ -327,7 +327,7 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
     for job in _JOB["jobs"].values():
         assert "permissions" not in job
         # setup-godot sets these for the later steps, over the job's own.
-        assert not {"GODOT", "GODOT4"} & set(job.get("env", {}))
+        assert not [name for name in job.get("env", {}) if name.startswith("GODOT")]
         for step in job["steps"]:
             # An expression inside a script would let its value run as shell.
             assert "${{" not in step.get("run", "")
