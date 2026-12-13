@@ -83,9 +83,13 @@ def godot(work: Path, *args: str, until: str | None = None) -> str:
 
 
 def import_project(work: Path, version: str) -> None:
-    """Build the class and resource cache a fresh checkout lacks. Godot 4.3 added `--import`."""
-    modern = int(version.split(".")[1]) >= 3
-    godot(work, *(["--import"] if modern else ["--editor", "--quit"]))
+    """Build the class and resource cache a fresh checkout lacks.
+
+    Godot 4.2.2 added `--import`. Before that, `--quit` stops the editor before its scan ends
+    (https://github.com/godotengine/godot/issues/77508), so it gets a number of frames instead.
+    """
+    modern = int(version.split(".")[1]) >= 2
+    godot(work, *(["--import"] if modern else ["--editor", "--quit-after", "2000"]))
 
 
 def junit(report: Path) -> Outcomes:
@@ -174,7 +178,9 @@ def judge(
     tests hold up."""
     fixed = steady(after, "pass")
     if not fixed:
-        return {"verdict": "dropped", "reason": "no test of the fix passes after it"}
+        # No test at all may mean the setup is wrong, so it reads differently.
+        reason = "no test of the fix passes" if any(after) else "the fix's tests do not run"
+        return {"verdict": "dropped", "reason": f"{reason} after it"}
     found = fixed & steady(before, "fail")
     if not found:
         ran = set().union(*before)

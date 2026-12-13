@@ -51,7 +51,8 @@ def test_a_fix_qualifies_when_a_steady_test_catches_it_and_the_older_tests_are_s
 @pytest.mark.parametrize(
     ("after", "before", "reason"),
     [
-        ([{}] * 3, [FAIL] * 3, "no test of the fix passes after it"),
+        ([{}] * 3, [FAIL] * 3, "the fix's tests do not run after it"),
+        ([FAIL, FAIL, {}], [FAIL] * 3, "no test of the fix passes after it"),
         ([PASS, PASS, {}], [FAIL] * 3, "no test of the fix passes after it"),
         ([PASS] * 3, [PASS] * 3, "no test of the fix fails before it"),
         ([PASS] * 3, [FAIL, FAIL, PASS], "no test of the fix fails before it"),
@@ -177,9 +178,9 @@ def test_each_runner_asks_for_the_chosen_tests(
     csf.run_gdunit4(tmp_path, ["test"])
     assert "--ignoreHeadlessMode" in calls[-1]
     assert csf.run_dialogue_manager(tmp_path, []) == {"SUITE::t": "pass"}
+    csf.import_project(tmp_path, "4.1")
     csf.import_project(tmp_path, "4.2")
-    csf.import_project(tmp_path, "4.3")
-    assert calls[-2:] == [("--editor", "--quit"), ("--import",)]
+    assert calls[-2:] == [("--editor", "--quit-after", "2000"), ("--import",)]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -299,14 +300,14 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
 
     monkeypatch.setattr(csf, "check", check)
     where = ["clone.git", str(tmp_path), str(output)]
-    assert csf.main(["check", str(LIST), "bitwes/Gut", "4.0", "6", "6", *where]) == 0
+    assert csf.main(["check", str(LIST), "bitwes/Gut", "4.0", "2", "6", *where]) == 0
     with output.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     mine = [r for r in csf.to_check(LIST) if (r["project"], r["godot"]) == ("bitwes/Gut", "4.0")]
-    assert [row["commit"] for row in rows] == [row["commit"] for row in mine[6:12]]
+    assert [row["commit"] for row in rows] == [row["commit"] for row in mine[2:8]]
     assert {row["reason"] for row in rows} == {"r"}
     # Each verdict is on disk before the next fix starts, so a job cut short keeps its rows.
-    assert written[1:] == list(range(2, len(rows) + 1)) and len(rows) > 1
+    assert written[1:] == [2, 3, 4, 5, 6]
     assert csf.main(["check"]) == 2
 
 
