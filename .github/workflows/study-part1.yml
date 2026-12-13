@@ -1,8 +1,8 @@
 name: Run part 1 of the study
 
 # Runs gdmutant on the pilot bugs of docs/design/bug-finding-study.md, part 1. Start it with
-# `gh workflow run study-part1.yml --ref study-run`. The projects are third-party code, so they run only on the
-# runner and never on a pull request. tests/test_run_study_part1.py pins this file.
+# `gh workflow run study-part1.yml --ref study-run`. The projects are third-party code, so they run
+# only on the runner and never on a pull request. tests/test_run_study_part1.py pins this file.
 on:
   workflow_dispatch:
     inputs:

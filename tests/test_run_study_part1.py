@@ -436,7 +436,8 @@ def test_a_wrong_call_prints_the_usage(argv: list[str], capsys: pytest.CaptureFi
 
 
 def test_the_workflow_runs_only_from_its_own_branch() -> None:
-    # A run from main or a tag could save a cache that CI or a release then reads. Every other job waits for this one.
+    # A run from main or a tag could save a cache that CI or a release then reads. Every
+    # other job waits for this one.
     refuse = _JOB["jobs"]["plan"]["steps"][0]
     assert refuse["if"] == "${{ github.ref != 'refs/heads/study-run' }}"
     assert refuse["run"].split("\n")[-2:] == ["exit 1", ""]
