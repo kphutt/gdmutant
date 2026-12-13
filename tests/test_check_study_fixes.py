@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+import json
 import re
 import subprocess
 import sys
@@ -74,12 +75,14 @@ def test_a_fix_whose_own_tests_do_not_hold_up_is_dropped(
     ],
 )
 def test_older_tests_that_fail_or_change_drop_the_fix(
-    older: list[Any], reason: str, counts: str
+    older: list[Any], reason: str, counts: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     row = _judge([PASS] * 3, [FAIL] * 3, older)
     assert row["verdict"] == "dropped"
     assert reason in row["reason"]
     assert row["older_passed"] + row["older_failed"] + row["older_unsteady"] == counts
+    named = capsys.readouterr().out.count("older test not passing: ")
+    assert named == (0 if counts[0] == "0" else int(counts[1]) + int(counts[2]))
 
 
 def test_a_junit_report_gives_each_test_its_worst_outcome(tmp_path: Path) -> None:
@@ -99,6 +102,24 @@ def test_a_junit_report_gives_each_test_its_worst_outcome(tmp_path: Path) -> Non
         "s::worse": "fail",
         "s::off": "skip",
     }
+
+
+def test_a_report_with_raw_text_in_a_message_is_still_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "results.xml"
+    report.write_bytes(
+        b'<testsuite name="s"><testcase name="a"><failure message="failed">[<Node#1>] & 2\n'
+        b'not [null]</failure></testcase><testcase name="b"><skipped message="pending"><C#2>'
+        b'</skipped></testcase><testcase name="c"><error><![CDATA[a\x1b[0m \xff]]></error>'
+        b'</testcase><testcase name="d"/></testsuite>'
+    )
+    assert csf.junit(report) == {"s::a": "fail", "s::b": "skip", "s::c": "fail", "s::d": "pass"}
+    assert capsys.readouterr().out == ""
+    report.write_text('<testsuite>\n<testcase name="<"/></testsuite>', encoding="utf-8")
+    with pytest.raises(csf.ElementTree.ParseError):
+        csf.junit(report)
+    assert capsys.readouterr().out.startswith("report line 2: '<testcase name=")
 
 
 def test_a_script_error_fails_the_test_named_after_it() -> None:
@@ -153,6 +174,15 @@ def test_godot_is_stopped_at_the_last_line_needed(
     assert limits == [900, 5]
 
 
+def test_the_log_shows_the_end_of_a_run_and_its_script_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = ["first\n", "SCRIPT ERROR: x\n", *["more\n"] * 14, "SCRIPT ERROR: y\n"]
+    monkeypatch.setattr(csf.subprocess, "Popen", lambda *args, **kwargs: _FakeGodot(*lines))
+    csf.godot(tmp_path)
+    assert capsys.readouterr().out == "".join(lines[1:]) + "\n"
+
+
 def test_a_run_that_writes_no_report_does_not_reuse_the_last_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -189,9 +219,13 @@ def test_each_runner_asks_for_the_chosen_tests(
     tool.write_text("", encoding="utf-8")
     assert csf.run_gut(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
     assert "-gtest=res://test/a.gd,res://test/b.gd" in calls[-1]
-    assert (tmp_path / "study-config.json").read_text(encoding="utf-8") == "{}"
+    settings = tmp_path / "study-config.json"
+    named = {"tests": ["res://test/a.gd", "res://test/b.gd"]}
+    assert json.loads(settings.read_text(encoding="utf-8")) == named
     csf.run_gut(tmp_path, ["test/unit", "test/integration"])
     assert {"-gdir=res://test/unit,res://test/integration", "-ginclude_subdirs"} <= set(calls[-1])
+    named = {"dirs": ["res://test/unit", "res://test/integration"], "include_subdirs": True}
+    assert json.loads(settings.read_text(encoding="utf-8")) == named
     assert csf.run_gdunit4(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
     assert calls[-1][2:6] == ("-a", "res://test/a.gd", "-a", "res://test/b.gd")
     assert "--ignoreHeadlessMode" not in calls[-1]
@@ -200,6 +234,13 @@ def test_each_runner_asks_for_the_chosen_tests(
     csf.run_gdunit4(tmp_path, ["test"])
     assert "--ignoreHeadlessMode" in calls[-1]
     assert options[-1] == {}
+    calls.clear()
+    tool.write_text("cb_m.callv(cmd.arguments())", encoding="utf-8")
+    assert csf.run_gdunit4(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
+    assert [call[2:5] for call in calls] == [
+        ("-a", "res://test/a.gd", "-c"),
+        ("-a", "res://test/b.gd", "-c"),
+    ]
     assert csf.run_dialogue_manager(tmp_path, []) == {"SUITE::t": "pass"}
     csf.import_project(tmp_path, "4.1")
     csf.import_project(tmp_path, "4.2")
@@ -214,6 +255,25 @@ def _git(repo: Path, *args: str) -> str:
         command, check=True, capture_output=True, encoding="utf-8", errors="replace"
     )
     return done.stdout.strip()
+
+
+def test_a_failure_in_one_of_several_runs_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = tmp_path / "addons" / "gdUnit4" / "tool.gd"
+    tool.parent.mkdir(parents=True)
+    tool.write_text("cb_m.callv(cmd.arguments())", encoding="utf-8")
+    results = iter(["<failure/>", ""])
+
+    def godot(work: Path, *args: str, **more: Any) -> str:
+        report = work / "reports" / "report_1" / "results.xml"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        case = f'<testcase name="t">{next(results)}</testcase>'
+        report.write_text(f'<testsuite name="s">{case}</testsuite>', encoding="utf-8")
+        return ""
+
+    monkeypatch.setattr(csf, "godot", godot)
+    assert csf.run_gdunit4(tmp_path, ["a.gd", "b.gd"]) == {"s::t": "fail"}
 
 
 def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
@@ -257,6 +317,13 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
         *[("buggy", "new test", ("test/unit/a_test.gd",))] * 3,
         *[("buggy", "old test", ("test/unit",))] * 3,
     ]
+    # One run that reports no test is enough for each of the two states.
+    seen.clear()
+    monkeypatch.setitem(csf.RUNNERS, "bitbrain/beehave", lambda *args: seen.append(args) or {})
+    (tmp_path / "again").mkdir()
+    row = csf.check(project, _git(repo, "rev-parse", "HEAD"), "4.2", repo, tmp_path / "again")
+    assert row["reason"] == "the fix's tests do not run after it"
+    assert len(seen) == 2
 
 
 @pytest.mark.parametrize("name", ["a.gd", "test_a.gd", "test_b/test_a.gd"])
@@ -333,6 +400,15 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
     # Each verdict is on disk before the next fix starts, so a job cut short keeps its rows.
     assert written[1:] == [2, 3, 4, 5, 6]
     assert csf.main(["check"]) == 2
+
+    def unreadable(*args: Any) -> None:
+        raise csf.ElementTree.ParseError("bad token")
+
+    monkeypatch.setattr(csf, "check", unreadable)
+    assert csf.main(["check", str(LIST), "bitwes/Gut", "4.0", "2", "6", *where]) == 0
+    with output.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert {row["reason"] for row in rows} == {"a test report is not XML: bad token"}
 
 
 @pytest.mark.parametrize(("version", "skip"), [("/home/runner/bin/godot", "0"), ("4.0", "60")])

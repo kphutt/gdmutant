@@ -29,6 +29,7 @@ from collections.abc import Callable, Sequence
 from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 from list_study_fixes import PROJECTS, Project, git
 
@@ -51,6 +52,9 @@ _EDITOR_LIMIT = 120
 #: "test/unit/a.gd" is in the test folder "test", which also holds scenes the tests load.
 _WHOLE_TEST_FOLDER = re.compile(r"(?:.*?/)??test[^/]*")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
+#: Characters no XML file may hold, and a message GUT wrote into its report as it stood.
+_NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+_RAW_MESSAGE = re.compile(r'(message="(?:failed|pending)">)(.*?)(?=</(?:failure|skipped)>)', re.S)
 
 #: What one run of a suite reported: each test's name and "pass", "fail" or "skip".
 Outcomes = dict[str, str]
@@ -86,7 +90,8 @@ def godot(
         timer.cancel()
         process.kill()
         process.wait()
-    print("".join(lines[-15:]), flush=True)
+    errors = [line for line in lines[:-15] if "SCRIPT ERROR" in line]
+    print("".join(errors[:20] + lines[-15:]), flush=True)
     return "".join(lines)
 
 
@@ -103,17 +108,37 @@ def import_project(work: Path, version: str) -> None:
         godot(work, "--editor", limit=_EDITOR_LIMIT)
 
 
+def parse(report: str) -> ElementTree.Element:
+    """The report's XML. GUT before 9.4 does not escape a message, so one that names a node, such
+    as `<Node#123>`, breaks the report. So does a control character in any tool's message."""
+    try:
+        return ElementTree.fromstring(report)
+    except ElementTree.ParseError:
+        fixed = _RAW_MESSAGE.sub(lambda found: found[1] + escape(found[2]), report)
+        fixed = _NOT_XML.sub("", fixed)
+    try:
+        return ElementTree.fromstring(fixed)
+    except ElementTree.ParseError as error:
+        print(f"report line {error.position[0]}: {fixed.splitlines()[error.position[0] - 1]!r}")
+        raise
+
+
+def merged(outcomes: Outcomes, name: str, result: str) -> str:
+    """The result of a test listed more than once: a failure anywhere is a failure."""
+    return "fail" if outcomes.get(name) == "fail" else result
+
+
 def junit(report: Path) -> Outcomes:
     """The outcomes in a JUnit report. A test listed twice passes only if each entry did."""
     outcomes: Outcomes = {}
     if not report.is_file():
         return outcomes
-    for suite in ElementTree.fromstring(report.read_text(encoding="utf-8")).iter("testsuite"):
+    for suite in parse(report.read_text(encoding="utf-8", errors="replace")).iter("testsuite"):
         for case in suite.findall("testcase"):
             name = f"{suite.get('name')}::{case.get('name')}"
             failed = case.find("failure") is not None or case.find("error") is not None
             result = "fail" if failed else "skip" if case.find("skipped") is not None else "pass"
-            outcomes[name] = "fail" if outcomes.get(name) == "fail" else result
+            outcomes[name] = merged(outcomes, name, result)
     return outcomes
 
 
@@ -139,31 +164,44 @@ def printed(output: str) -> Outcomes:
 def run_gut(work: Path, paths: Sequence[str]) -> Outcomes:
     report = work / "study-results.xml"
     report.unlink(missing_ok=True)
-    # The project's own settings stay out. Older versions stop when no settings file is named.
-    (work / "study-config.json").write_text("{}", encoding="utf-8")
+    files = [f"res://{path}" for path in paths if path.endswith(".gd")]
+    folders = [f"res://{path}" for path in paths if not path.endswith(".gd")]
+    # The project's own settings stay out. Older versions stop when no settings file is named, and
+    # some commits between two releases ignore `-gtest`, so this file names the tests as well.
+    settings = {"tests": files} if files else {"dirs": folders, "include_subdirs": True}
+    (work / "study-config.json").write_text(json.dumps(settings), encoding="utf-8")
     config = "-gconfig=res://study-config.json"
-    files = ",".join(f"res://{path}" for path in paths if path.endswith(".gd"))
-    folders = ",".join(f"res://{path}" for path in paths if not path.endswith(".gd"))
-    chosen = [f"-gtest={files}"] if files else [f"-gdir={folders}", "-ginclude_subdirs"]
+    chosen = [f"-gtest={','.join(files)}"]
+    if not files:
+        chosen = [f"-gdir={','.join(folders)}", "-ginclude_subdirs"]
     command = ["-s", "res://addons/gut/gut_cmdln.gd", config, *chosen, "-gexit"]
     godot(work, *command, "-gjunit_xml_file=res://study-results.xml")
     return junit(report)
 
 
 def run_gdunit4(work: Path, paths: Sequence[str]) -> Outcomes:
-    for old in work.glob("reports/**/results.xml"):
-        old.unlink()
     tool = work / "addons/gdUnit4"
+    source = "".join(
+        path.read_text(encoding="utf-8", errors="replace") for path in sorted(tool.rglob("*.gd"))
+    )
     # Older versions refuse to run without a screen, and stop at an option they don't know.
-    scripts = (path.read_text(encoding="utf-8", errors="replace") for path in tool.rglob("*.gd"))
-    headless = any("--ignoreHeadlessMode" in script for script in scripts)
-    chosen = [flag for path in paths for flag in ("-a", f"res://{path}")]
-    command = ["-s", "res://addons/gdUnit4/bin/GdUnitCmdTool.gd", *chosen, "-c", "-rc", "1"]
-    if headless:
-        godot(work, *command, "--ignoreHeadlessMode")
-    else:
-        godot(work, *command, screen=True)
-    return next((junit(report) for report in work.glob("reports/**/results.xml")), {})
+    headless = "--ignoreHeadlessMode" in source
+    # Older versions find no test at all when `-a` is given twice, so each path gets its own run.
+    alone = "cb_m.callv(cmd.arguments())" in source
+    outcomes: Outcomes = {}
+    for batch in [[path] for path in paths] if alone else [list(paths)]:
+        for old in work.glob("reports/**/results.xml"):
+            old.unlink()
+        chosen = [flag for path in batch for flag in ("-a", f"res://{path}")]
+        command = ["-s", "res://addons/gdUnit4/bin/GdUnitCmdTool.gd", *chosen, "-c", "-rc", "1"]
+        if headless:
+            godot(work, *command, "--ignoreHeadlessMode")
+        else:
+            godot(work, *command, screen=True)
+        for report in work.glob("reports/**/results.xml"):
+            for name, result in junit(report).items():
+                outcomes[name] = merged(outcomes, name, result)
+    return outcomes
 
 
 def run_dialogue_manager(work: Path, paths: Sequence[str]) -> Outcomes:
@@ -213,6 +251,8 @@ def judge(
     }
     if not steady(runs, "pass"):
         return {**row, "verdict": "dropped", "reason": "no older test runs"}
+    for name in sorted(failed | unsteady):
+        print(f"older test not passing: {name}: {[run.get(name) for run in runs]}", flush=True)
     if unsteady:
         return {**row, "verdict": "dropped", "reason": "the older tests are not steady"}
     if failed:
@@ -239,7 +279,12 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
 
     def repeat(folder: Path, paths: Sequence[str]) -> list[Outcomes]:
         import_project(folder, version)
-        return [run(folder, paths) for _ in range(RUNS)]
+        runs: list[Outcomes] = []
+        # A run that reports no test settles it, since all three must agree. It may have hung until
+        # the time limit, so it is not repeated.
+        while len(runs) < RUNS and all(runs):
+            runs.append(run(folder, paths))
+        return runs
 
     listed = git(clone, "diff", "--no-renames", "--diff-filter=AM", "--name-only", f"{commit}^!")
     own = [name for name in listed.split("\n") if name.endswith(".gd")]
@@ -305,7 +350,10 @@ def main(argv: list[str]) -> int:
         writer.writeheader()
         for row in mine:
             start = time.monotonic()
-            result = check(project, row["commit"], version, clone, work)
+            try:
+                result = check(project, row["commit"], version, clone, work)
+            except ElementTree.ParseError as error:
+                result = {"verdict": "dropped", "reason": f"a test report is not XML: {error}"}
             seconds = str(round(time.monotonic() - start))
             named = {"project": repo, "commit": row["commit"], "godot": version}
             writer.writerow({**named, **result, "seconds": seconds})
