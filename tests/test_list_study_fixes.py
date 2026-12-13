@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ import pytest
 from scripts import list_study_fixes as study
 
 LIST = Path(__file__).resolve().parent.parent / "docs" / "data" / "study-fixes.csv"
+VERDICTS = LIST.with_name("study-verdicts.csv")
+PAGE = LIST.parent.parent / "design" / "bug-finding-study.md"
 DEMO = study.Project("owner/demo", "f" * 40, "MIT", "addons/demo/", ("addons/demo/test/",))
 GODOT_4 = 'config_version=5\nconfig/features=PackedStringArray("4.7", "C#")\n'
 
@@ -140,3 +143,41 @@ def test_the_committed_list_follows_the_rule() -> None:
         assert (row["verdict"], row["reason"]) == study.verdict(
             row["fix_word"], row["godot"] or None
         )
+
+
+def test_every_fix_to_check_has_one_verdict_and_the_page_counts_them() -> None:
+    with LIST.open(encoding="utf-8", newline="") as file:
+        listed = [row for row in csv.DictReader(file) if row["verdict"] == "to check"]
+    with VERDICTS.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    same = ("project", "commit", "date", "godot")
+    assert [[row[name] for name in same] for row in rows] == [
+        [row[name] for name in same] for row in listed
+    ]
+    for row in rows:
+        assert row["verdict"] == ("dropped" if row["reason"] else "qualifies")
+
+    page = PAGE.read_text(encoding="utf-8")
+
+    def table(header: str) -> list[list[str]]:
+        """Every row under the header, so a row the file doesn't back up fails too."""
+        block = page.split(f"{header}\n", 1)[1].split("\n\n", 1)[0]
+        return [line.strip("| ").split(" | ") for line in block.splitlines()[1:]]
+
+    names = {
+        "bitbrain/beehave": "beehave",
+        "bitwes/Gut": "GUT",
+        "MikeSchulze/gdUnit4": "gdUnit4",
+        "nathanhoad/godot_dialogue_manager": "Godot Dialogue Manager",
+    }
+    checked = Counter(row["project"] for row in rows)
+    qualify = Counter(row["project"] for row in rows if not row["reason"])
+    assert checked.keys() == names.keys()
+    assert table("| Project | Checked | Qualify |") == [
+        [name, str(checked[project]), str(qualify[project])] for project, name in names.items()
+    ]
+    reasons = Counter(row["reason"] for row in rows if row["reason"])
+    shown = table("| Why a fix dropped out | Fixes |")
+    assert sorted(shown) == sorted([reason, str(count)] for reason, count in reasons.items())
+    assert f"checked all {len(rows)} fixes" in page
+    assert f" {sum(qualify.values())} qualify, against" in page
