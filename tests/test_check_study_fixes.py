@@ -305,7 +305,7 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
     assert [row["commit"] for row in rows] == [row["commit"] for row in mine[6:12]]
     assert {row["reason"] for row in rows} == {"r"}
     # Each verdict is on disk before the next fix starts, so a job cut short keeps its rows.
-    assert written[1:] == [2, 3, 4, 5, 6]
+    assert written[1:] == list(range(2, len(rows) + 1)) and len(rows) > 1
     assert csf.main(["check"]) == 2
 
 
