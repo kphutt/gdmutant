@@ -126,6 +126,7 @@ Result: the share of bugs with a linked mutant, and survivors to read per linked
 - One diff, from the code before the fix to the code after it, says which lines the fix changed. All three runs use it.
 - A mutant is the same in both versions when it makes the same change to the same code, and a word-by-word comparison of the changed lines shows the fix kept that code there. The result gives both lines, so a reader can check each pair.
 - A mutant that hangs the tests, or breaks the run before they finish, counts as caught.
+- A run that reports no test at all is run once more, with or without a mutant. This rule was added after the first runs: Godot crashed once at the end of gdUnit4's own suite, with no mutant in the code, before the report was written. Without the rule, such a crash would count a mutant as caught.
 - A bug whose run fails is reported with the reason, and stays in the total.
 
 ## Part 2. Would killing mutants have found the bug?

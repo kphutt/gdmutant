@@ -169,6 +169,20 @@ def gdmutant_on_lines(lines: Path, arguments: list[str]) -> int:
         return cli.main([*arguments, "--since", "HEAD"])
 
 
+def run_suite(project: str, folder: Path, paths: Sequence[str]) -> Outcomes:
+    """The suite's outcomes. A run that reports no test at all is run once more.
+
+    Godot sometimes crashes after the last test, before the report is written, with no mutant in
+    the code. Read as a result, that would fail the bug, or count a mutant as caught. A mutant that
+    does break the run breaks the second one too.
+    """
+    outcomes = RUNNERS[project](folder, paths)
+    if not outcomes:
+        print("no test reported a result; running the suite once more", flush=True)
+        outcomes = RUNNERS[project](folder, paths)
+    return outcomes
+
+
 def run_tests(project: str, wanted: Path, here: Path) -> int:
     """Run the tests named in `wanted` on the project in the folder `here`, for gdmutant.
 
@@ -182,7 +196,7 @@ def run_tests(project: str, wanted: Path, here: Path) -> int:
         if project == DOTNET and (here / _MARKED).is_dir():
             outcomes = run_and_quit(here)
         else:
-            outcomes = RUNNERS[project](here, asked["paths"])
+            outcomes = run_suite(project, here, asked["paths"])
     lost = [name for name in asked["passing"] if outcomes.get(name) != "pass"]
     print(f"{len(lost)} of {len(asked['passing'])} tests did not pass")
     return 1 if lost or not asked["passing"] else 0
@@ -202,7 +216,7 @@ def run_and_quit(copy: Path) -> Outcomes:
 
 def passing(project: Project, folder: Path, paths: Sequence[str], output: Path) -> int:
     """Write the names of the tests that pass every time, and return how many there are."""
-    runs = [RUNNERS[project.repo](folder, paths) for _ in range(RUNS)]
+    runs = [run_suite(project.repo, folder, paths) for _ in range(RUNS)]
     names = sorted(steady(runs, "pass"))
     if not names:
         raise CannotRun(f"no test passes every time on {folder.name}")

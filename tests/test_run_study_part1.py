@@ -288,6 +288,42 @@ def test_a_test_must_pass_in_every_run_to_count(
         part1.passing(project, tmp_path, ["tests"], wanted)
 
 
+@pytest.mark.parametrize(
+    ("reports", "code", "left"),
+    [
+        # Godot crashed once, so the second run decides, whichever way it goes.
+        ([{}, {"a": "pass"}, {"a": "fail"}], 0, 1),
+        ([{}, {"a": "fail"}, {"a": "pass"}], 1, 1),
+        # A mutant that breaks every run is caught, and no third run is tried.
+        ([{}, {}, {"a": "pass"}], 1, 1),
+        # A run with any result stands.
+        ([{"a": "fail"}, {"a": "pass"}], 1, 1),
+    ],
+)
+def test_a_run_that_reports_no_test_is_run_once_more(
+    reports: list[dict[str, str]],
+    code: int,
+    left: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: reports.pop(0))
+    wanted = tmp_path / "wanted.json"
+    wanted.write_text(json.dumps({"paths": ["tests"], "passing": ["a"]}), encoding="utf-8")
+    assert part1.run_tests(DOTNET, wanted, tmp_path) == code
+    assert len(reports) == left
+
+
+def test_one_crash_does_not_fail_the_three_clean_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports: list[dict[str, str]] = [{"a": "pass"}, {}, {"a": "pass"}, {"a": "pass"}]
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: reports.pop(0))
+    (project,) = [project for project in part1.PROJECTS if project.repo == DOTNET]
+    assert part1.passing(project, tmp_path, ["tests"], tmp_path / "wanted.json") == 1
+    assert reports == []
+
+
 @pytest.mark.parametrize(("code", "written"), [(1, True), (0, False)])
 def test_a_failed_run_or_a_missing_report_is_not_a_result(
     code: int, written: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
