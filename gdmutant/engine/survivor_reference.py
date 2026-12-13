@@ -71,8 +71,8 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "Why it survived",
             "which pair was swapped decides what your tests are missing. `>` against `>=`, or `<` "
-            "against `<=`, differ on exactly one input, when the two sides are equal, and your "
-            "tests run this line but never with equal operands. `==` against `!=` is the other "
+            "against `<=`, differ on exactly one input, when the two sides are equal, and no "
+            "test checks this line with equal operands. `==` against `!=` is the other "
             "case: those two are opposites and disagree on every input, so a survivor there "
             "means nothing your tests assert reads this comparison at all.",
         ),
@@ -141,7 +141,7 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         ),
         (
             "Why it survived",
-            "no test runs this branch with the condition both ways, so the inversion changes "
+            "no test checks this branch with the condition both ways, so the inversion changes "
             "nothing your tests observe.",
         ),
         (

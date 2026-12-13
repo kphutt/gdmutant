@@ -1,0 +1,12 @@
+project,commit,godot,code,bug,skipped
+bitbrain/beehave,f8912cf58fa7162267fd89ae48cbd59013348c07,4.1,scene or node,wrong idea,
+MikeSchulze/gdUnit4,3eea231b9674ee1d3a093dd4717b6ef4cbde49aa,4.4,input,wrong value,
+MikeSchulze/gdUnit4,49698786f59d920593343b0ecafe4fea2d430104,4.4,plain logic,missing case,
+MikeSchulze/gdUnit4,d269323e310bc28a2a0e30109be957ad87f9927a,4.6,scene or node,missing case,
+MikeSchulze/gdUnit4,956bbffab815f2afa68b00b2c6dbff0d6b7d2667,4.7,input,wrong idea,
+MikeSchulze/gdUnit4,43df284fdffe60b81f2023c12c7f64099589fddc,4.6,plain logic,wrong condition,
+nathanhoad/godot_dialogue_manager,105ab1083ee24661c45fbab7bc1763b6e45d6746,4.7,,,its tests only call a function the fix adds
+nathanhoad/godot_dialogue_manager,a96962b87bf52590374e3eae6cb22abd691ef2bf,4.3,plain logic,wrong condition,
+nathanhoad/godot_dialogue_manager,3c5dfb3c9aef6a743744ea428423a971e7695831,4.4,plain logic,wrong condition,
+nathanhoad/godot_dialogue_manager,c308040d24d61c7c20f2dd2723b2df8512222148,4.3,plain logic,missing case,
+nathanhoad/godot_dialogue_manager,1a9a37967b46668d34369775f0cc2a321688608a,4.7,input,wrong condition,
