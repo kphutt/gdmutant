@@ -59,6 +59,10 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 _RAW_MESSAGE = re.compile(r'(message="(?:failed|pending)">)(.*?)(?=</(?:failure|skipped)>)', re.S)
 
+#: Far more lines than a working run prints. A bug that printed errors in an endless loop took down
+#: the runner with everything kept in memory, and the fixes after it went unchecked.
+_MOST_LINES = 1_000_000
+
 #: What one run of a suite reported: each test's name and "pass", "fail" or "skip".
 Outcomes = dict[str, str]
 
@@ -66,7 +70,8 @@ Outcomes = dict[str, str]
 def godot(
     work: Path, *args: str, until: str | None = None, limit: float = _LIMIT, screen: bool = False
 ) -> str:
-    """Godot's output. It is stopped at the time limit, or at a line holding `until`.
+    """Godot's output. It is stopped at the time limit, at `_MOST_LINES`, or at a line holding
+    `until`.
 
     With `screen` it opens a window, on the virtual screen the workflow starts this script with, and
     runs under Godot's debugger. The debugger stops at each script error and waits for a command, so
@@ -92,7 +97,7 @@ def godot(
         assert process.stdout
         for line in process.stdout:
             lines.append(_ANSI.sub("", line))
-            if until and until in line:
+            if (until and until in line) or len(lines) == _MOST_LINES:
                 break
     finally:
         timer.cancel()

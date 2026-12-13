@@ -200,6 +200,16 @@ def test_godot_is_stopped_at_the_last_line_needed(
     assert limits == [900, 5]
 
 
+def test_a_run_that_prints_without_end_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeGodot("1\n", "2\n", "3\n", "4\n")
+    monkeypatch.setattr(csf.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(csf, "_MOST_LINES", 3)
+    assert csf.godot(tmp_path) == "1\n2\n3\n"
+    assert process.calls == ["kill", "wait"]
+
+
 def test_the_log_shows_the_end_of_a_run_and_its_script_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
