@@ -324,6 +324,17 @@ def test_one_crash_does_not_fail_the_three_clean_runs(
     assert reports == []
 
 
+def test_a_suite_that_reports_nothing_twice_is_not_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports: list[dict[str, str]] = [{"a": "pass"}, {}, {}, {"a": "pass"}]
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: reports.pop(0))
+    (project,) = [project for project in part1.PROJECTS if project.repo == DOTNET]
+    with pytest.raises(part1.CannotRun, match="no test passes every time"):
+        part1.passing(project, tmp_path, ["tests"], tmp_path / "wanted.json")
+    assert reports == [{"a": "pass"}]
+
+
 @pytest.mark.parametrize(("code", "written"), [(1, True), (0, False)])
 def test_a_failed_run_or_a_missing_report_is_not_a_result(
     code: int, written: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

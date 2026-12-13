@@ -216,7 +216,11 @@ def run_and_quit(copy: Path) -> Outcomes:
 
 def passing(project: Project, folder: Path, paths: Sequence[str], output: Path) -> int:
     """Write the names of the tests that pass every time, and return how many there are."""
-    runs = [run_suite(project.repo, folder, paths) for _ in range(RUNS)]
+    runs: list[Outcomes] = []
+    # A suite that reports nothing twice in a row may have hung until the time limit, and no later
+    # run can change the answer, so the rest are left out.
+    while len(runs) < RUNS and all(runs):
+        runs.append(run_suite(project.repo, folder, paths))
     names = sorted(steady(runs, "pass"))
     if not names:
         raise CannotRun(f"no test passes every time on {folder.name}")
