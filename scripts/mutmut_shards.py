@@ -110,9 +110,12 @@ _FINISHED = re.compile(r"\d+(?:\.\d+)? mutations/second")
 _GENERATED = re.compile(
     r"done in \d+ms \((?P<mutated>\d+) files mutated, \d+ ignored, (?P<kept>\d+) unmodified\)"
 )
-#: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
+#: Lines mutmut prints when it changes or rebuilds the stats it loaded, so this shard's map of
 #: which tests reach which mutant is no longer the plan's.
-_STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
+_STATS_MOVED = re.compile(
+    r"Removed \d+ obsolete test names|Found \d+ new or changed tests"
+    r"|dependency file\(s\) changed; rerunning all mutants"
+)
 
 PLAN_FORMAT = 2
 #: Format 3 adds each killed mutant's kill witness (ADR-0024); the plan still reads format 2, whose
@@ -620,7 +623,7 @@ def run_problem(text: str, kept: int) -> str | None:
     moved = _STATS_MOVED.search(text)
     if moved:
         return (
-            f"mutmut's test list differed from the plan's stats ({moved.group(0)}), so this shard "
+            f"mutmut changed or rebuilt the plan's stats ({moved.group(0)}), so this shard "
             "judged its mutants against a different map of which tests reach them"
         )
     if not _FINISHED.search(text):
@@ -685,7 +688,7 @@ def pending_of(codes: dict[str, int | None]) -> list[str]:
     checked" (ADR-0024's pending). The one definition of pending, used by this script's summary
     and by `check_mutmut_stats.py`'s score. It is read from the exit codes, not from mutmut's stats
     file, whose `total` also counts verdicts it writes no bucket for (a mutant its type check
-    caught, exit 37, in mutmut 3.8.1)."""
+    caught, exit 37, in mutmut 3.10.0)."""
     return sorted(n for n, c in codes.items() if c is None)
 
 

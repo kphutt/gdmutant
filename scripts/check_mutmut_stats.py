@@ -14,7 +14,7 @@ every mutant the plan scheduled has a verdict, so only a mutant the plan deferre
 one. The count comes from the `.meta` files under the stats file's own directory, through the
 same function the merge summary uses (`mutmut_shards.pending_of`), and not from `total` less the
 buckets:
-mutmut 3.8.1 adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it.
+mutmut 3.10.0 adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it.
 Leaving pending mutants out of the score would raise it whenever they hide survivors, so the score
 counts each one as not killed, killed / (killed + survived + pending), and calls it a lower
 bound ("at least") with the pending count beside it. With nothing pending that is
