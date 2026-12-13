@@ -241,6 +241,17 @@ def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any) -> None:
     assert whole <= folders and len(whole) == (2 if project.repo == "bitwes/Gut" else 1)
 
 
+def test_a_fix_that_only_deletes_tests_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(csf, "git", lambda clone, *args: "addons/beehave/a.gd\ntest/a.tscn\n")
+    project = next(p for p in csf.PROJECTS if p.repo == "bitbrain/beehave")
+    assert csf.check(project, "abc", "4.2", tmp_path, tmp_path) == {
+        "verdict": "dropped",
+        "reason": "the fix only deletes tests",
+    }
+
+
 def test_gut_tests_count_only_in_the_folders_its_own_settings_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -278,9 +289,14 @@ def test_the_jobs_cover_every_listed_fix_once() -> None:
 def test_the_check_command_writes_one_row_for_each_fix_it_took(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result = {"verdict": "dropped", "reason": "r"}
-    monkeypatch.setattr(csf, "check", lambda *args: result)
     output = tmp_path / "fixes.csv"
+    written = []
+
+    def check(*args: Any) -> dict[str, str]:
+        written.append(len(output.read_text(encoding="utf-8").splitlines()))
+        return {"verdict": "dropped", "reason": "r"}
+
+    monkeypatch.setattr(csf, "check", check)
     where = ["clone.git", str(tmp_path), str(output)]
     assert csf.main(["check", str(LIST), "bitwes/Gut", "4.0", "6", "6", *where]) == 0
     with output.open(encoding="utf-8", newline="") as file:
@@ -288,6 +304,8 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
     mine = [r for r in csf.to_check(LIST) if (r["project"], r["godot"]) == ("bitwes/Gut", "4.0")]
     assert [row["commit"] for row in rows] == [row["commit"] for row in mine[6:12]]
     assert {row["reason"] for row in rows} == {"r"}
+    # Each verdict is on disk before the next fix starts, so a job cut short keeps its rows.
+    assert written[1:] == [2, 3, 4, 5, 6]
     assert csf.main(["check"]) == 2
 
 
