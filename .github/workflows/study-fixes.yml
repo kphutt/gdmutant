@@ -54,7 +54,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       PROJECT: ${{ matrix.project }}
-      GODOT: ${{ matrix.godot }}
+      # Not `GODOT`: setup-godot sets that to the path of the Godot it installed.
+      FIX_GODOT: ${{ matrix.godot }}
       SKIP: ${{ matrix.skip }}
       TAKE: ${{ matrix.take }}
     steps:
@@ -75,7 +76,7 @@ jobs:
         run: |
           git clone --quiet --bare "https://github.com/$PROJECT" clone.git
           mkdir work
-          python3 gdmutant/scripts/check_study_fixes.py check gdmutant/docs/data/study-fixes.csv "$PROJECT" "$GODOT" "$SKIP" "$TAKE" clone.git work fixes.csv
+          python3 gdmutant/scripts/check_study_fixes.py check gdmutant/docs/data/study-fixes.csv "$PROJECT" "$FIX_GODOT" "$SKIP" "$TAKE" clone.git work fixes.csv
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

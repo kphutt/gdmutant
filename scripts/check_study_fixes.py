@@ -276,11 +276,14 @@ def main(argv: list[str]) -> int:
     project = next(project for project in PROJECTS if project.repo == repo)
     mine = [
         row for row in to_check(Path(argv[1])) if (row["project"], row["godot"]) == (repo, version)
-    ]
+    ][skip : skip + take]
+    if not mine:
+        print(f"no fix to check for {repo} on Godot {version} from {skip}", file=sys.stderr)
+        return 2
     with output.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, COLUMNS, lineterminator="\n", restval="")
         writer.writeheader()
-        for row in mine[skip : skip + take]:
+        for row in mine:
             start = time.monotonic()
             result = check(project, row["commit"], version, clone, work)
             seconds = str(round(time.monotonic() - start))

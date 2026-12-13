@@ -310,6 +310,12 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
     assert csf.main(["check"]) == 2
 
 
+@pytest.mark.parametrize(("version", "skip"), [("/home/runner/bin/godot", "0"), ("4.0", "60")])
+def test_a_job_with_no_fix_to_check_fails(version: str, skip: str, tmp_path: Path) -> None:
+    where = ["clone.git", str(tmp_path), str(tmp_path / "fixes.csv")]
+    assert csf.main(["check", str(LIST), "bitwes/Gut", version, skip, "6", *where]) == 2
+
+
 def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
     # PyYAML reads the bare `on:` key as True.
     assert list(_JOB[True]) == ["workflow_dispatch"]
@@ -319,6 +325,8 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
     assert "secrets." not in _WORKFLOW
     for job in _JOB["jobs"].values():
         assert "permissions" not in job
+        # setup-godot sets these for the later steps, over the job's own.
+        assert not {"GODOT", "GODOT4"} & set(job.get("env", {}))
         for step in job["steps"]:
             # An expression inside a script would let its value run as shell.
             assert "${{" not in step.get("run", "")
