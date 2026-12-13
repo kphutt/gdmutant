@@ -93,6 +93,12 @@ def compare(
     return len(alive), caught, alive.count(None)
 
 
+def left_out(folder: str, names: list[str]) -> set[str]:
+    """What the copy leaves out: `.git`, and a link to nothing, which can't be followed. Every other
+    link is followed, so the tests can't write through one to your own files."""
+    return {name for name in names if name == ".git" or not (Path(folder) / name).exists()}
+
+
 def fails_on_old_code(project: Path, file: Path, old: str, new: str, tests: str) -> bool:
     """Whether the project's tests fail once `file` holds the old code, run in a copy."""
     if not file.resolve().is_relative_to(project.resolve()):
@@ -101,7 +107,7 @@ def fails_on_old_code(project: Path, file: Path, old: str, new: str, tests: str)
         copy = Path(folder) / "project"
         try:
             current = file.read_text(encoding="utf-8")
-            shutil.copytree(project, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            shutil.copytree(project, copy, ignore=left_out)
         except (OSError, ValueError) as error:
             raise Refused(f"can't copy {project}: {error!r}") from None
         if current != new:
@@ -118,8 +124,9 @@ def fails_on_old_code(project: Path, file: Path, old: str, new: str, tests: str)
             return True
         if passes(BROKEN):
             raise Refused(
-                f"the tests pass even when {file.name} is broken, so they don't test the copy. "
-                "Name files in --tests from the project's folder, not by their full path."
+                f"the tests pass even when {file.name} is broken, so they can't judge the old "
+                "code. Either --tests names the project by its full path and never reads the "
+                "copy, or it reports success when a script does not load."
             )
         return False
 

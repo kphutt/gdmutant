@@ -54,6 +54,8 @@ class Study:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.log = folder / "log.csv"
+        #: For each test run whose copy has an `addons` folder, whether that is still a link.
+        self.links: list[bool] = []
         (folder / "game").mkdir()
 
     def report(
@@ -79,13 +81,19 @@ class Study:
 
 @pytest.fixture
 def study(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Study:
+    study = Study(tmp_path)
+
     def run(command: str, *, cwd: Path, shell: bool) -> SimpleNamespace:
         assert shell and (tmp_path / "game").resolve() != cwd.resolve()
+        if (cwd / "addons").is_dir():
+            study.links.append((cwd / "addons").is_symlink())
+            with (cwd / "addons" / "seen.txt").open("a", encoding="utf-8") as handle:
+                handle.write("written by a test")
         passed = TESTS[command]((cwd / "a.gd").read_text(encoding="utf-8"))
         return SimpleNamespace(returncode=0 if passed else 1)
 
     monkeypatch.setattr(record_survivors.subprocess, "run", run)
-    return Study(tmp_path)
+    return study
 
 
 @pytest.mark.parametrize(
@@ -245,7 +253,7 @@ def test_tests_that_never_read_the_copy_are_refused(
     study.report("before", OLD, _mutant(5, "Survived"))
     study.report("after", COMMENTED, _mutant(6, "Killed"))
     assert study.run("elsewhere") == 1
-    assert "they don't test the copy" in capfd.readouterr().err
+    assert "they can't judge the old" in capfd.readouterr().err
     assert study.rows() == []
 
 
@@ -257,14 +265,27 @@ def test_a_file_that_is_gone_is_refused(study: Study, capfd: pytest.CaptureFixtu
     assert "Not logged: can't copy " in capfd.readouterr().err
 
 
-def test_a_link_to_nothing_does_not_stop_the_copy(study: Study) -> None:
+@pytest.mark.parametrize("target", ["missing", "../shared", "full path"])
+def test_the_copy_holds_what_a_link_points_at(study: Study, target: str) -> None:
     study.report("before", OLD, _mutant(5, "Survived"))
     study.report("after", COMMENTED, _mutant(6, "Killed"))
+    shared = study.folder / "shared"
+    shared.mkdir()
+    (shared / "seen.txt").write_text("", encoding="utf-8")
+    link = study.folder / "game" / "addons"
     try:
-        (study.folder / "game" / "link").symlink_to("missing")
+        to = shared if target == "full path" else Path(target)
+        link.symlink_to(to, target_is_directory=True)
     except OSError:
         pytest.skip("this machine does not let the test make a link")
     assert study.run("any") == 0
+    assert (shared / "seen.txt").read_text(encoding="utf-8") == ""
+    assert study.links == ([] if target == "missing" else [False] * 3)
+
+
+def test_the_copy_leaves_out_git(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    assert record_survivors.left_out(str(tmp_path), [".git"]) == {".git"}
 
 
 @pytest.mark.parametrize("text", ["nan", "inf", "-1", "ten"])
