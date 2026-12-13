@@ -47,6 +47,7 @@ COLUMNS = ("project", "commit", "godot", "verdict", "reason", "fix_tests", "olde
 COLUMNS += ("older_failed", "older_unsteady", "seconds")
 RUNS = 3
 _LIMIT = 900
+_EDITOR_LIMIT = 120
 #: "test/unit/a.gd" is in the test folder "test", which also holds scenes the tests load.
 _WHOLE_TEST_FOLDER = re.compile(r"(?:.*?/)??test[^/]*")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -55,17 +56,24 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 Outcomes = dict[str, str]
 
 
-def godot(work: Path, *args: str, until: str | None = None) -> str:
-    """Godot's output. It is stopped at the time limit, or at a line holding `until`."""
+def godot(
+    work: Path, *args: str, until: str | None = None, limit: float = _LIMIT, screen: bool = False
+) -> str:
+    """Godot's output. It is stopped at the time limit, or at a line holding `until`.
+
+    With `screen` it opens a window, on the virtual screen the workflow starts this script with.
+    """
+    window = ["--display-driver", "x11", "--rendering-driver", "opengl3"]
+    window += ["--audio-driver", "Dummy"]
     process = subprocess.Popen(
-        ["godot", "--headless", "--path", str(work), *args],
+        ["godot", *(window if screen else ["--headless"]), "--path", str(work), *args],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         encoding="utf-8",
         errors="replace",
     )
-    timer = threading.Timer(_LIMIT, process.kill)
+    timer = threading.Timer(limit, process.kill)
     timer.start()
     lines = []
     try:
@@ -86,10 +94,13 @@ def import_project(work: Path, version: str) -> None:
     """Build the class and resource cache a fresh checkout lacks.
 
     Godot 4.2.2 added `--import`. Before that, `--quit` stops the editor before its scan ends
-    (https://github.com/godotengine/godot/issues/77508), so it gets a number of frames instead.
+    (https://github.com/godotengine/godot/issues/77508), and 4.0 has no option to wait longer. So
+    the editor is stopped after a time that is ample for these small projects.
     """
-    modern = int(version.split(".")[1]) >= 2
-    godot(work, *(["--import"] if modern else ["--editor", "--quit-after", "2000"]))
+    if int(version.split(".")[1]) >= 2:
+        godot(work, "--import")
+    else:
+        godot(work, "--editor", limit=_EDITOR_LIMIT)
 
 
 def junit(report: Path) -> Outcomes:
@@ -143,12 +154,15 @@ def run_gdunit4(work: Path, paths: Sequence[str]) -> Outcomes:
     for old in work.glob("reports/**/results.xml"):
         old.unlink()
     tool = work / "addons/gdUnit4"
-    # Older versions stop at an option they don't know.
+    # Older versions refuse to run without a screen, and stop at an option they don't know.
     scripts = (path.read_text(encoding="utf-8", errors="replace") for path in tool.rglob("*.gd"))
     headless = any("--ignoreHeadlessMode" in script for script in scripts)
     chosen = [flag for path in paths for flag in ("-a", f"res://{path}")]
     command = ["-s", "res://addons/gdUnit4/bin/GdUnitCmdTool.gd", *chosen, "-c", "-rc", "1"]
-    godot(work, *command, *(["--ignoreHeadlessMode"] if headless else []))
+    if headless:
+        godot(work, *command, "--ignoreHeadlessMode")
+    else:
+        godot(work, *command, screen=True)
     return next((junit(report) for report in work.glob("reports/**/results.xml")), {})
 
 

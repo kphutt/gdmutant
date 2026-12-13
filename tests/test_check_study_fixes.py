@@ -130,9 +130,27 @@ def test_godot_is_stopped_at_the_last_line_needed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeGodot("\x1b[32mone\x1b[0m\n", "9 assertions in 2s\n", "after\n")
-    monkeypatch.setattr(csf.subprocess, "Popen", lambda *args, **kwargs: process)
+    started: list[list[str]] = []
+    limits: list[float] = []
+    timer = csf.threading.Timer
+
+    def popen(command: list[str], **kwargs: Any) -> _FakeGodot:
+        started.append(command)
+        return process
+
+    def timed(limit: float, stop: Any) -> Any:
+        limits.append(limit)
+        return timer(limit, stop)
+
+    monkeypatch.setattr(csf.subprocess, "Popen", popen)
+    monkeypatch.setattr(csf.threading, "Timer", timed)
     assert csf.godot(tmp_path, until=" assertions in ") == "one\n9 assertions in 2s\n"
     assert process.calls == ["kill", "wait"]
+    assert started == [["godot", "--headless", "--path", str(tmp_path)]]
+    csf.godot(tmp_path, "-s", limit=5, screen=True)
+    assert "--headless" not in started[1]
+    assert started[1][1:3] == ["--display-driver", "x11"]
+    assert limits == [900, 5]
 
 
 def test_a_run_that_writes_no_report_does_not_reuse_the_last_one(
@@ -153,8 +171,11 @@ def test_each_runner_asks_for_the_chosen_tests(
 ) -> None:
     calls: list[tuple[str, ...]] = []
 
-    def godot(work: Path, *args: str, until: str | None = None) -> str:
+    options: list[dict[str, Any]] = []
+
+    def godot(work: Path, *args: str, until: str | None = None, **more: Any) -> str:
         calls.append(args)
+        options.append(more)
         (work / "reports" / "report_1").mkdir(parents=True, exist_ok=True)
         for name in ("study-results.xml", "reports/report_1/results.xml"):
             (work / name).write_text(
@@ -174,13 +195,16 @@ def test_each_runner_asks_for_the_chosen_tests(
     assert csf.run_gdunit4(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
     assert calls[-1][2:6] == ("-a", "res://test/a.gd", "-a", "res://test/b.gd")
     assert "--ignoreHeadlessMode" not in calls[-1]
+    assert options[-1] == {"screen": True}
     tool.write_text('"--ignoreHeadlessMode"', encoding="utf-8")
     csf.run_gdunit4(tmp_path, ["test"])
     assert "--ignoreHeadlessMode" in calls[-1]
+    assert options[-1] == {}
     assert csf.run_dialogue_manager(tmp_path, []) == {"SUITE::t": "pass"}
     csf.import_project(tmp_path, "4.1")
     csf.import_project(tmp_path, "4.2")
-    assert calls[-2:] == [("--editor", "--quit-after", "2000"), ("--import",)]
+    assert calls[-2:] == [("--editor",), ("--import",)]
+    assert options[-2:] == [{"limit": 120}, {}]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -326,6 +350,8 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
     assert "secrets." not in _WORKFLOW
     for job in _JOB["jobs"].values():
         assert "permissions" not in job
+        for line in str(job).split("\\n"):
+            assert "check_study_fixes.py check" not in line or "xvfb-run" in line
         # setup-godot sets these for the later steps, over the job's own.
         assert not [name for name in job.get("env", {}) if name.startswith("GODOT")]
         for step in job["steps"]:
