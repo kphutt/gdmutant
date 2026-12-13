@@ -40,6 +40,11 @@ AFTER = "func f(a: int, b: bool) -> bool:\n\t# Fixed.\n\treturn a > 3 or b\n"
 OTHER = "addons/dialogue_manager/b.gd"
 OTHER_BEFORE = "func g(a: int, b: bool) -> bool:\n\treturn a < 5 and b\n"
 OTHER_AFTER = "func g(a: int, b: bool) -> bool:\n\treturn a < 5\n"
+#: And this one, which repeats a line. Read from before to after, the fix keeps the first print(1),
+#: on line 4. Git's diff the other way says line 4 changed.
+TWICE = "addons/dialogue_manager/c.gd"
+TWICE_BEFORE = "func h() -> void:\n\n\n\tprint(1)\n\tpass\n\tprint(2)\n\tprint(1)\n"
+TWICE_AFTER = "func h() -> void:\n\tprint(1)\n\n\tpass\n"
 
 
 def _git(folder: Path, *args: str) -> str:
@@ -70,10 +75,11 @@ def fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         folder.mkdir()
 
     def build(folder: Path) -> str:
-        older = {SOURCE: BEFORE, OTHER: OTHER_BEFORE}
+        older = {SOURCE: BEFORE, OTHER: OTHER_BEFORE, TWICE: TWICE_BEFORE}
         _git(folder, "init", "-q")
         _commit(folder, {**older, "tests/test_a.gd": "older", "project.godot": ""})
-        _commit(folder, {SOURCE: AFTER, OTHER: OTHER_AFTER, "tests/test_a.gd": "new"})
+        after = {SOURCE: AFTER, OTHER: OTHER_AFTER, TWICE: TWICE_AFTER}
+        _commit(folder, {**after, "tests/test_a.gd": "new"})
         return _git(folder, "rev-parse", "HEAD")
 
     commit = copy_of_template(clone, "test_run_study_part1 fix", build)
@@ -90,11 +96,13 @@ def fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     real = subprocess.run
 
     def run(command: list[str], **options: Any) -> Any:
-        if command[1:3] != ["-m", "gdmutant.cli"]:
-            return real(command, **options)
         if "--coverage-analysis" in command:
             return subprocess.CompletedProcess(command, 1)
-        return subprocess.CompletedProcess(command, gdmutant_main(command[3:]))
+        if command[1:3] == ["-m", "gdmutant.cli"]:
+            return subprocess.CompletedProcess(command, gdmutant_main(command[3:]))
+        if command[1:3] == [str(Path(part1.__file__).resolve()), "lines"]:
+            return subprocess.CompletedProcess(command, part1.main(command[2:]))
+        return real(command, **options)
 
     monkeypatch.setattr(part1.subprocess, "run", run)
 
@@ -131,7 +139,14 @@ def test_a_mutant_the_fixs_own_test_catches_is_linked(
         *[(SOURCE, True)] * 3,
         *[(OTHER, True)] * 3,
         (OTHER, False),
+        *[(TWICE, False)] * 6,
     ]
+    twice = Counter(row["line"] for row in result["mutants"] if row["file"] == TWICE)
+    assert twice == {6: 3, 7: 3}
+    # Every step keeps to the lines the fix changed, or a bug could run past the time limit.
+    for name, count in {"before": 13, "older": 7, "own": 7}.items():
+        files = json.loads((out / f"{name}.json").read_text(encoding="utf-8"))["files"]
+        assert sum(len(entry["mutants"]) for entry in files.values()) == count
     assert (result["in_both"], result["linked"]) == (6, 1)
     paths = {"before": ["tests"], "older": ["tests"], "own": ["tests/test_a.gd"]}
     for name, wanted in paths.items():
@@ -172,9 +187,14 @@ def test_the_whole_file_run_counts_what_a_person_would_read(
         assert (result["shard"], result["before_tests"]) == (shard, 1)
         survived = [n for name, n in result["counts"].items() if name.endswith("Survived")]
         assert result["survivors"] == sum(survived)
-        assert sum(result["counts"].values()) in (3, 4)
+        assert sum(result["counts"].values()) == 8
         total.update(result["counts"])
-    assert total == {f"{SOURCE} Killed": 2, f"{SOURCE} Survived": 1, f"{OTHER} Survived": 4}
+    assert total == {
+        f"{SOURCE} Killed": 2,
+        f"{SOURCE} Survived": 1,
+        f"{OTHER} Survived": 4,
+        f"{TWICE} Survived": 9,
+    }
 
 
 @pytest.mark.parametrize("part", ["link", "file"])
@@ -331,7 +351,8 @@ def test_a_failed_marker_run_is_repeated_without_it(
 ) -> None:
     seen: list[tuple[str, ...]] = []
 
-    def mutate(*args: Any) -> list[Any]:
+    def mutate(*args: Any, lines: Path) -> list[Any]:
+        assert lines == tmp_path / "lines.json"
         seen.append(args[5:])
         if "--coverage-analysis" in args and len(seen) == 2:
             raise part1.CannotRun("stopped")
@@ -340,8 +361,8 @@ def test_a_failed_marker_run_is_repeated_without_it(
     monkeypatch.setattr(part1, "mutate", mutate)
     project = part1.PROJECTS[0]
     call = (project, tmp_path, ["a.gd"], tmp_path, tmp_path, "--shard", "1/2")
-    assert part1.mutate_marked(*call) == ([], True)
-    assert part1.mutate_marked(*call) == ([], False)
+    assert part1.mutate_marked(*call, lines=tmp_path / "lines.json") == ([], True)
+    assert part1.mutate_marked(*call, lines=tmp_path / "lines.json") == ([], False)
     marked = ("--shard", "1/2", "--coverage-analysis", "all")
     assert seen == [marked, marked, ("--shard", "1/2")]
 
@@ -412,6 +433,17 @@ def test_the_jobs_cover_every_pilot_bug_and_every_shard(
 def test_a_wrong_call_prints_the_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert part1.main(argv) == 2
     assert "Usage:" in capsys.readouterr().err
+
+
+def test_the_workflow_never_runs_from_main() -> None:
+    # A run from main could save a cache that CI then reads. Every other job waits for this one.
+    refuse = _JOB["jobs"]["plan"]["steps"][0]
+    assert refuse["if"] == "${{ github.ref == 'refs/heads/main' }}"
+    assert refuse["run"].split("\n")[-2:] == ["exit 1", ""]
+    assert {name: job.get("needs") for name, job in _JOB["jobs"].items()} == {
+        "plan": None,
+        "run": "plan",
+    }
 
 
 def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:

@@ -16,9 +16,11 @@ Usage: python scripts/run_study_part1.py plan <pilot .csv> <project or "all"> <p
        python scripts/run_study_part1.py link <project> <commit> <godot> <clone> <work> <output>
        python scripts/run_study_part1.py file <project> <commit> <godot> <clone> <work> <output>
                                               <shard, such as 1/4>
+       python scripts/run_study_part1.py lines <file naming the lines> <gdmutant's arguments>
        python scripts/run_study_part1.py tests <project> <file naming the tests>
 
-The parts are "link" and "file". gdmutant itself runs the last form, once for each mutant.
+The parts are "link" and "file". "link" runs the "lines" form to start gdmutant, and gdmutant runs
+the "tests" form once for each mutant.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from collections.abc import Sequence
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from check_study_fixes import (
     DOTNET,
@@ -76,12 +79,22 @@ class CannotRun(Exception):
 
 
 def mutate(
-    project: Project, folder: Path, files: Sequence[str], tests: Path, report: Path, *flags: str
+    project: Project,
+    folder: Path,
+    files: Sequence[str],
+    tests: Path,
+    report: Path,
+    *flags: str,
+    lines: Path | None = None,
 ) -> list[Mutant]:
-    """gdmutant's mutants in these files, each with its file and its line of code."""
+    """gdmutant's mutants in these files, each with its file and its line of code. `lines` is the
+    file `write_lines` made, and then only those lines are mutated."""
     command = [sys.executable, str(Path(__file__).resolve()), "tests", project.repo]
     command.append(str(tests.resolve()))
-    run = [sys.executable, "-m", "gdmutant.cli", "run", *(str(folder / name) for name in files)]
+    run = [sys.executable, "-m", "gdmutant.cli"]
+    if lines:
+        run = [sys.executable, str(Path(__file__).resolve()), "lines", str(lines)]
+    run += ["run", *(str(folder / name) for name in files)]
     run += ["--project", str(folder), "--runner", "command", "--command", shlex.join(command)]
     run += ["--json", str(report), "--progress", "plain", *flags]
     print(f"gdmutant: {folder.name} {' '.join(flags)}", flush=True)
@@ -93,10 +106,10 @@ def mutate(
     written = json.loads(report.read_text(encoding="utf-8"))["files"]
     for name in files:
         entry = written[(folder / name).as_posix()]
-        lines = entry["source"].split("\n")
+        source = entry["source"].split("\n")
         for mutant in entry["mutants"]:
             start, end = mutant["location"]["start"], mutant["location"]["end"]
-            code = lines[start["line"] - 1]
+            code = source[start["line"] - 1]
             mutants.append(
                 {
                     "file": name,
@@ -114,16 +127,46 @@ def mutate(
 
 
 def mutate_marked(
-    project: Project, folder: Path, files: Sequence[str], tests: Path, report: Path, *flags: str
+    project: Project,
+    folder: Path,
+    files: Sequence[str],
+    tests: Path,
+    report: Path,
+    *flags: str,
+    lines: Path | None = None,
 ) -> tuple[list[Mutant], bool]:
     """`mutate`, and whether gdmutant first found which lines the tests reach. If that step fails,
     every mutant runs, which gives the same verdicts more slowly."""
     try:
         marked = [*flags, "--coverage-analysis", "all"]
-        return mutate(project, folder, files, tests, report, *marked), True
+        return mutate(project, folder, files, tests, report, *marked, lines=lines), True
     except CannotRun as error:
         print(f"{error}; running again without coverage analysis", flush=True)
-        return mutate(project, folder, files, tests, report, *flags), False
+        return mutate(project, folder, files, tests, report, *flags, lines=lines), False
+
+
+def write_lines(folder: Path, lines: dict[str, set[int]], output: Path) -> Path:
+    """Write which lines of each file in `folder` gdmutant may mutate, for `gdmutant_on_lines`."""
+    named = {str((folder / name).resolve()): sorted(numbers) for name, numbers in lines.items()}
+    output.write_text(json.dumps(named), encoding="utf-8")
+    return output
+
+
+def gdmutant_on_lines(lines: Path, arguments: list[str]) -> int:
+    """Run gdmutant on the lines listed in `lines`.
+
+    gdmutant's own --since asks git for a diff. Before the fix that diff runs the other way, from
+    the fixed code back, and where a line repeats git can then call another copy of it changed. So
+    all three steps take their lines from one diff instead, and --since only turns the limit on.
+    """
+    from gdmutant import cli
+
+    chosen = {
+        name: set(numbers)
+        for name, numbers in json.loads(lines.read_text(encoding="utf-8")).items()
+    }
+    with mock.patch.object(cli, "_changed_lines", lambda ref, files: chosen):
+        return cli.main([*arguments, "--since", "HEAD"])
 
 
 def run_tests(project: str, wanted: Path, here: Path) -> int:
@@ -193,15 +236,23 @@ def tokens(lines: Sequence[str], first: int, count: int) -> list[tuple[str, int,
     ]
 
 
+def hunks(diff: str) -> list[tuple[int, int, int, int]]:
+    """Each changed block: its first line and number of lines before the fix, and after it."""
+    blocks = []
+    for found in _HUNK.finditer(diff):
+        start, size, new_start, new_size = (
+            1 if text is None else int(text) for text in found.groups()
+        )
+        blocks.append((start, size, new_start, new_size))
+    return blocks
+
+
 def kept(diff: str, before: str, after: str) -> dict[tuple[int, int], tuple[int, int]]:
     """Where each piece of code that the fix kept on its changed lines went: the line and start
     column of every word or sign before the fix, and the same after it."""
     places = {}
     old_lines, new_lines = before.split("\n"), after.split("\n")
-    for found in _HUNK.finditer(diff):
-        start, size, new_start, new_size = (
-            1 if text is None else int(text) for text in found.groups()
-        )
+    for start, size, new_start, new_size in hunks(diff):
         old, new = tokens(old_lines, start, size), tokens(new_lines, new_start, new_size)
         matcher = SequenceMatcher(None, [t[0] for t in old], [t[0] for t in new], autojunk=False)
         for block in matcher.get_matching_blocks():
@@ -251,26 +302,37 @@ def link(project: Project, commit: str, version: str, clone: Path, work: Path, o
         *whole_folders(own),
     )
     after = checkout(clone, work, commit, "after", commit)
+    diffs = {
+        name: git(clone, "diff", "--unified=0", f"{commit}^", commit, "--", name) for name in files
+    }
+    old_lines: dict[str, set[int]] = {name: set() for name in files}
+    new_lines: dict[str, set[int]] = {name: set() for name in files}
+    for name, diff in diffs.items():
+        for start, size, new_start, new_size in hunks(diff):
+            old_lines[name].update(range(start, start + size))
+            new_lines[name].update(range(new_start, new_start + new_size))
     result: Mutant = {}
 
-    def step(name: str, folder: Path, paths: Sequence[str], since: str, mark: bool) -> list[Mutant]:
+    def step(
+        name: str, folder: Path, paths: Sequence[str], changed: dict[str, set[int]], mark: bool
+    ) -> list[Mutant]:
         prepare(project, folder, version)
         wanted = work / f"{name}-tests.json"
         result[f"{name}_tests"] = passing(project, folder, paths, wanted)
         report = out / f"{name}.json"
+        lines = write_lines(folder, changed, work / f"{name}-lines.json")
         if not mark:
-            return mutate(project, folder, files, wanted, report, "--since", since)
+            return mutate(project, folder, files, wanted, report, lines=lines)
         found, result["reach_known"] = mutate_marked(
-            project, folder, files, wanted, report, "--since", since
+            project, folder, files, wanted, report, lines=lines
         )
         return found
 
-    first = step("before", before, folders, commit, True)
-    second = step("older", older, folders, f"{commit}^", False)
-    third = step("own", after, own, f"{commit}^", False)
+    first = step("before", before, folders, old_lines, True)
+    second = step("older", older, folders, new_lines, False)
+    third = step("own", after, own, new_lines, False)
     rows = []
-    for name in files:
-        diff = git(clone, "diff", "--unified=0", f"{commit}^", commit, "--", name)
+    for name, diff in diffs.items():
         texts = [(folder / name).read_text(encoding="utf-8") for folder in (before, after)]
         mine = [[m for m in found if m["file"] == name] for found in (first, second, third)]
         places = kept(diff, texts[0], texts[1])
@@ -353,6 +415,8 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "tests":
         # gdmutant starts this in its copy of the project.
         return run_tests(argv[1], Path(argv[2]), Path.cwd())
+    if len(argv) > 2 and argv[0] == "lines":
+        return gdmutant_on_lines(Path(argv[1]), argv[2:])
     if (argv[:1], len(argv)) not in ((["link"], 7), (["file"], 8)):
         print(__doc__, file=sys.stderr)
         return 2
