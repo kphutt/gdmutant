@@ -118,6 +118,16 @@ No AI is needed, and it runs on GitHub's runners.
 
 Result: the share of bugs with a linked mutant, and survivors to read per linked one.
 
+[`study-part1.yml`](../../.github/workflows/study-part1.yml) runs this. It reads the steps this way, set before any mutant ran:
+
+- The older tests are the ones that pass in three runs in a row without a mutant. A mutant is caught when any of them stops passing or no longer runs.
+- Some fixes also change an older test, which then fails on the fixed code. That test is left out there, by the same three-run rule.
+- "With the fix's new test added" runs only the test files the fix adds or changes. Godot Dialogue Manager always runs every test file, so there it runs them all.
+- One diff, from the code before the fix to the code after it, says which lines the fix changed. All three runs use it.
+- A mutant is the same in both versions when it makes the same change to the same code, and a word-by-word comparison of the changed lines shows the fix kept that code there. The result gives both lines, so a reader can check each pair.
+- A mutant that hangs the tests, or breaks the run before they finish, counts as caught.
+- A bug whose run fails is reported with the reason, and stays in the total.
+
 ## Part 2. Would killing mutants have found the bug?
 
 This is the main part. For each bug, two fresh AI agents get the same code from before the fix, the same older tests, the same model, and the same caps on new tests and tokens. Neither is told that a bug exists.
@@ -200,3 +210,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 - 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last three readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
 - 2026-12-13, after the deciding run and before any mutation test: added "Which fixes count". No rule changed.
 - 2026-12-13, before any mutation test: added "The ten pilot bugs" and the rule that picks them. The rule to skip a fix that only adds a function was written after reading the drawn fixes, and two kinds of bug were corrected after the number of mutants in each file was known.
+- 2026-12-13, before any mutation test: added how the workflow reads the steps of part 1. No step changed.

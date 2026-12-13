@@ -180,6 +180,15 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "show that the right files meet. Six calls make a two-commit repository and five are the "
         "script's own (one diff, three worktrees, one checkout).",
     ),
+    (
+        "2026-12-13",
+        {"posix": (416, 2, 82), "nt": (416, 2, 82)},
+        "GM-162: 29 more git calls by tests, and 11 once per process. The script that runs part 1 "
+        "of the study decides which bugs a mutant points at, so two tests run it whole, with "
+        "gdmutant, on a small repository with one fix: real checkouts, real diffs and one diff "
+        "giving the lines of all three steps. The 11 build that repository and one other, which "
+        "every test then copies.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
