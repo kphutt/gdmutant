@@ -172,9 +172,9 @@ def gdmutant_on_lines(lines: Path, arguments: list[str]) -> int:
 def run_suite(project: str, folder: Path, paths: Sequence[str]) -> Outcomes:
     """The suite's outcomes. A run that reports no test at all is run once more.
 
-    Godot sometimes crashes after the last test, before the report is written, with no mutant in
-    the code. Read as a result, that would fail the bug, or count a mutant as caught. A mutant that
-    does break the run breaks the second one too.
+    Godot can stop without writing the report, with no mutant in the code. Read as a result, that
+    would fail the bug, or count a mutant as caught. A mutant that does break the run breaks the
+    second one too.
     """
     outcomes = RUNNERS[project](folder, paths)
     if not outcomes:

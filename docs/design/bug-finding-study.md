@@ -6,7 +6,7 @@ created: 2026-12-12
 
 # Does mutation testing find real bugs? A study design
 
-This page fixed the rules before any mutation test ran, so they couldn't be fitted to the results. Part 1 started on 2026-12-13.
+This page fixed the rules before any mutation test ran, so they couldn't be fitted to the results. Part 1 started on 2026-12-13, and one rule was added after its first results, as the Changes list records.
 A later change to it gets a dated line under [Changes](#changes).
 
 ## The question
@@ -126,7 +126,7 @@ Result: the share of bugs with a linked mutant, and survivors to read per linked
 - One diff, from the code before the fix to the code after it, says which lines the fix changed. All three runs use it.
 - A mutant is the same in both versions when it makes the same change to the same code, and a word-by-word comparison of the changed lines shows the fix kept that code there. The result gives both lines, so a reader can check each pair.
 - A mutant that hangs the tests, or breaks the run before they finish, counts as caught.
-- A run that reports no test at all is run once more, with or without a mutant. Without this rule, added later, a crash of Godot itself would count a mutant as caught.
+- A run that reports no test at all is run once more, with or without a mutant. Without this rule, added later, a run that Godot ends without a report would count a mutant as caught.
 - A bug whose run fails is reported with the reason, and stays in the total.
 
 ## Part 2. Would killing mutants have found the bug?
@@ -212,4 +212,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 - 2026-12-13, after the deciding run and before any mutation test: added "Which fixes count". No rule changed.
 - 2026-12-13, before any mutation test: added "The ten pilot bugs" and the rule that picks them. The rule to skip a fix that only adds a function was written after reading the drawn fixes, and two kinds of bug were corrected after the number of mutants in each file was known.
 - 2026-12-13, before any mutation test: added how the workflow reads the steps of part 1. No step changed.
-- 2026-12-13, after most of the runs on the changed lines, with their results known: added the rule that a run that reports no test is run once more. In one of three runs of gdUnit4's older tests, with no mutant in the code, Godot crashed before it wrote the report, so that bug got no result. No threshold changed.
+- 2026-12-13, after most of the runs on the changed lines, with their results known: added the rule that a run that reports no test is run once more. In one of three runs of gdUnit4's older tests, with no mutant in the code, Godot printed errors as it shut down and wrote no report, so that bug got no result. No threshold changed.

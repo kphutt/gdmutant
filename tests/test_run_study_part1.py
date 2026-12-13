@@ -291,7 +291,7 @@ def test_a_test_must_pass_in_every_run_to_count(
 @pytest.mark.parametrize(
     ("reports", "code", "left"),
     [
-        # Godot crashed once, so the second run decides, whichever way it goes.
+        # One run wrote no report, so the second run decides, whichever way it goes.
         ([{}, {"a": "pass"}, {"a": "fail"}], 0, 1),
         ([{}, {"a": "fail"}, {"a": "pass"}], 1, 1),
         # A mutant that breaks every run is caught, and no third run is tried.
@@ -314,7 +314,7 @@ def test_a_run_that_reports_no_test_is_run_once_more(
     assert len(reports) == left
 
 
-def test_one_crash_does_not_fail_the_three_clean_runs(
+def test_one_run_with_no_report_does_not_fail_the_three_clean_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reports: list[dict[str, str]] = [{"a": "pass"}, {}, {"a": "pass"}, {"a": "pass"}]
