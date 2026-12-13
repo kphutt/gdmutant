@@ -63,6 +63,11 @@ _RAW_MESSAGE = re.compile(r'(message="(?:failed|pending)">)(.*?)(?=</(?:failure|
 #: the runner with everything kept in memory, and the fixes after it went unchecked.
 _MOST_LINES = 1_000_000
 
+
+class BuildError(Exception):
+    """A project's C# code did not build, so its tests would fail for that reason alone."""
+
+
 #: What one run of a suite reported: each test's name and "pass", "fail" or "skip".
 Outcomes = dict[str, str]
 
@@ -132,7 +137,9 @@ def parse(report: str) -> ElementTree.Element:
     try:
         return ElementTree.fromstring(fixed)
     except ElementTree.ParseError as error:
-        print(f"report line {error.position[0]}: {fixed.splitlines()[error.position[0] - 1]!r}")
+        # Not `splitlines`: a report cut off after a line break fails on the empty line after it.
+        line = fixed.split("\n")[error.position[0] - 1]
+        print(f"report line {error.position[0]}: {line!r}")
         raise
 
 
@@ -298,7 +305,10 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
     def repeat(folder: Path, paths: Sequence[str]) -> list[Outcomes]:
         if project.repo == DOTNET:
             for code in folder.glob("*.csproj"):
-                subprocess.run(["dotnet", "build", str(code)], check=False, timeout=_LIMIT)
+                try:
+                    subprocess.run(["dotnet", "build", str(code)], check=True, timeout=_LIMIT)
+                except subprocess.SubprocessError as error:
+                    raise BuildError from error
         import_project(folder, version)
         runs: list[Outcomes] = []
         # A run that reports no test settles it, since all three must agree. It may have hung until
@@ -376,6 +386,8 @@ def main(argv: list[str]) -> int:
                 result = check(project, row["commit"], version, clone, work)
             except ElementTree.ParseError as error:
                 result = {"verdict": "dropped", "reason": f"a test report is not XML: {error}"}
+            except BuildError:
+                result = {"verdict": "dropped", "reason": "the C# code does not build"}
             seconds = str(round(time.monotonic() - start))
             named = {"project": repo, "commit": row["commit"], "godot": version}
             writer.writerow({**named, **result, "seconds": seconds})

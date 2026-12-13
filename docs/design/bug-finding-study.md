@@ -60,7 +60,7 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 - The older tests are everything in the project's test folders as they stood before the fix, and every one must pass. The script lists those folders.
 - For GUT, both the fix's tests and the older tests count only in the folders listed under `dirs` in its own `.gutconfig.json` before the fix, because it ran only some of its tests while it moved to Godot 4. A fix with no test in those folders drops out. The list still marks it `to check`, and the run records why it dropped out.
 - Before the fix, after it, and the older tests each run three times, and all three runs must agree.
-- Each project's tests run the way the project itself runs them, with nobody at the screen. GUT runs headless with its own settings file. gdUnit4's own script uses a window and Godot's debugger, so its tests, and beehave's, which use it, run like that on a virtual screen. Godot Dialogue Manager calls its own C# code, so it runs headless on the .NET edition of Godot.
+- Each project's tests run the way the project itself runs them, with nobody at the screen. GUT runs headless with its own settings file. gdUnit4's own script uses a window and Godot's debugger, so its tests, and beehave's, which use it, run like that on a virtual screen. Godot Dialogue Manager calls its own C# code, so it runs headless on the .NET edition of Godot, and a fix whose C# code does not build drops out.
 - gdUnit4 can retry a failed test. One that passes on the retry passes here too, as it does in gdUnit4's own report.
 - Two runs can disagree on a few fixes. The first full run from `main` after 2026-12-13 decides, and a later run can't add a fix or drop one.
 

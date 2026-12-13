@@ -141,6 +141,13 @@ def test_a_report_with_raw_text_in_a_message_is_still_read(
     assert capsys.readouterr().out.startswith("report line 2: '<testcase name=")
 
 
+@pytest.mark.parametrize("text", ["", "<testsuites>\n", "<testsuites><testsuite name='a'>\n"])
+def test_a_report_cut_short_is_not_xml(text: str, tmp_path: Path) -> None:
+    (tmp_path / "r.xml").write_text(text, encoding="utf-8")
+    with pytest.raises(csf.ElementTree.ParseError):
+        csf.junit(tmp_path / "r.xml")
+
+
 def test_a_script_error_fails_the_test_named_after_it() -> None:
     output = "BASIC\n\to first one\nSCRIPT ERROR: Assertion failed.\n   at: x (res://t.gd:3)\n"
     output += "\to second\n\to third\n\nSTATE\n\to first one\n"
@@ -352,16 +359,31 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
         *[("buggy", "new test", ("test/unit/a_test.gd",))] * 3,
         *[("buggy", "old test", ("test/unit",))] * 3,
     ]
-    # One run that reports no test is enough for each of the two states.
-    seen.clear()
-    monkeypatch.setitem(csf.RUNNERS, "bitbrain/beehave", lambda *args: seen.append(args) or {})
-    (tmp_path / "again").mkdir()
-    row = csf.check(project, _git(repo, "rev-parse", "HEAD"), "4.2", repo, tmp_path / "again")
-    assert row["reason"] == "the fix's tests do not run after it"
-    assert len(seen) == 2
 
 
-def test_the_c_sharp_code_is_built_only_for_the_project_that_calls_it(
+@pytest.mark.parametrize(
+    "error", [subprocess.CalledProcessError(1, "dotnet"), subprocess.TimeoutExpired("dotnet", 900)]
+)
+def test_c_sharp_code_that_does_not_build_ends_the_check(
+    error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def build(*args: Any, **kwargs: Any) -> None:
+        raise error
+
+    def git(clone: Path, *args: str) -> str:
+        if args[:2] == ("worktree", "add"):
+            Path(args[-2]).mkdir(parents=True)
+            (Path(args[-2]) / "Game.csproj").touch()
+        return "tests/test_a.gd" if args[0] == "diff" else ""
+
+    monkeypatch.setattr(csf, "git", git)
+    monkeypatch.setattr(csf.subprocess, "run", build)
+    project = next(p for p in csf.PROJECTS if p.repo == csf.DOTNET)
+    with pytest.raises(csf.BuildError):
+        csf.check(project, "a" * 40, "4.4", tmp_path, tmp_path / "work")
+
+
+def test_the_c_sharp_code_is_built_and_a_run_with_no_test_is_not_repeated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     steps: list[Any] = []
@@ -375,17 +397,19 @@ def test_the_c_sharp_code_is_built_only_for_the_project_that_calls_it(
 
     def build(command: list[str], **kwargs: Any) -> None:
         steps.append([*command[:2], Path(command[2]).name, len(command)])
-        assert kwargs == {"check": False, "timeout": 900}
+        assert kwargs == {"check": True, "timeout": 900}
 
     monkeypatch.setattr(csf, "git", git)
     monkeypatch.setattr(csf.subprocess, "run", build)
     monkeypatch.setattr(csf, "import_project", lambda work, version: steps.append("import"))
     for repo in ("bitbrain/beehave", csf.DOTNET):
-        monkeypatch.setitem(csf.RUNNERS, repo, lambda work, paths: {})
+        monkeypatch.setitem(csf.RUNNERS, repo, lambda work, paths: steps.append("run") or {})
         project = next(p for p in csf.PROJECTS if p.repo == repo)
-        csf.check(project, "a" * 40, "4.4", tmp_path, tmp_path / repo.split("/")[1])
+        row = csf.check(project, "a" * 40, "4.4", tmp_path, tmp_path / repo.split("/")[1])
+        assert row["reason"] == "the fix's tests do not run after it"
     built = ["dotnet", "build", "The Game.csproj", 3]
-    assert steps == ["import", "import", built, "import", built, "import"]
+    # The two states of each fix: after it, and before it with its tests.
+    assert steps == [*["import", "run"] * 2, *[built, "import", "run"] * 2]
 
 
 @pytest.mark.parametrize("name", ["a.gd", "test_a.gd", "test_b/test_a.gd"])
@@ -466,14 +490,17 @@ def test_the_check_command_writes_one_row_for_each_fix_it_took(
     assert written[1:] == [2, 3, 4, 5, 6]
     assert csf.main(["check"]) == 2
 
-    def unreadable(*args: Any) -> None:
-        raise csf.ElementTree.ParseError("bad token")
+    faults = [csf.ElementTree.ParseError("bad token"), csf.BuildError()] * 3
 
-    monkeypatch.setattr(csf, "check", unreadable)
+    def unusable(*args: Any) -> None:
+        raise faults.pop()
+
+    monkeypatch.setattr(csf, "check", unusable)
     assert csf.main(["check", str(LIST), "bitwes/Gut", "4.0", "2", "6", *where]) == 0
     with output.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
-    assert {row["reason"] for row in rows} == {"a test report is not XML: bad token"}
+    reasons = ["the C# code does not build", "a test report is not XML: bad token"]
+    assert [row["reason"] for row in rows] == reasons * 3
 
 
 @pytest.mark.parametrize(("version", "skip"), [("/home/runner/bin/godot", "0"), ("4.0", "60")])
