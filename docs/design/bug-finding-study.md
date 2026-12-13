@@ -62,6 +62,7 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 - Before the fix, after it, and the older tests each run three times, and all three runs must agree.
 - Each project's tests run the way the project itself runs them, with nobody at the screen. GUT runs headless with its own settings file. gdUnit4's own script uses a window and Godot's debugger, so its tests, and beehave's, which use it, run like that on a virtual screen. Godot Dialogue Manager calls its own C# code, so it runs headless on the .NET edition of Godot.
 - gdUnit4 can retry a failed test. One that passes on the retry passes here too, as it does in gdUnit4's own report.
+- Two runs can disagree on a few fixes. The first full run from `main` after 2026-12-13 decides, and a later run can't add a fix or drop one.
 
 ## Part 1. Could a mutant have pointed at the bug?
 
@@ -154,4 +155,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 ## Changes
 
 - 2026-12-12, before any run: added the candidate list and the readings of the rule under "The bugs".
-- 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last two readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
+- 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last three readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
