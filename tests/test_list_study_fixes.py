@@ -203,6 +203,7 @@ def test_the_pilot_bugs_are_the_first_ones_the_draw_gives() -> None:
     code = {"plain logic", "scene or node", "input", "timing", "drawing"}
     bug = {"wrong condition", "wrong value", "missing case", "wrong order", "wrong idea"}
     for row in pilot:
+        assert row["skipped"] in {"", "its tests only call a function the fix adds"}
         if row["skipped"]:
             assert (row["code"], row["bug"]) == ("", "")
         else:
