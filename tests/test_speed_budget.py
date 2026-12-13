@@ -172,6 +172,23 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "a cp1252 console, and two that need their own working directory (the default root, "
         "and an empty root that must not fall back to it), where the old tests had two.",
     ),
+    (
+        "2026-12-12",
+        {"posix": (387, 2, 71), "nt": (387, 2, 71)},
+        "GM-161: 11 more git calls by one test. The script that checks the study's bug fixes "
+        "builds the code before a fix with the fix's own tests on top, and only real checkouts "
+        "show that the right files meet. Six calls make a two-commit repository and five are the "
+        "script's own (one diff, three worktrees, one checkout).",
+    ),
+    (
+        "2026-12-13",
+        {"posix": (416, 2, 82), "nt": (416, 2, 82)},
+        "GM-162: 29 more git calls by tests, and 11 once per process. The script that runs part 1 "
+        "of the study decides which bugs a mutant points at, so two tests run it whole, with "
+        "gdmutant, on a small repository with one fix: real checkouts, real diffs and one diff "
+        "giving the lines of all three steps. The 11 build that repository and one other, which "
+        "every test then copies.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

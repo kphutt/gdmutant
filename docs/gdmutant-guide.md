@@ -288,7 +288,8 @@ same as with `--jobs 1`, which runs mutants one at a time in generation order.
 
 The baseline run, the one that checks your suite passes before any mutant runs, happens in a
 copy of the project too, the same kind of copy each worker gets. A copy holds everything inside
-your project folder except every `.git` (folder or file, at any depth), and none of the state a
+your project folder except every `.git` (folder or file, at any depth) and any link that can't be
+followed, and none of the state a
 run keeps outside it. For Godot that state is
 `user://`, the folder Godot keeps a game's saved data in. So a suite that passes only because
 some file already sits in your real `user://`, and that no test creates, now stops the run with a
@@ -731,7 +732,7 @@ What gdmutant does to the file you point it at depends on `--jobs`.
 With `--jobs 1`, the default, gdmutant mutates the source file in place and writes the original back
 in a `finally`, after every mutant and on a normal exit or Ctrl-C.
 
-With `--jobs` above 1, each worker copies the whole project except every `.git` and mutates the file inside its own
+With `--jobs` above 1, each worker copies the whole project except every `.git` and any link that can't be followed, and mutates the file inside its own
 copy. The file you point at is never written at all, so nothing in your working tree can change and
 `--require-clean` guards against a risk this mode does not carry.
 
@@ -1016,7 +1017,7 @@ Each is a line a bug could live on that no test catches. gdmutant explains the g
 
 Changed `<` to `<=`: every test still passed.
 
-**The gap.** Your tests pass whether this says `<` or `<=`. They run this line, but never with an
+**The gap.** Your tests pass whether this says `<` or `<=`. No test checks this line with an
 input the two decide differently, so what this comparison decides is untested.
 
 **Why it matters, and where to start.**
