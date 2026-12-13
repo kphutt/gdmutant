@@ -346,7 +346,7 @@ One line per backlog step, read from the pypistats.org `recent` API for `gdmutan
 - 2026-12-12 (04:50 Pacific, sync to c255c4f): last_day 71, last_week 239, last_month 945.
 - 2026-12-12 (08:01 Pacific, sync to d6e9fbf): last_day 71, last_week 239, last_month 945.
 - 2026-12-12 (14:04 Pacific, sync to f64cac6): last_day 71, last_week 239, last_month 945.
-- 2026-12-13 (15:16 Pacific, sync to e194ffd): last_day 97, last_week 321, last_month 967.
+- 2026-12-13 (07:16 Pacific, sync to e194ffd): last_day 97, last_week 321, last_month 967.
 
 ## Speed budgets
 
