@@ -82,7 +82,7 @@ jobs:
           path: gdmutant
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.28"
           # Off, so this job neither restores nor saves a cache. Running only from
@@ -92,7 +92,7 @@ jobs:
       - name: Install gdmutant
         run: uv sync --project gdmutant --frozen --no-dev
 
-      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+      - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
         with:
           version: ${{ matrix.release }}
           use-dotnet: ${{ matrix.dotnet }}
