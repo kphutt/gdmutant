@@ -6,7 +6,7 @@ created: 2026-12-12
 
 # Does mutation testing find real bugs? A study design
 
-Nothing has been run yet. This page fixes the rules first, so they can't be fitted to the results.
+No mutation test has been run yet. This page fixes the rules first, so they can't be fitted to the results.
 A later change to it gets a dated line under [Changes](#changes).
 
 ## The question
@@ -46,7 +46,7 @@ A fix qualifies when:
 
 - it changes GDScript that is not a test, and adds or changes a test;
 - that test fails on the code before the fix and passes after it;
-- the older tests pass on the code before the fix, run headless, and give the same result three times in a row;
+- the older tests pass on the code before the fix, run with nobody at the screen, and give the same result three times in a row;
 - the project's license allows this use.
 
 Candidates: beehave first, then GUT, gdUnit4 and Godot Dialogue Manager. GUT and gdUnit4 are test frameworks, so a mutant in them can break their own test reports, and more of their fixes may drop out. All four are add-ons, so the result speaks for tested GDScript libraries, not whole games.
@@ -60,6 +60,9 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 - The older tests are everything in the project's test folders as they stood before the fix, and every one must pass. The script lists those folders.
 - For GUT, both the fix's tests and the older tests count only in the folders listed under `dirs` in its own `.gutconfig.json` before the fix, because it ran only some of its tests while it moved to Godot 4. A fix with no test in those folders drops out. The list still marks it `to check`, and the run records why it dropped out.
 - Before the fix, after it, and the older tests each run three times, and all three runs must agree.
+- Each project's tests run the way the project itself runs them, with nobody at the screen. GUT runs headless with its own settings file. gdUnit4's own script uses a window and Godot's debugger, so its tests, and beehave's, which use it, run like that on a virtual screen. Godot Dialogue Manager calls its own C# code, so it runs headless on the .NET edition of Godot, and a fix whose C# code does not build drops out.
+- gdUnit4 can retry a failed test. One that passes on the retry passes here too, as it does in gdUnit4's own report.
+- Two runs can disagree on a few fixes. The first full run from `main` after 2026-12-13 decides, and a later run can't add a fix or drop one.
 
 ## Part 1. Could a mutant have pointed at the bug?
 
@@ -152,3 +155,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 ## Changes
 
 - 2026-12-12, before any run: added the candidate list and the readings of the rule under "The bugs".
+- 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last three readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
