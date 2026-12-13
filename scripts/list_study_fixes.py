@@ -6,8 +6,9 @@ The rule, fixed before anything was run (docs/design/bug-finding-study.md):
    the add-on's own GDScript and also changes GDScript in a test folder listed below.
 2. It is dropped when its title does not name a fix (`_FIX`), or when the project at that commit
    is not a Godot 4 project, the only kind gdmutant reads.
-3. Every other candidate is "to check": whether its test fails before the fix and passes after, and
-   whether the older tests are steady, is settled by running them on GitHub's runners, never here.
+3. Every other candidate is "to check". The rest of the rule is settled on GitHub's runners, never
+   here: which of GUT's test folders count, whether the fix's test fails before it and passes
+   after it, and whether the older tests are steady.
 
 Nothing is dropped by opinion, so a fix can't be left out for giving an unwelcome result. The rule
 misses fixes whose title doesn't say so. The list holds the word that matched, not the title.
