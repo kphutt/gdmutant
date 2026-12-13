@@ -88,6 +88,24 @@ The [deciding run](https://github.com/kphutt/gdmutant/actions/runs/49126524698),
 
 Five gdUnit4 fixes that qualified in the trial runs dropped out here. For four of them, one older test of signal timing failed. They stay out, because the first full run decides. With no GUT fix left, the bugs come from three projects.
 
+### The ten pilot bugs
+
+[`docs/data/study-pilot.csv`](../data/study-pilot.csv) lists them. This rule picks them, so nobody can choose easy ones:
+
+1. Each project gets a share of the ten in proportion to its qualifying fixes: 5 for gdUnit4, 4 for Godot Dialogue Manager and 1 for beehave.
+2. Within a project, take fixes in order of the sha256 of their full commit hash, written as 40 lowercase hex characters (`printf %s <hash> | sha256sum`), which shuffles them the same way every time.
+3. Skip a fix when its tests check only a function the fix adds. That shows a missing feature, not a wrong behaviour. The file keeps the skipped row and its reason, and the next fix in order takes its place. One was skipped.
+
+The file also records each bug's kind of code and kind of bug, for "Where it helps" below. Both were read from the fix before any mutant was seen or run. Only the number of mutants in each file was known. Two kinds of bug were corrected once those numbers were known, to match the meanings below: gdUnit4's `49698786` from wrong condition to missing case, and its `43df284f` from wrong value to wrong condition. The kinds of bug mean:
+
+- wrong condition: the fix changes a check that was already there;
+- wrong value: the fix changes what an expression gives;
+- missing case: the fix handles a situation the code ignored;
+- wrong order: the fix moves steps that were already there;
+- wrong idea: the code did what it was written to do, and that was the wrong thing.
+
+Whether the older tests already ran the fixed lines needs a run, so part 1's workflow records it before it tests any mutant.
+
 ## Part 1. Could a mutant have pointed at the bug?
 
 No AI is needed, and it runs on GitHub's runners.
@@ -181,3 +199,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 - 2026-12-12, before any run: added the candidate list and the readings of the rule under "The bugs".
 - 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last three readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
 - 2026-12-13, after the deciding run and before any mutation test: added "Which fixes count". No rule changed.
+- 2026-12-13, before any mutation test: added "The ten pilot bugs" and the rule that picks them. The rule to skip a fix that only adds a function was written after reading the drawn fixes, and two kinds of bug were corrected after the number of mutants in each file was known.
