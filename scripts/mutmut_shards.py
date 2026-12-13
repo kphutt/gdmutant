@@ -110,9 +110,12 @@ _FINISHED = re.compile(r"\d+(?:\.\d+)? mutations/second")
 _GENERATED = re.compile(
     r"done in \d+ms \((?P<mutated>\d+) files mutated, \d+ ignored, (?P<kept>\d+) unmodified\)"
 )
-#: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
+#: Lines mutmut prints when it changes or rebuilds the stats it loaded, so this shard's map of
 #: which tests reach which mutant is no longer the plan's.
-_STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new or changed tests")
+_STATS_MOVED = re.compile(
+    r"Removed \d+ obsolete test names|Found \d+ new or changed tests"
+    r"|dependency file\(s\) changed; rerunning all mutants"
+)
 
 PLAN_FORMAT = 2
 #: Format 3 adds each killed mutant's kill witness (ADR-0024); the plan still reads format 2, whose

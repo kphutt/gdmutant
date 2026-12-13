@@ -841,6 +841,7 @@ def test_costs_keep_each_kills_witness_from_the_merged_guard_log(
     [
         "Removed 3 obsolete test names",
         "Found 2 new or changed tests, rerunning stats collection",
+        "1 dependency file(s) changed; rerunning all mutants: uv.lock",
     ],
 )
 def test_check_run_fails_a_shard_whose_tests_moved_from_the_plans_stats(
@@ -1228,10 +1229,13 @@ def test_the_locked_mutmut_is_the_version_these_scripts_were_checked_against() -
         "from it: the `mutmut results` line format, the `.meta` keys (exit_code_by_key, "
         "durations_by_key, hash_by_function_name), the log lines it greps (Running mutation "
         "testing, mutations/second, Removed N obsolete test names, Found N new or changed "
-        "tests, failed to collect stats, Failed to run clean test, Filtered for specific mutants, "
+        "tests, dependency file(s) changed; rerunning all mutants, failed to "
+        "collect stats, Failed to run clean test, Filtered for specific mutants, "
         "but nothing matches), the exit codes in CLASS_OF_CODE, that `mutmut run <names>` "
         "re-tests named mutants and loads saved stats, and that it tests named "
-        "mutants fastest estimate first."
+        "mutants fastest estimate first. mutmut also rebuilds the stats, and prints no line, when "
+        "the pytest settings in [tool.mutmut] differ from the ones the stats were saved with, so "
+        "the plan and the shards must read the same settings."
     )
 
 
