@@ -145,7 +145,7 @@ def test_a_pending_survivor_lowers_the_score_as_not_killed(
 def test_a_type_check_kill_is_not_pending_and_both_summaries_agree(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # mutmut 3.8.1 adds a mutant its type check caught (exit 37) to `total`, but its stats file
+    # mutmut 3.10.0 adds a mutant its type check caught (exit 37) to `total`, but its stats file
     # has no bucket for it. It has a verdict, so it is not pending, in either script.
     stats = {**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 101}
     path = _sweep(tmp_path, _codes(90, 10, typed=37), stats)

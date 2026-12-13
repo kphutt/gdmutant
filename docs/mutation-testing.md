@@ -82,10 +82,11 @@ A full mutmut sweep on one CI runner took 58 and 84 minutes in the two of five r
 both started on 2026-11-29, and a sweep on `main` the same day hit the 90-minute job limit before it
 finished; [speed.md](speed.md) has the measurements. mutmut keeps what it has done in `mutants/`: a
 hash of each function's source and each mutant's result. Per its README (the version pinned in
-`uv.lock`, 3.8.1), between runs it re-tests only the mutants in functions whose source changed. CI
-does not reuse that: an edited test or a changed file a test reads would leave old verdicts
-standing, and a reuse rule that catches those re-tested a median 98% of mutants over the last ten
-pushes to `main` anyway. Instead, CI shards the sweep. A plan job generates the mutants and collects
+`uv.lock`, 3.10.0), between runs it re-tests only the mutants whose function changed, or whose tests
+were edited, added or deleted. CI does not reuse that: a changed helper module or data file that a
+test reads would leave old verdicts standing, and a reuse rule that catches those re-tested a median
+98% of mutants over the last ten pushes to `main` anyway. Instead, CI shards the sweep.
+A plan job generates the mutants and collects
 mutmut's stats once, several runners each run stock `mutmut run` on their own slice at the same
 commit, and a merge job checks that every mutant got exactly one verdict from the shard it was
 assigned to before it scores the whole. The only thing kept between runs is each mutant's measured

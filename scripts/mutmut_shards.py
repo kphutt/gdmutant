@@ -112,7 +112,7 @@ _GENERATED = re.compile(
 )
 #: Lines mutmut prints when its test list differs from the stats it loaded, so this shard's map of
 #: which tests reach which mutant is no longer the plan's.
-_STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new tests")
+_STATS_MOVED = re.compile(r"Removed \d+ obsolete test names|Found \d+ new or changed tests")
 
 PLAN_FORMAT = 2
 #: Format 3 adds each killed mutant's kill witness (ADR-0024); the plan still reads format 2, whose
@@ -685,7 +685,7 @@ def pending_of(codes: dict[str, int | None]) -> list[str]:
     checked" (ADR-0024's pending). The one definition of pending, used by this script's summary
     and by `check_mutmut_stats.py`'s score. It is read from the exit codes, not from mutmut's stats
     file, whose `total` also counts verdicts it writes no bucket for (a mutant its type check
-    caught, exit 37, in mutmut 3.8.1)."""
+    caught, exit 37, in mutmut 3.10.0)."""
     return sorted(n for n, c in codes.items() if c is None)
 
 

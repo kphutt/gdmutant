@@ -837,7 +837,11 @@ def test_costs_keep_each_kills_witness_from_the_merged_guard_log(
 
 
 @pytest.mark.parametrize(
-    "moved", ["Removed 3 obsolete test names", "Found 2 new tests, rerunning stats collection"]
+    "moved",
+    [
+        "Removed 3 obsolete test names",
+        "Found 2 new or changed tests, rerunning stats collection",
+    ],
 )
 def test_check_run_fails_a_shard_whose_tests_moved_from_the_plans_stats(
     tmp_path: Path, moved: str
@@ -1219,14 +1223,15 @@ def test_a_shards_results_are_stamped_and_replace_a_stale_attempts() -> None:
 def test_the_locked_mutmut_is_the_version_these_scripts_were_checked_against() -> None:
     lock = (REPO / "uv.lock").read_text(encoding="utf-8")
     version = re.search(r'name = "mutmut"\nversion = "([^"]+)"', lock)
-    assert version and version.group(1) == "3.8.1", (
+    assert version and version.group(1) == "3.10.0", (
         "mutmut moved. Before you update this test, re-check what scripts/mutmut_shards.py reads "
         "from it: the `mutmut results` line format, the `.meta` keys (exit_code_by_key, "
         "durations_by_key, hash_by_function_name), the log lines it greps (Running mutation "
-        "testing, mutations/second, Removed N obsolete test names, Found N new tests, failed to "
-        "collect stats, Failed to run clean test, Filtered for specific mutants, but nothing "
-        "matches), the exit codes in CLASS_OF_CODE, that `mutmut run <names>` re-tests named "
-        "mutants and loads saved stats, and that it tests named mutants fastest estimate first."
+        "testing, mutations/second, Removed N obsolete test names, Found N new or changed "
+        "tests, failed to collect stats, Failed to run clean test, Filtered for specific mutants, "
+        "but nothing matches), the exit codes in CLASS_OF_CODE, that `mutmut run <names>` "
+        "re-tests named mutants and loads saved stats, and that it tests named "
+        "mutants fastest estimate first."
     )
 
 
