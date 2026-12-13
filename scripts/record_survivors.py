@@ -14,9 +14,11 @@ one line to `gdmutant-study-log.csv` in your home folder, outside any repo, with
   person says which, with `--line "bug: the door opened without a key"`;
 - `nothing`: anything else. It is logged too, because it is part of the cost.
 
-A mutant no test reaches counts as a survivor. When the code changed, the script needs `--project`
-and `--tests`. It copies the project to a temporary folder and runs the tests there twice, with the
-new code and then with the old code. Your own files are only read.
+A mutant no test reaches counts as a survivor. When the code changed and a survivor is gone, the
+script needs `--project` and `--tests`. It copies the project to a temporary folder and runs the
+tests there with the new code, then with the old code. If they pass on both, it runs them once more
+with the file broken, where they must fail. Your own files are only read, so `--tests` must not
+name the project by its full path.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -39,6 +42,8 @@ COLUMNS = ("date", "file", "outcome", "survivors", "gone", "minutes", "line")
 KINDS = ("bug", "intended change", "cleanup")
 ALIVE = ("Survived", "NoCoverage")
 CAUGHT = ("Killed", "Timeout")
+#: What the file holds when the script checks that the tests read it.
+BROKEN = "this is not code\n"
 
 
 class Refused(Exception):
@@ -92,15 +97,39 @@ def fails_on_old_code(project: Path, file: Path, old: str, new: str, tests: str)
     """Whether the project's tests fail once `file` holds the old code, run in a copy."""
     if not file.resolve().is_relative_to(project.resolve()):
         raise Refused(f"{file} is not in {project}. Run this where gdmutant ran.")
-    if file.read_text(encoding="utf-8") != new:
-        raise Refused(f"{file} changed since the second report. Run gdmutant on it again.")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / "project"
-        shutil.copytree(project, copy, ignore=shutil.ignore_patterns(".git"))
-        if subprocess.run(tests, cwd=copy, shell=True).returncode != 0:
+        try:
+            current = file.read_text(encoding="utf-8")
+            shutil.copytree(project, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        except (OSError, ValueError) as error:
+            raise Refused(f"can't copy {project}: {error!r}") from None
+        if current != new:
+            raise Refused(f"{file} changed since the second report. Run gdmutant on it again.")
+        target = copy / file.resolve().relative_to(project.resolve())
+
+        def passes(code: str) -> bool:
+            target.write_text(code, encoding="utf-8")
+            return subprocess.run(tests, cwd=copy, shell=True).returncode == 0
+
+        if not passes(new):
             raise Refused("the tests fail on the new code, so they can't judge the old code.")
-        (copy / file.resolve().relative_to(project.resolve())).write_text(old, encoding="utf-8")
-        return subprocess.run(tests, cwd=copy, shell=True).returncode != 0
+        if not passes(old):
+            return True
+        if passes(BROKEN):
+            raise Refused(
+                f"the tests pass even when {file.name} is broken, so they don't test the copy. "
+                "Name files in --tests from the project's folder, not by their full path."
+            )
+        return False
+
+
+def minutes(text: str) -> float:
+    """A time that can be added up, so not "nan" or a negative number."""
+    value = float(text)
+    if not (math.isfinite(value) and value >= 0):
+        raise argparse.ArgumentTypeError(f"{text} is not a number of minutes")
+    return value
 
 
 def record(args: argparse.Namespace) -> dict[str, object]:
@@ -131,9 +160,11 @@ def main(argv: list[str], log: Path = LOG) -> int:
     parser = argparse.ArgumentParser(description="Record what a commit's survivors led to.")
     parser.add_argument("before", type=Path, help="the first --json report")
     parser.add_argument("after", type=Path, help="the second --json report, of the same file")
-    parser.add_argument("--minutes", type=float, required=True, help="the minutes spent in all")
+    parser.add_argument("--minutes", type=minutes, required=True, help="the minutes spent in all")
     parser.add_argument("--project", type=Path, help="the project's folder")
-    parser.add_argument("--tests", help="the command that runs its tests, from that folder")
+    parser.add_argument(
+        "--tests", help="the command that runs its tests, with paths from that folder"
+    )
     parser.add_argument("--line", default="", help='such as "bug: the door opened without a key"')
     args = parser.parse_args(argv)
     try:

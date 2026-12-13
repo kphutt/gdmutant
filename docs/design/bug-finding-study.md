@@ -165,8 +165,8 @@ Also log runs that led to nothing, and the minutes spent. The log stays on the m
 
 - A survivor is gone when a test now catches it, or when its line was changed or removed. One the second run did not test is not gone.
 - A mutant that no test reaches counts as a survivor.
-- When the code changed, the new tests run first on the new code, where they must pass, and then on the old code.
-- If they pass on the old code too, they show no bug. The run closed a test gap if one of them catches a survivor whose line was kept, and otherwise led to nothing.
+- When the code changed and a survivor is gone, the new tests run first on the new code, where they must pass, and then on the old code.
+- If they pass on the old code too, they run once more with the file broken, where they must fail, or the script logs nothing. Passing on the old code shows no bug. The run closed a test gap if one of them catches a survivor whose line was kept, and otherwise led to nothing.
 
 ## Where it helps
 

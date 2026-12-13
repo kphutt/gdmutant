@@ -27,9 +27,10 @@ OLD = "func f(a: int) -> bool:\n\treturn a > 3\n\nfunc g(a: int) -> bool:\n\tret
 NEW = OLD.replace("\treturn a > 3\n", "\t# Fixed.\n\treturn a >= 3\n")
 #: A change that keeps every line that holds a mutant.
 COMMENTED = "# A comment.\n" + OLD
-#: Which code each test command passes on.
+#: Which code each test command passes on. "any" needs working code, and "elsewhere" never reads it.
 TESTS: dict[str, Callable[[str], bool]] = {
-    "any": lambda source: True,
+    "any": lambda source: "func f" in source,
+    "elsewhere": lambda source: True,
     "not old": lambda source: "a > 3" not in source,
     "none": lambda source: False,
 }
@@ -236,6 +237,40 @@ def test_changed_code_is_refused_when_the_tests_cannot_judge_it(
     assert study.run("not old", "bug: x") == 1
     assert "b.gd is not in " in capfd.readouterr().err
     assert study.rows() == []
+
+
+def test_tests_that_never_read_the_copy_are_refused(
+    study: Study, capfd: pytest.CaptureFixture[str]
+) -> None:
+    study.report("before", OLD, _mutant(5, "Survived"))
+    study.report("after", COMMENTED, _mutant(6, "Killed"))
+    assert study.run("elsewhere") == 1
+    assert "they don't test the copy" in capfd.readouterr().err
+    assert study.rows() == []
+
+
+def test_a_file_that_is_gone_is_refused(study: Study, capfd: pytest.CaptureFixture[str]) -> None:
+    study.report("before", OLD, _mutant(2, "Survived"))
+    study.report("after", NEW, _mutant(3, "Killed"))
+    (study.folder / "game" / "a.gd").unlink()
+    assert study.run("any") == 1
+    assert "Not logged: can't copy " in capfd.readouterr().err
+
+
+def test_a_link_to_nothing_does_not_stop_the_copy(study: Study) -> None:
+    study.report("before", OLD, _mutant(5, "Survived"))
+    study.report("after", COMMENTED, _mutant(6, "Killed"))
+    try:
+        (study.folder / "game" / "link").symlink_to("missing")
+    except OSError:
+        pytest.skip("this machine does not let the test make a link")
+    assert study.run("any") == 0
+
+
+@pytest.mark.parametrize("text", ["nan", "inf", "-1", "ten"])
+def test_minutes_that_cannot_be_added_up_are_refused(text: str) -> None:
+    with pytest.raises(SystemExit):
+        record_survivors.main(["before.json", "after.json", f"--minutes={text}"])
 
 
 def test_the_log_is_outside_the_repo() -> None:
