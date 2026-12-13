@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -13,6 +14,7 @@ from scripts import list_study_fixes as study
 
 LIST = Path(__file__).resolve().parent.parent / "docs" / "data" / "study-fixes.csv"
 VERDICTS = LIST.with_name("study-verdicts.csv")
+PILOT = LIST.with_name("study-pilot.csv")
 PAGE = LIST.parent.parent / "design" / "bug-finding-study.md"
 DEMO = study.Project("owner/demo", "f" * 40, "MIT", "addons/demo/", ("addons/demo/test/",))
 GODOT_4 = 'config_version=5\nconfig/features=PackedStringArray("4.7", "C#")\n'
@@ -181,3 +183,28 @@ def test_every_fix_to_check_has_one_verdict_and_the_page_counts_them() -> None:
     assert sorted(shown) == sorted([reason, str(count)] for reason, count in reasons.items())
     assert f"checked all {len(rows)} fixes" in page
     assert f" {sum(qualify.values())} qualify, against" in page
+
+
+def test_the_pilot_bugs_are_the_first_ones_the_draw_gives() -> None:
+    with VERDICTS.open(encoding="utf-8", newline="") as file:
+        qualify = [row for row in csv.DictReader(file) if row["verdict"] == "qualifies"]
+    with PILOT.open(encoding="utf-8", newline="") as file:
+        pilot = list(csv.DictReader(file))
+    qualify.sort(key=lambda row: hashlib.sha256(row["commit"].encode()).hexdigest())
+    share = Counter(row["project"] for row in qualify)
+    assert {row["project"] for row in pilot} == set(share)
+    for project, count in share.items():
+        drawn = [row for row in pilot if row["project"] == project]
+        assert [(row["commit"], row["godot"]) for row in drawn] == [
+            (row["commit"], row["godot"]) for row in qualify if row["project"] == project
+        ][: len(drawn)]
+        assert sum(not row["skipped"] for row in drawn) == round(10 * count / len(qualify))
+        assert not drawn[-1]["skipped"]
+    code = {"plain logic", "scene or node", "input", "timing", "drawing"}
+    bug = {"wrong condition", "wrong value", "missing case", "wrong order", "wrong idea"}
+    for row in pilot:
+        if row["skipped"]:
+            assert (row["code"], row["bug"]) == ("", "")
+        else:
+            assert row["code"] in code
+            assert row["bug"] in bug
