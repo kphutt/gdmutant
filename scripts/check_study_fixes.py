@@ -23,6 +23,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -44,6 +45,8 @@ GODOT = {
     "4.6": "4.6.3",
     "4.7": "4.7.2",
 }
+#: Its add-on calls its own C# code whenever the project holds a C# project file, and it does.
+DOTNET = "nathanhoad/godot_dialogue_manager"
 COLUMNS = ("project", "commit", "godot", "verdict", "reason", "fix_tests", "older_passed")
 COLUMNS += ("older_failed", "older_unsteady", "seconds")
 RUNS = 3
@@ -65,18 +68,23 @@ def godot(
 ) -> str:
     """Godot's output. It is stopped at the time limit, or at a line holding `until`.
 
-    With `screen` it opens a window, on the virtual screen the workflow starts this script with.
+    With `screen` it opens a window, on the virtual screen the workflow starts this script with, and
+    runs under Godot's debugger. The debugger stops at each script error and waits for a command, so
+    it is always told to continue.
     """
     window = ["--display-driver", "x11", "--rendering-driver", "opengl3"]
-    window += ["--audio-driver", "Dummy"]
-    process = subprocess.Popen(
-        ["godot", *(window if screen else ["--headless"]), "--path", str(work), *args],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        encoding="utf-8",
-        errors="replace",
-    )
+    window += ["--audio-driver", "Dummy", "-d"]
+    with tempfile.TemporaryFile() as commands:
+        commands.write(b"c\n" * 100_000)
+        commands.seek(0)
+        process = subprocess.Popen(
+            ["godot", *(window if screen else ["--headless"]), "--path", str(work), *args],
+            stdin=commands if screen else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+        )
     timer = threading.Timer(limit, process.kill)
     timer.start()
     lines = []
@@ -129,14 +137,21 @@ def merged(outcomes: Outcomes, name: str, result: str) -> str:
 
 
 def junit(report: Path) -> Outcomes:
-    """The outcomes in a JUnit report. A test listed twice passes only if each entry did."""
+    """The outcomes in a JUnit report. A test listed twice passes only if each entry did.
+
+    gdUnit4 can retry a failed test. It lists the failure of one that then passed, but counts it as
+    flaky and not as a failure, so in a suite with no counted failure every test passed.
+    """
     outcomes: Outcomes = {}
     if not report.is_file():
         return outcomes
     for suite in parse(report.read_text(encoding="utf-8", errors="replace")).iter("testsuite"):
+        counted = [suite.get(name) for name in ("flaky", "failures", "errors")]
+        retried = counted[0] not in (None, "0") and counted[1:] == ["0", "0"]
         for case in suite.findall("testcase"):
             name = f"{suite.get('name')}::{case.get('name')}"
             failed = case.find("failure") is not None or case.find("error") is not None
+            failed = failed and not retried
             result = "fail" if failed else "skip" if case.find("skipped") is not None else "pass"
             outcomes[name] = merged(outcomes, name, result)
     return outcomes
@@ -166,9 +181,10 @@ def run_gut(work: Path, paths: Sequence[str]) -> Outcomes:
     report.unlink(missing_ok=True)
     files = [f"res://{path}" for path in paths if path.endswith(".gd")]
     folders = [f"res://{path}" for path in paths if not path.endswith(".gd")]
-    # The project's own settings stay out. Older versions stop when no settings file is named, and
-    # some commits between two releases ignore `-gtest`, so this file names the tests as well.
-    settings = {"tests": files} if files else {"dirs": folders, "include_subdirs": True}
+    # Some commits between two releases ignore `-gtest`, so the settings file names the tests too.
+    # The rest is GUT's own file. One of its tests waits for a click unless that says not to.
+    settings = json.loads((work / ".gutconfig.json").read_text(encoding="utf-8"))
+    settings |= {"tests": files, "dirs": folders, "include_subdirs": True}
     (work / "study-config.json").write_text(json.dumps(settings), encoding="utf-8")
     config = "-gconfig=res://study-config.json"
     chosen = [f"-gtest={','.join(files)}"]
@@ -184,8 +200,6 @@ def run_gdunit4(work: Path, paths: Sequence[str]) -> Outcomes:
     source = "".join(
         path.read_text(encoding="utf-8", errors="replace") for path in sorted(tool.rglob("*.gd"))
     )
-    # Older versions refuse to run without a screen, and stop at an option they don't know.
-    headless = "--ignoreHeadlessMode" in source
     # Older versions find no test at all when `-a` is given twice, so each path gets its own run.
     alone = "cb_m.callv(cmd.arguments())" in source
     outcomes: Outcomes = {}
@@ -194,10 +208,9 @@ def run_gdunit4(work: Path, paths: Sequence[str]) -> Outcomes:
             old.unlink()
         chosen = [flag for path in batch for flag in ("-a", f"res://{path}")]
         command = ["-s", "res://addons/gdUnit4/bin/GdUnitCmdTool.gd", *chosen, "-c", "-rc", "1"]
-        if headless:
-            godot(work, *command, "--ignoreHeadlessMode")
-        else:
-            godot(work, *command, screen=True)
+        # gdUnit4's own script runs the tests like this. Its tests of mouse, window and line numbers
+        # fail without a screen or the debugger, and older versions refuse to run headless.
+        godot(work, *command, screen=True)
         for report in work.glob("reports/**/results.xml"):
             for name, result in junit(report).items():
                 outcomes[name] = merged(outcomes, name, result)
@@ -278,6 +291,9 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
         return folder
 
     def repeat(folder: Path, paths: Sequence[str]) -> list[Outcomes]:
+        if project.repo == DOTNET:
+            for code in folder.glob("*.csproj"):
+                subprocess.run(["dotnet", "build", str(code)], check=False, timeout=_LIMIT)
         import_project(folder, version)
         runs: list[Outcomes] = []
         # A run that reports no test settles it, since all three must agree. It may have hung until
@@ -325,6 +341,7 @@ def plan(rows: list[dict[str, str]], only: str, per_job: int) -> list[dict[str, 
         for skip in range(0, len(list(group)), per_job):
             name = f"{project.split('/')[1]}-{version}-{skip}"
             job = {"project": project, "godot": version, "release": GODOT[version]}
+            job["dotnet"] = "true" if project == DOTNET else "false"
             jobs.append({**job, "skip": str(skip), "take": str(per_job), "name": name})
     return jobs
 

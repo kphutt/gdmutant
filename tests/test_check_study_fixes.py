@@ -104,6 +104,25 @@ def test_a_junit_report_gives_each_test_its_worst_outcome(tmp_path: Path) -> Non
     }
 
 
+@pytest.mark.parametrize(
+    ("counts", "result"),
+    [
+        ('flaky="1" failures="0" errors="0"', "pass"),
+        ('flaky="1" failures="1" errors="0"', "fail"),
+        ('flaky="1" failures="0" errors="1"', "fail"),
+        ('flaky="0" failures="0" errors="0"', "fail"),
+        ('failures="0" errors="0"', "fail"),
+        ('flaky="1"', "fail"),
+    ],
+)
+def test_a_retried_test_passes_only_when_its_suite_counts_no_failure(
+    counts: str, result: str, tmp_path: Path
+) -> None:
+    case = '<testcase name="t"><failure/></testcase>'
+    (tmp_path / "r.xml").write_text(f'<testsuite name="s" {counts}>{case}</testsuite>')
+    assert csf.junit(tmp_path / "r.xml") == {"s::t": result}
+
+
 def test_a_report_with_raw_text_in_a_message_is_still_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -152,11 +171,14 @@ def test_godot_is_stopped_at_the_last_line_needed(
 ) -> None:
     process = _FakeGodot("\x1b[32mone\x1b[0m\n", "9 assertions in 2s\n", "after\n")
     started: list[list[str]] = []
+    typed: list[bytes] = []
     limits: list[float] = []
     timer = csf.threading.Timer
 
     def popen(command: list[str], **kwargs: Any) -> _FakeGodot:
         started.append(command)
+        asked = kwargs["stdin"]
+        typed.append(b"" if asked == subprocess.DEVNULL else asked.read())
         return process
 
     def timed(limit: float, stop: Any) -> Any:
@@ -171,6 +193,10 @@ def test_godot_is_stopped_at_the_last_line_needed(
     csf.godot(tmp_path, "-s", limit=5, screen=True)
     assert "--headless" not in started[1]
     assert started[1][1:3] == ["--display-driver", "x11"]
+    # The debugger waits for a command at each script error, and quits when there is none.
+    assert "-d" in started[1] and "-d" not in started[0]
+    assert typed[0] == b"" and set(typed[1].splitlines()) == {b"c"}
+    assert len(typed[1].splitlines()) == 100_000
     assert limits == [900, 5]
 
 
@@ -187,6 +213,7 @@ def test_a_run_that_writes_no_report_does_not_reuse_the_last_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(csf, "godot", lambda *args, **kwargs: "")
+    (tmp_path / ".gutconfig.json").write_text("{}", encoding="utf-8")
     for name in ("study-results.xml", "reports/report_1/results.xml"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(
@@ -217,23 +244,21 @@ def test_each_runner_asks_for_the_chosen_tests(
     tool = tmp_path / "addons" / "gdUnit4" / "bin" / "GdUnitCmdTool.gd"
     tool.parent.mkdir(parents=True)
     tool.write_text("", encoding="utf-8")
+    own = {"ignore_pause": True, "dirs": ["res://test/unit/"]}
+    (tmp_path / ".gutconfig.json").write_text(json.dumps(own), encoding="utf-8")
+    kept = {"ignore_pause": True, "include_subdirs": True}
     assert csf.run_gut(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
     assert "-gtest=res://test/a.gd,res://test/b.gd" in calls[-1]
     settings = tmp_path / "study-config.json"
-    named = {"tests": ["res://test/a.gd", "res://test/b.gd"]}
+    named = {**kept, "tests": ["res://test/a.gd", "res://test/b.gd"], "dirs": []}
     assert json.loads(settings.read_text(encoding="utf-8")) == named
     csf.run_gut(tmp_path, ["test/unit", "test/integration"])
     assert {"-gdir=res://test/unit,res://test/integration", "-ginclude_subdirs"} <= set(calls[-1])
-    named = {"dirs": ["res://test/unit", "res://test/integration"], "include_subdirs": True}
+    named = {**kept, "tests": [], "dirs": ["res://test/unit", "res://test/integration"]}
     assert json.loads(settings.read_text(encoding="utf-8")) == named
     assert csf.run_gdunit4(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
     assert calls[-1][2:6] == ("-a", "res://test/a.gd", "-a", "res://test/b.gd")
-    assert "--ignoreHeadlessMode" not in calls[-1]
     assert options[-1] == {"screen": True}
-    tool.write_text('"--ignoreHeadlessMode"', encoding="utf-8")
-    csf.run_gdunit4(tmp_path, ["test"])
-    assert "--ignoreHeadlessMode" in calls[-1]
-    assert options[-1] == {}
     calls.clear()
     tool.write_text("cb_m.callv(cmd.arguments())", encoding="utf-8")
     assert csf.run_gdunit4(tmp_path, ["test/a.gd", "test/b.gd"]) == {"s::t": "pass"}
@@ -326,6 +351,33 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
     assert len(seen) == 2
 
 
+def test_the_c_sharp_code_is_built_only_for_the_project_that_calls_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps: list[Any] = []
+
+    def git(clone: Path, *args: str) -> str:
+        if args[:2] == ("worktree", "add"):
+            folder = Path(args[-2])
+            folder.mkdir(parents=True)
+            (folder / "The Game.csproj").touch()
+        return "tests/test_a.gd\ntest/a.gd" if args[0] == "diff" else ""
+
+    def build(command: list[str], **kwargs: Any) -> None:
+        steps.append([*command[:2], Path(command[2]).name, len(command)])
+        assert kwargs == {"check": False, "timeout": 900}
+
+    monkeypatch.setattr(csf, "git", git)
+    monkeypatch.setattr(csf.subprocess, "run", build)
+    monkeypatch.setattr(csf, "import_project", lambda work, version: steps.append("import"))
+    for repo in ("bitbrain/beehave", csf.DOTNET):
+        monkeypatch.setitem(csf.RUNNERS, repo, lambda work, paths: {})
+        project = next(p for p in csf.PROJECTS if p.repo == repo)
+        csf.check(project, "a" * 40, "4.4", tmp_path, tmp_path / repo.split("/")[1])
+    built = ["dotnet", "build", "The Game.csproj", 3]
+    assert steps == ["import", "import", built, "import", built, "import"]
+
+
 @pytest.mark.parametrize("name", ["a.gd", "test_a.gd", "test_b/test_a.gd"])
 @pytest.mark.parametrize("project", csf.PROJECTS, ids=lambda project: project.repo)
 def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any, name: str) -> None:
@@ -377,6 +429,9 @@ def test_the_jobs_cover_every_listed_fix_once() -> None:
     assert sorted(covered) == sorted(r["commit"] for r in rows)
     assert len({job["name"] for job in jobs}) == len(jobs) <= 256
     assert {job["project"] for job in csf.plan(rows, "bitwes/Gut", 6)} == {"bitwes/Gut"}
+    dotnet = {job["project"]: job["dotnet"] for job in jobs}
+    assert dotnet.pop(csf.DOTNET) == "true"
+    assert set(dotnet.values()) == {"false"}
 
 
 def test_the_check_command_writes_one_row_for_each_fix_it_took(
@@ -439,3 +494,4 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
                 assert step["with"]["persist-credentials"] is False
             if "setup-godot@" in step.get("uses", ""):
                 assert step["with"]["cache"] is False
+                assert step["with"]["use-dotnet"] == "${{ matrix.dotnet }}"

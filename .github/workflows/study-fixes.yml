@@ -67,7 +67,7 @@ jobs:
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
         with:
           version: ${{ matrix.release }}
-          use-dotnet: false
+          use-dotnet: ${{ matrix.dotnet }}
           # Off, so other projects' code never shares a cache with CI or the release.
           cache: false
 
@@ -76,7 +76,7 @@ jobs:
         run: |
           git clone --quiet --bare "https://github.com/$PROJECT" clone.git
           mkdir work
-          # Older test tools need a screen, so this gives them a virtual one.
+          # gdUnit4 needs a screen, so this gives it a virtual one.
           xvfb-run --auto-servernum python3 gdmutant/scripts/check_study_fixes.py check gdmutant/docs/data/study-fixes.csv "$PROJECT" "$FIX_GODOT" "$SKIP" "$TAKE" clone.git work fixes.csv
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
