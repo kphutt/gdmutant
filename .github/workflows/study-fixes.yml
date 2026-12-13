@@ -67,7 +67,8 @@ jobs:
         with:
           version: ${{ matrix.release }}
           use-dotnet: false
-          cache: true
+          # Off, so other projects' code never shares a cache with CI or the release.
+          cache: false
 
       # Each commit is checked out by the full hash in the list, so a moved branch changes nothing.
       - name: Check the fixes

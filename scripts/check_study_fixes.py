@@ -48,7 +48,7 @@ COLUMNS += ("older_failed", "older_unsteady", "seconds")
 RUNS = 3
 _LIMIT = 900
 #: "test/unit/a.gd" is in the test folder "test", which also holds scenes the tests load.
-_WHOLE_TEST_FOLDER = re.compile(r"(?:.*?/)?test[^/]*")
+_WHOLE_TEST_FOLDER = re.compile(r"(?:.*?/)??test[^/]*")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 #: What one run of a suite reported: each test's name and "pass", "fail" or "skip".

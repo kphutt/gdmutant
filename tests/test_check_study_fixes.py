@@ -234,9 +234,10 @@ def test_the_code_before_the_fix_runs_with_the_new_tests_and_then_the_old_ones(
     ]
 
 
+@pytest.mark.parametrize("name", ["a.gd", "test_a.gd", "test_b/test_a.gd"])
 @pytest.mark.parametrize("project", csf.PROJECTS, ids=lambda project: project.repo)
-def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any) -> None:
-    whole = {csf._WHOLE_TEST_FOLDER.match(folder + "a.gd")[0] for folder in project.tests}
+def test_the_whole_test_folder_is_the_one_named_for_tests(project: Any, name: str) -> None:
+    whole = {csf._WHOLE_TEST_FOLDER.match(folder + name)[0] for folder in project.tests}
     folders = {"test", "tests", "tests_4_0", "addons/gdUnit4/test"}
     assert whole <= folders and len(whole) == (2 if project.repo == "bitwes/Gut" else 1)
 
@@ -325,3 +326,5 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
                 assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"])
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"]["persist-credentials"] is False
+            if "setup-godot@" in step.get("uses", ""):
+                assert step["with"]["cache"] is False
