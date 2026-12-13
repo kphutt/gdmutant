@@ -294,22 +294,41 @@ def test_folders(project: Project, clone: Path, before: str) -> list[str]:
     return list(project.tests)
 
 
+def checkout(clone: Path, work: Path, commit: str, name: str, revision: str) -> Path:
+    """A new folder holding the project at `revision`, named after the fix and the state."""
+    folder = work / f"{commit[:12]}-{name}"
+    git(clone, "worktree", "add", "--quiet", "--detach", str(folder.resolve()), revision)
+    return folder
+
+
+def prepare(project: Project, folder: Path, version: str) -> None:
+    """Build what a fresh checkout lacks before its tests can run."""
+    if project.repo == DOTNET:
+        for code in folder.glob("*.csproj"):
+            try:
+                subprocess.run(["dotnet", "build", str(code)], check=True, timeout=_LIMIT)
+            except subprocess.SubprocessError as error:
+                raise BuildError from error
+    import_project(folder, version)
+
+
+def own_tests(project: Project, clone: Path, commit: str) -> list[str]:
+    """The scripts in the project's test folders that the fix adds or changes."""
+    listed = git(clone, "diff", "--no-renames", "--diff-filter=AM", "--name-only", f"{commit}^!")
+    own = [name for name in listed.split("\n") if name.endswith(".gd")]
+    return [name for name in own if name.startswith(project.tests)]
+
+
+def whole_folders(own: Sequence[str]) -> list[str]:
+    """The test folders that hold these test files."""
+    return sorted({_WHOLE_TEST_FOLDER.match(path)[0] for path in own})  # type: ignore[index]
+
+
 def check(project: Project, commit: str, version: str, clone: Path, work: Path) -> dict[str, str]:
     run = RUNNERS[project.repo]
 
-    def state(name: str, revision: str) -> Path:
-        folder = work / f"{commit[:12]}-{name}"
-        git(clone, "worktree", "add", "--quiet", "--detach", str(folder.resolve()), revision)
-        return folder
-
     def repeat(folder: Path, paths: Sequence[str]) -> list[Outcomes]:
-        if project.repo == DOTNET:
-            for code in folder.glob("*.csproj"):
-                try:
-                    subprocess.run(["dotnet", "build", str(code)], check=True, timeout=_LIMIT)
-                except subprocess.SubprocessError as error:
-                    raise BuildError from error
-        import_project(folder, version)
+        prepare(project, folder, version)
         runs: list[Outcomes] = []
         # A run that reports no test settles it, since all three must agree. It may have hung until
         # the time limit, so it is not repeated.
@@ -317,9 +336,7 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
             runs.append(run(folder, paths))
         return runs
 
-    listed = git(clone, "diff", "--no-renames", "--diff-filter=AM", "--name-only", f"{commit}^!")
-    own = [name for name in listed.split("\n") if name.endswith(".gd")]
-    own = [name for name in own if name.startswith(project.tests)]
+    own = own_tests(project, clone, commit)
     if not own:
         return {"verdict": "dropped", "reason": "the fix only deletes tests"}
     folders = test_folders(project, clone, f"{commit}^")
@@ -327,15 +344,15 @@ def check(project: Project, commit: str, version: str, clone: Path, work: Path) 
     if not own:
         return {"verdict": "dropped", "reason": "the fix's tests are outside the folders GUT ran"}
     # Every file of the test folder comes along, since a new test may need a new scene.
-    mixed = state("before", f"{commit}^")
-    whole = {_WHOLE_TEST_FOLDER.match(path)[0] for path in own}  # type: ignore[index]
-    git(mixed, "checkout", "--quiet", commit, "--", *sorted(whole))
+    mixed = checkout(clone, work, commit, "before", f"{commit}^")
+    git(mixed, "checkout", "--quiet", commit, "--", *whole_folders(own))
 
     def older() -> list[Outcomes]:
-        folder = state("older", f"{commit}^")
+        folder = checkout(clone, work, commit, "older", f"{commit}^")
         return repeat(folder, [name.rstrip("/") for name in folders if (folder / name).is_dir()])
 
-    return judge(repeat(state("after", commit), own), repeat(mixed, own), older)
+    after = checkout(clone, work, commit, "after", commit)
+    return judge(repeat(after, own), repeat(mixed, own), older)
 
 
 def to_check(listing: Path) -> list[dict[str, str]]:

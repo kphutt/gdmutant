@@ -1,0 +1,447 @@
+"""`scripts/run_study_part1.py` runs gdmutant on the study's pilot bugs, and `study-part1.yml` runs
+it on other projects' code. Nothing here starts Godot or another project's code."""
+
+from __future__ import annotations
+
+import csv
+import json
+import re
+import shlex
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import yaml
+from template_cache import copy_of_template
+
+from gdmutant.cli import main as gdmutant_main
+
+REPO = Path(__file__).resolve().parent.parent
+if not (REPO / "scripts" / "run_study_part1.py").is_file():
+    pytest.skip(
+        "scripts/ is not in the sdist, so there is nothing to load", allow_module_level=True
+    )
+sys.path.insert(0, str(REPO / "scripts"))
+import run_study_part1 as part1  # noqa: E402
+
+PILOT = REPO / "docs" / "data" / "study-pilot.csv"
+_WORKFLOW = (REPO / ".github/workflows/study-part1.yml").read_text(encoding="utf-8")
+_JOB = yaml.safe_load(_WORKFLOW)
+DOTNET = part1.DOTNET
+SOURCE = "addons/dialogue_manager/a.gd"
+#: The fix turns `a > 3` into `a > 3 or b`, and moves it down a line.
+BEFORE = "func f(a: int, b: bool) -> bool:\n\treturn a > 3\n"
+AFTER = "func f(a: int, b: bool) -> bool:\n\t# Fixed.\n\treturn a > 3 or b\n"
+#: The fix changes this one too. No test reads it, and one of its mutants is gone afterwards.
+OTHER = "addons/dialogue_manager/b.gd"
+OTHER_BEFORE = "func g(a: int, b: bool) -> bool:\n\treturn a < 5 and b\n"
+OTHER_AFTER = "func g(a: int, b: bool) -> bool:\n\treturn a < 5\n"
+
+
+def _git(folder: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.autocrlf=false"]
+    done = subprocess.run(
+        ["git", "-C", str(folder), *who, *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def _commit(clone: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (clone / name).parent.mkdir(parents=True, exist_ok=True)
+        (clone / name).write_text(text, encoding="utf-8", newline="\n")
+    _git(clone, "add", "-A")
+    _git(clone, "commit", "-qm", "change")
+
+
+@pytest.fixture
+def fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A project with one fix, a fake suite, and gdmutant run inside this process."""
+    clone, work, out = (tmp_path / name for name in ("clone", "work", "out"))
+    for folder in (work, out):
+        folder.mkdir()
+
+    def build(folder: Path) -> str:
+        older = {SOURCE: BEFORE, OTHER: OTHER_BEFORE}
+        _git(folder, "init", "-q")
+        _commit(folder, {**older, "tests/test_a.gd": "older", "project.godot": ""})
+        _commit(folder, {SOURCE: AFTER, OTHER: OTHER_AFTER, "tests/test_a.gd": "new"})
+        return _git(folder, "rev-parse", "HEAD")
+
+    commit = copy_of_template(clone, "test_run_study_part1 fix", build)
+
+    def suite(folder: Path, paths: Any) -> dict[str, str]:
+        # The older tests catch only a changed number. The fix's own test also catches `>=`.
+        code = (folder / SOURCE).read_text(encoding="utf-8")
+        new = (folder / "tests/test_a.gd").read_text(encoding="utf-8") == "new"
+        outcomes = {"older": "pass" if " 3" in code else "fail"}
+        return outcomes | ({"new": "pass" if "a > 3 or b" in code else "fail"} if new else {})
+
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, suite)
+    monkeypatch.setattr(part1, "prepare", lambda *args: None)
+    real = subprocess.run
+
+    def run(command: list[str], **options: Any) -> Any:
+        if command[1:3] != ["-m", "gdmutant.cli"]:
+            return real(command, **options)
+        if "--coverage-analysis" in command:
+            return subprocess.CompletedProcess(command, 1)
+        return subprocess.CompletedProcess(command, gdmutant_main(command[3:]))
+
+    monkeypatch.setattr(part1.subprocess, "run", run)
+
+    def in_process(self: Any, project_dir: str, timeout: float | None = None) -> Any:
+        asked = shlex.split(self.command) if isinstance(self.command, str) else list(self.command)
+        assert asked[1:4] == [str(Path(part1.__file__).resolve()), "tests", DOTNET]
+        failed = part1.run_tests(asked[3], Path(asked[4]), Path(project_dir))
+        return SuiteResult(tests=1, failures=failed, errors=0)
+
+    from gdmutant.engine.runner import CommandRunner, SuiteResult
+
+    monkeypatch.setattr(CommandRunner, "run", in_process)
+    return clone, work, out, commit
+
+
+def _result(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    lines = capsys.readouterr().out.splitlines()
+    (line,) = [line for line in lines if line.startswith("RESULT ")]
+    result: dict[str, Any] = json.loads(line.removeprefix("RESULT "))
+    return result
+
+
+def test_a_mutant_the_fixs_own_test_catches_is_linked(
+    fix: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clone, work, out, commit = fix
+    argv = ["link", DOTNET, commit, "4.3", str(clone), str(work), str(out)]
+    assert part1.main(argv) == 0
+    result = _result(capsys)
+    assert json.loads((out / "result.json").read_text(encoding="utf-8")) == result
+    assert (result["project"], result["commit"], result["part"]) == (DOTNET, commit, "link")
+    assert [result[f"{name}_tests"] for name in ("before", "older", "own")] == [1, 1, 2]
+    assert [(row["file"], "older" in row) for row in result["mutants"]] == [
+        *[(SOURCE, True)] * 3,
+        *[(OTHER, True)] * 3,
+        (OTHER, False),
+    ]
+    assert (result["in_both"], result["linked"]) == (6, 1)
+    paths = {"before": ["tests"], "older": ["tests"], "own": ["tests/test_a.gd"]}
+    for name, wanted in paths.items():
+        asked = json.loads((work / f"{name}-tests.json").read_text(encoding="utf-8"))
+        assert asked["paths"] == wanted
+    assert result["reached"] == "unknown: coverage analysis failed"
+    (linked,) = [row for row in result["mutants"] if row["linked"]]
+    assert linked == {
+        "file": SOURCE,
+        "line": 2,
+        "start": 11,
+        "end": 12,
+        "code": "return a > 3",
+        "kind": "comparison",
+        "original": ">",
+        "replacement": ">=",
+        "before": "Survived",
+        "line_after": 3,
+        "code_after": "return a > 3 or b",
+        "older": "Survived",
+        "own": "Killed",
+        "linked": True,
+    }
+
+
+def test_the_whole_file_run_counts_what_a_person_would_read(
+    fix: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clone, work, out, commit = fix
+    total: Counter[str] = Counter()
+    for shard in ("1/2", "2/2"):
+        place = [work / shard[0], out / shard[0]]
+        for folder in place:
+            folder.mkdir()
+        argv = ["file", DOTNET, commit, "4.3", str(clone), *map(str, place), shard]
+        assert part1.main(argv) == 0
+        result = _result(capsys)
+        assert (result["shard"], result["before_tests"]) == (shard, 1)
+        survived = [n for name, n in result["counts"].items() if name.endswith("Survived")]
+        assert result["survivors"] == sum(survived)
+        assert sum(result["counts"].values()) in (3, 4)
+        total.update(result["counts"])
+    assert total == {f"{SOURCE} Killed": 2, f"{SOURCE} Survived": 1, f"{OTHER} Survived": 4}
+
+
+@pytest.mark.parametrize("part", ["link", "file"])
+@pytest.mark.parametrize(
+    ("problem", "reason"),
+    [
+        (part1.CannotRun("no test passes"), "no test passes"),
+        (part1.BuildError(), "the C# code does not build"),
+    ],
+)
+def test_a_bug_that_cannot_run_keeps_its_reason(
+    part: str,
+    problem: Exception,
+    reason: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: Any) -> None:
+        raise problem
+
+    monkeypatch.setattr(part1, "link" if part == "link" else "whole", fail)
+    monkeypatch.setattr(part1, "time", SimpleNamespace(monotonic=iter([30.0, 120.0]).__next__))
+    argv = [part, DOTNET, "abc", "4.3", *[str(tmp_path)] * 3, *["1/1"] * (part == "file")]
+    assert part1.main(argv) == 1
+    result = _result(capsys)
+    assert (result["commit"], result["reason"], result["minutes"]) == ("abc", reason, 1.5)
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "passing", "code"),
+    [
+        ({"a": "pass", "b": "pass", "c": "fail"}, ["a", "b"], 0),
+        ({"a": "pass", "b": "fail"}, ["a", "b"], 1),
+        ({"a": "pass", "b": "skip"}, ["a", "b"], 1),
+        ({"a": "pass"}, ["a", "b"], 1),
+        ({"a": "pass"}, [], 1),
+    ],
+)
+def test_the_suite_fails_when_a_wanted_test_does_not_pass(
+    outcomes: dict[str, str],
+    passing: list[str],
+    code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def suite(folder: Path, paths: Any) -> dict[str, str]:
+        assert (folder, paths) == (tmp_path, ["tests"])
+        print("SCRIPT ERROR: one of the project's tests does this on purpose")
+        return outcomes
+
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, suite)
+    wanted = tmp_path / "wanted.json"
+    wanted.write_text(json.dumps({"paths": ["tests"], "passing": passing}), encoding="utf-8")
+    assert part1.run_tests(DOTNET, wanted, tmp_path) == code
+    assert "SCRIPT ERROR" not in capsys.readouterr().out
+
+
+def test_gdmutants_command_runs_the_tests_in_the_current_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[Any] = []
+    monkeypatch.setattr(part1, "run_tests", lambda *args: seen.append(args) or 1)
+    assert part1.main(["tests", DOTNET, "wanted.json"]) == 1
+    assert seen == [(DOTNET, Path("wanted.json"), Path.cwd())]
+
+
+def test_only_dialogue_manager_needs_the_marker_run_to_quit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "_gdmutant").mkdir()
+    monkeypatch.setitem(part1.RUNNERS, "bitbrain/beehave", lambda folder, paths: {"a": "pass"})
+    wanted = tmp_path / "wanted.json"
+    wanted.write_text(json.dumps({"paths": [], "passing": ["a"]}), encoding="utf-8")
+    assert part1.run_tests("bitbrain/beehave", wanted, tmp_path) == 0
+
+
+def test_a_test_must_pass_in_every_run_to_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = iter([{"a": "pass", "b": "pass"}, {"a": "pass", "b": "pass"}, {"a": "pass"}])
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: next(runs))
+    (project,) = [project for project in part1.PROJECTS if project.repo == DOTNET]
+    wanted = tmp_path / "wanted.json"
+    assert part1.passing(project, tmp_path, ["tests"], wanted) == 1
+    asked = json.loads(wanted.read_text(encoding="utf-8"))
+    assert asked == {"paths": ["tests"], "passing": ["a"]}
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: {"a": "fail"})
+    with pytest.raises(part1.CannotRun, match="no test passes every time"):
+        part1.passing(project, tmp_path, ["tests"], wanted)
+
+
+@pytest.mark.parametrize(("code", "written"), [(1, True), (0, False)])
+def test_a_failed_run_or_a_missing_report_is_not_a_result(
+    code: int, written: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "report.json"
+    if written:
+        report.write_text('{"files": {}}', encoding="utf-8")
+    done = subprocess.CompletedProcess([], code)
+    monkeypatch.setattr(part1.subprocess, "run", lambda *args, **options: done)
+    with pytest.raises(part1.CannotRun, match=f"exit code {code}"):
+        part1.mutate(part1.PROJECTS[0], tmp_path, [], tmp_path, report)
+
+
+def test_only_the_projects_own_changed_scripts_are_mutated(tmp_path: Path) -> None:
+    (project,) = [project for project in part1.PROJECTS if project.repo == "MikeSchulze/gdUnit4"]
+    tool = "addons/gdUnit4/"
+    changed = [f"{tool}src/a.gd", f"{tool}src/a.tscn", f"{tool}test/a_test.gd", "example/a.gd"]
+
+    def build(folder: Path) -> None:
+        _git(folder, "init", "-q")
+        _commit(folder, dict.fromkeys(changed, "1"))
+        _commit(folder, dict.fromkeys([*changed, f"{tool}src/new.gd"], "2"))
+
+    copy_of_template(tmp_path, "test_run_study_part1 changed files", build)
+    assert part1.changed_files(project, tmp_path, "HEAD") == [f"{tool}src/a.gd"]
+    assert part1.older_folders(project, tmp_path, "HEAD", tmp_path) == [f"{tool}test"]
+    assert part1.older_folders(project, tmp_path, "HEAD", tmp_path / "elsewhere") == []
+
+
+@pytest.mark.parametrize("before", ["Survived", "NoCoverage", "Killed", "RuntimeError"])
+@pytest.mark.parametrize("older", ["Survived", "NoCoverage", "Timeout", None])
+@pytest.mark.parametrize("own", ["Killed", "Timeout", "Survived", "RuntimeError", None])
+def test_a_linked_mutant_is_missed_twice_and_then_caught(
+    before: str, older: str | None, own: str | None
+) -> None:
+    missed = {"Survived", "NoCoverage"}
+    wanted = before in missed and older in missed and own in {"Killed", "Timeout"}
+    assert part1.linked(before, older, own) == wanted
+
+
+@pytest.mark.parametrize("ends", [1, 0, 2])
+def test_the_marker_run_quits_when_the_tests_are_done(
+    ends: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "_gdmutant").mkdir()
+    (tmp_path / "tests").mkdir()
+    scene = tmp_path / "tests/tests.gd"
+    start = "func _ready() -> void:\n\tvisible = false\n"
+    scene.write_text(start + "\n\tvisible = true\n" * ends, encoding="utf-8")
+    monkeypatch.setattr(part1, "godot", lambda work: "SUITE\n\to a\n")
+    wanted = tmp_path / "wanted.json"
+    wanted.write_text(json.dumps({"paths": [], "passing": ["SUITE::a"]}), encoding="utf-8")
+    # Without exactly one place to quit, Godot would wait until the time limit.
+    assert part1.run_tests(DOTNET, wanted, tmp_path) == (0 if ends == 1 else 1)
+    quits = scene.read_text(encoding="utf-8").endswith("\tvisible = true\n\tget_tree().quit()\n")
+    assert quits == (ends == 1)
+
+
+def test_a_failed_marker_run_is_repeated_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, ...]] = []
+
+    def mutate(*args: Any) -> list[Any]:
+        seen.append(args[5:])
+        if "--coverage-analysis" in args and len(seen) == 2:
+            raise part1.CannotRun("stopped")
+        return []
+
+    monkeypatch.setattr(part1, "mutate", mutate)
+    project = part1.PROJECTS[0]
+    call = (project, tmp_path, ["a.gd"], tmp_path, tmp_path, "--shard", "1/2")
+    assert part1.mutate_marked(*call) == ([], True)
+    assert part1.mutate_marked(*call) == ([], False)
+    marked = ("--shard", "1/2", "--coverage-analysis", "all")
+    assert seen == [marked, marked, ("--shard", "1/2")]
+
+
+def _mutant(line: int, start: int, original: str, replacement: str = "x") -> dict[str, Any]:
+    place = {"line": line, "start": start, "kind": "k"}
+    return {**place, "original": original, "replacement": replacement}
+
+
+def test_mutants_pair_only_where_the_fix_kept_the_code() -> None:
+    before = "if a > 1:\n\tkeep()\nif b > 2:\n"
+    after = "new()\nif not a > 1:\n\tkeep()\nif c < 2:\n"
+    diff = "@@ -1 +1,2 @@\n@@ -3 +4 @@\n"
+    places = part1.kept(diff, before, after)
+    assert places[1, 6] == (2, 10)
+    assert places[3, 8] == (4, 8)
+    assert (3, 6) not in places  # `>` became `<`.
+    assert (2, 2) not in places  # Not on a changed line.
+    old = [_mutant(1, 6, ">"), _mutant(3, 6, ">"), _mutant(1, 8, "1", "2")]
+    new = [_mutant(2, 10, ">"), _mutant(4, 6, ">"), _mutant(2, 12, "1", "0")]
+    assert part1.pair(old, new, places) == [(old[0], new[0]), (old[1], None), (old[2], None)]
+    assert part1.kept("@@ -1,0 +2,3 @@\n", before, after) == {}
+
+
+@pytest.mark.parametrize(
+    ("statuses", "known", "answer"),
+    [
+        (["Killed", "Survived"], True, "yes"),
+        (["NoCoverage", "NoCoverage"], True, "no"),
+        (["NoCoverage", "Survived"], True, "in part"),
+        (["Survived"], False, "unknown: coverage analysis failed"),
+        ([], True, "unknown: no mutant on these lines"),
+    ],
+)
+def test_the_result_says_whether_the_older_tests_reach_the_lines(
+    statuses: list[str], known: bool, answer: str
+) -> None:
+    assert part1.reached([{"status": status} for status in statuses], known) == answer
+
+
+def test_the_jobs_cover_every_pilot_bug_and_every_shard(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with PILOT.open(encoding="utf-8", newline="") as file:
+        bugs = {row["commit"]: row for row in csv.DictReader(file) if not row["skipped"]}
+    assert part1.main(["plan", str(PILOT), "all", "all"]) == 0
+    jobs = json.loads(capsys.readouterr().out)["include"]
+    assert {job["commit"] for job in jobs} == bugs.keys()
+    assert len({job["name"] for job in jobs}) == len(jobs) <= 256  # GitHub's limit on a matrix.
+    for commit, bug in bugs.items():
+        mine = [job for job in jobs if job["commit"] == commit]
+        count = part1.SHARDS[bug["project"]]
+        shards = [f"{k}/{count}" for k in range(1, count + 1)]
+        assert [(job["part"], job["shard"]) for job in mine] == [
+            ("link", ""),
+            *(("file", shard) for shard in shards),
+        ]
+        for job in mine:
+            assert (job["project"], job["godot"]) == (bug["project"], bug["godot"])
+            assert job["release"] == part1.GODOT[bug["godot"]]
+            assert job["dotnet"] == ("true" if bug["project"] == DOTNET else "false")
+    assert part1.main(["plan", str(PILOT), DOTNET, "link"]) == 0
+    jobs = json.loads(capsys.readouterr().out)["include"]
+    assert {(job["project"], job["part"]) for job in jobs} == {(DOTNET, "link")}
+
+
+@pytest.mark.parametrize("argv", [[], ["link", "x"], ["file", *"abcdef"], ["tests"]])
+def test_a_wrong_call_prints_the_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert part1.main(argv) == 2
+    assert "Usage:" in capsys.readouterr().err
+
+
+def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
+    # PyYAML reads the bare `on:` key as True.
+    assert list(_JOB[True]) == ["workflow_dispatch"]
+    inputs = _JOB[True]["workflow_dispatch"]["inputs"]
+    with PILOT.open(encoding="utf-8", newline="") as file:
+        projects = {row["project"] for row in csv.DictReader(file)}
+    assert set(inputs["project"]["options"]) == {"all", *projects} == {"all", *part1.SHARDS}
+    assert inputs["part"]["options"] == ["all", "link", "file"]
+    assert _JOB["permissions"] == {"contents": "read"}
+    assert "secrets." not in _WORKFLOW
+    for job in _JOB["jobs"].values():
+        assert "permissions" not in job
+        # setup-godot sets these for the later steps, over the job's own.
+        assert not [name for name in job.get("env", {}) if name.startswith("GODOT")]
+        for step in job["steps"]:
+            # An expression inside a script would let its value run as shell.
+            assert "${{" not in step.get("run", "")
+            uses = step.get("uses", "")
+            assert not uses or re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", uses)
+            if uses.startswith("actions/checkout@"):
+                assert step["with"]["persist-credentials"] is False
+            if "setup-uv@" in uses:
+                assert step["with"]["enable-cache"] is False
+            if "setup-godot@" in uses:
+                assert step["with"]["cache"] is False
+                assert step["with"]["use-dotnet"] == "${{ matrix.dotnet }}"
+    (command,) = re.findall(r"xvfb-run .*", _WORKFLOW)
+    assert command.endswith(
+        'run_study_part1.py "$PART" "$PROJECT" "$COMMIT" "$FIX_GODOT" clone.git work results '
+        '${SHARD:+"$SHARD"}'
+    )

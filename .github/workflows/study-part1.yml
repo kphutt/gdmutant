@@ -1,0 +1,105 @@
+name: Run part 1 of the study
+
+# Runs gdmutant on the pilot bugs of docs/design/bug-finding-study.md, part 1. Start it with
+# `gh workflow run study-part1.yml`. The projects are third-party code, so they run only on the
+# runner and never on a pull request. tests/test_run_study_part1.py pins this file.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Which project's bugs to run
+        type: choice
+        default: all
+        options:
+          - all
+          - bitbrain/beehave
+          - MikeSchulze/gdUnit4
+          - nathanhoad/godot_dialogue_manager
+      part:
+        description: The changed lines (link), the whole files (file), or both
+        type: choice
+        default: all
+        options:
+          - all
+          - link
+          - file
+
+# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Split the bugs into jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: plan
+        env:
+          PROJECT: ${{ inputs.project }}
+          PART: ${{ inputs.part }}
+        run: |
+          matrix=$(python3 scripts/run_study_part1.py plan docs/data/study-pilot.csv "$PROJECT" "$PART")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PROJECT: ${{ matrix.project }}
+      # Not `GODOT`: setup-godot sets that to the path of the Godot it installed.
+      FIX_GODOT: ${{ matrix.godot }}
+      COMMIT: ${{ matrix.commit }}
+      PART: ${{ matrix.part }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gdmutant
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          # Off, so other projects' code never shares a cache with CI or the release.
+          enable-cache: false
+
+      - name: Install gdmutant
+        run: uv sync --project gdmutant --frozen --no-dev
+
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2.4.3
+        with:
+          version: ${{ matrix.release }}
+          use-dotnet: ${{ matrix.dotnet }}
+          # Off for the same reason.
+          cache: false
+
+      # Each commit is checked out by the full hash in the list, so a moved branch changes nothing.
+      - name: Run gdmutant on the bug
+        run: |
+          git clone --quiet --bare "https://github.com/$PROJECT" clone.git
+          mkdir work results
+          # gdUnit4 needs a screen, so this gives it a virtual one. SHARD is empty for the first part.
+          xvfb-run --auto-servernum gdmutant/.venv/bin/python gdmutant/scripts/run_study_part1.py "$PART" "$PROJECT" "$COMMIT" "$FIX_GODOT" clone.git work results ${SHARD:+"$SHARD"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: study-part1-${{ matrix.name }}
+          path: results
+          if-no-files-found: error
