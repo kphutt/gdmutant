@@ -64,6 +64,30 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 - gdUnit4 can retry a failed test. One that passes on the retry passes here too, as it does in gdUnit4's own report.
 - Two runs can disagree on a few fixes. The first full run from `main` after 2026-12-13 decides, and a later run can't add a fix or drop one.
 
+### Which fixes count
+
+The [deciding run](https://github.com/kphutt/gdmutant/actions/runs/49126524698) checked all 176 fixes, and [`docs/data/study-verdicts.csv`](../data/study-verdicts.csv) gives each one's verdict and reason. 62 qualify, against a minimum of 10. This counts usable fixes. It says nothing yet about mutants.
+
+| Project | Checked | Qualify |
+|---|---|---|
+| beehave | 9 | 5 |
+| GUT | 24 | 0 |
+| gdUnit4 | 111 | 32 |
+| Godot Dialogue Manager | 32 | 25 |
+
+| Why a fix dropped out | Fixes |
+|---|---|
+| no test of the fix fails before it | 47 |
+| the fix's tests do not run before it | 23 |
+| the fix's tests do not run after it | 22 |
+| an older test fails | 16 |
+| the older tests are not steady | 2 |
+| no older test runs | 2 |
+| the fix's tests are outside the folders GUT ran | 1 |
+| the fix only deletes tests | 1 |
+
+Five gdUnit4 fixes that qualified in the trial runs dropped out here. For four of them, one older test of signal timing failed. They stay out, because the first full run decides. With no GUT fix left, the bugs come from three projects.
+
 ## Part 1. Could a mutant have pointed at the bug?
 
 No AI is needed, and it runs on GitHub's runners.
@@ -156,3 +180,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 
 - 2026-12-12, before any run: added the candidate list and the readings of the rule under "The bugs".
 - 2026-12-13, after trial runs of the checks that pick the fixes, and before any mutation test: added the last three readings there. In those runs, older tests failed because of how we ran them: with no screen, no debugger or no C# code. The first version of the rule said "run headless" for every project. No threshold changed.
+- 2026-12-13, after the deciding run and before any mutation test: added "Which fixes count". No rule changed.
