@@ -158,7 +158,12 @@ def test_every_fix_to_check_has_one_verdict_and_the_page_counts_them() -> None:
         assert row["verdict"] == ("dropped" if row["reason"] else "qualifies")
 
     page = PAGE.read_text(encoding="utf-8")
-    cells = [line.strip("| ").split(" | ") for line in page.splitlines() if line.startswith("|")]
+
+    def table(header: str) -> list[list[str]]:
+        """Every row under the header, so a row the file doesn't back up fails too."""
+        block = page.split(f"{header}\n", 1)[1].split("\n\n", 1)[0]
+        return [line.strip("| ").split(" | ") for line in block.splitlines()[1:]]
+
     names = {
         "bitbrain/beehave": "beehave",
         "bitwes/Gut": "GUT",
@@ -167,11 +172,11 @@ def test_every_fix_to_check_has_one_verdict_and_the_page_counts_them() -> None:
     }
     checked = Counter(row["project"] for row in rows)
     qualify = Counter(row["project"] for row in rows if not row["reason"])
-    for project in checked:
-        assert [names[project], str(checked[project]), str(qualify[project])] in cells
+    assert table("| Project | Checked | Qualify |") == [
+        [name, str(checked[project]), str(qualify[project])] for project, name in names.items()
+    ]
     reasons = Counter(row["reason"] for row in rows if row["reason"])
-    start = cells.index(["Why a fix dropped out", "Fixes"]) + 2
-    table = cells[start : start + len(reasons)]
-    assert {reason: int(count) for reason, count in table} == reasons
+    shown = table("| Why a fix dropped out | Fixes |")
+    assert sorted(shown) == sorted([reason, str(count)] for reason, count in reasons.items())
     assert f"checked all {len(rows)} fixes" in page
     assert f" {sum(qualify.values())} qualify, against" in page

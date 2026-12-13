@@ -66,7 +66,7 @@ The list is [`docs/data/study-fixes.csv`](../data/study-fixes.csv), and [`script
 
 ### Which fixes count
 
-The [deciding run](https://github.com/kphutt/gdmutant/actions/runs/49126524698) checked all 176 fixes, and [`docs/data/study-verdicts.csv`](../data/study-verdicts.csv) gives each one's verdict and reason. 62 qualify, against a minimum of 10. This counts usable fixes. It says nothing yet about mutants.
+The [deciding run](https://github.com/kphutt/gdmutant/actions/runs/49126524698), the first full run from `main` after #607 merged, checked all 176 fixes, and [`docs/data/study-verdicts.csv`](../data/study-verdicts.csv) gives each one's verdict and reason. 62 qualify, against a minimum of 10. This counts usable fixes. It says nothing yet about mutants.
 
 | Project | Checked | Qualify |
 |---|---|---|
