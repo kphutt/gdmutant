@@ -154,12 +154,19 @@ Result: bugs found with mutants, bugs found without, and bugs locked in by each,
 
 ## Part 3. What does it catch before a commit?
 
-Parts 1 and 2 look at old bugs. This part watches real work. A script keeps gdmutant's JSON reports and compares each with the next one for the same file:
+Parts 1 and 2 look at old bugs. This part watches real work. A script compares two of gdmutant's JSON reports for the same file, one from before the work and one from after:
 
 - survivors gone, code unchanged: a test gap was closed;
 - survivors gone, code changed: run the new tests on the old code. A failure is a possible bug, and someone writes one line: bug, intended change, or cleanup.
 
 Also log runs that led to nothing, and the minutes spent. The log stays on the machine. Part 3 has no comparison group, so it gives examples and a cost, not proof.
+
+[`record_survivors.py`](../../scripts/record_survivors.py) does this. It reads the steps this way:
+
+- A survivor is gone when a test now catches it, or when its line was changed or removed. One the second run did not test is not gone.
+- A mutant that no test reaches counts as a survivor.
+- When the code changed and a survivor is gone, the new tests run first on the new code, where they must pass, and then on the old code.
+- If they pass on the old code too, they run once more with the file broken, where they must fail, or the script logs nothing. Passing on the old code shows no bug. The run closed a test gap if one of them catches a survivor whose line was kept, and otherwise led to nothing.
 
 ## Where it helps
 
@@ -213,3 +220,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 - 2026-12-13, before any mutation test: added "The ten pilot bugs" and the rule that picks them. The rule to skip a fix that only adds a function was written after reading the drawn fixes, and two kinds of bug were corrected after the number of mutants in each file was known.
 - 2026-12-13, before any mutation test: added how the workflow reads the steps of part 1. No step changed.
 - 2026-12-13, after most of the runs on the changed lines, with their results known: added the rule that a run that reports no test is run once more. In one of three runs of gdUnit4's older tests, with no mutant in the code, Godot printed errors as it shut down and wrote no report, so that bug got no result. No threshold changed.
+- 2026-12-13, before any part 3 run: added how the script reads the steps of part 3. The script compares two reports it is given, where the page said it would keep them itself.
