@@ -172,6 +172,7 @@ def test_every_fix_to_check_has_one_verdict_and_the_page_counts_them() -> None:
     }
     checked = Counter(row["project"] for row in rows)
     qualify = Counter(row["project"] for row in rows if not row["reason"])
+    assert checked.keys() == names.keys()
     assert table("| Project | Checked | Qualify |") == [
         [name, str(checked[project]), str(qualify[project])] for project, name in names.items()
     ]
