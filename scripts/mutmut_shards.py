@@ -623,7 +623,7 @@ def run_problem(text: str, kept: int) -> str | None:
     moved = _STATS_MOVED.search(text)
     if moved:
         return (
-            f"mutmut's test list differed from the plan's stats ({moved.group(0)}), so this shard "
+            f"mutmut changed or rebuilt the plan's stats ({moved.group(0)}), so this shard "
             "judged its mutants against a different map of which tests reach them"
         )
     if not _FINISHED.search(text):

@@ -845,11 +845,13 @@ def test_costs_keep_each_kills_witness_from_the_merged_guard_log(
     ],
 )
 def test_check_run_fails_a_shard_whose_tests_moved_from_the_plans_stats(
-    tmp_path: Path, moved: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], moved: str
 ) -> None:
     log = tmp_path / "run.log"
     log.write_text(f"{moved}\n" + DONE, encoding="utf-8")
     assert shards.cmd_check_run(log, _tree_plan(tmp_path)) == 1
+    printed = capsys.readouterr()
+    assert "mutmut changed or rebuilt the plan's stats" in printed.out + printed.err
 
 
 def _stamped_dirs(tmp_path: Path, plan_dir: Path, results: list[dict[str, dict]]) -> list[Path]:
