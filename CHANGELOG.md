@@ -12,6 +12,12 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Under GdUnit4 and GUT, the warning about files that did not compile in the baseline run, and the
+  refusal when a file to mutate did not compile, now give Godot's error for each file on a line of
+  its own after the message.
+
 ### Fixed
 
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
