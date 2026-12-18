@@ -1,0 +1,11 @@
+project,commit,older_tests,new_tests,lines_reached,in_both,linked,link_minutes,file_mutants,killed,timed_out,survived,no_coverage,not_run,file_minutes,note
+bitbrain/beehave,f8912cf58fa7162267fd89ae48cbd59013348c07,102,9,unknown: coverage analysis failed,0,0,13.4,60,25,0,35,,0,16.4,survived includes lines no test reaches
+MikeSchulze/gdUnit4,3eea231b9674ee1d3a093dd4717b6ef4cbde49aa,1377,31,unknown: coverage analysis failed,0,0,40.3,361,157,15,189,,0,1488.8,first run got no result (no test passed every time); the rerun under the run-once-more rule did; survived includes lines no test reaches
+MikeSchulze/gdUnit4,49698786f59d920593343b0ecafe4fea2d430104,1402,14,unknown: coverage analysis failed,0,0,69.7,29,15,0,14,,0,235.3,survived includes lines no test reaches
+MikeSchulze/gdUnit4,d269323e310bc28a2a0e30109be957ad87f9927a,1592,6,unknown: coverage analysis failed,3,0,58.9,75,22,0,53,,0,242.0,survived includes lines no test reaches
+MikeSchulze/gdUnit4,956bbffab815f2afa68b00b2c6dbff0d6b7d2667,1731,36,unknown: coverage analysis failed,2,0,48.7,452,201,17,214,,20,584.1,3 of 6 shards lost their runner twice partway; 20 mutants never ran; minutes are the 3 finished shards only; survived includes lines no test reaches
+MikeSchulze/gdUnit4,43df284fdffe60b81f2023c12c7f64099589fddc,1595,7,unknown: coverage analysis failed,1,1,63.7,98,5,0,93,,0,293.3,survived includes lines no test reaches
+nathanhoad/godot_dialogue_manager,a96962b87bf52590374e3eae6cb22abd691ef2bf,46,46,yes,1,0,1.4,552,226,26,125,175,0,34.1,
+nathanhoad/godot_dialogue_manager,3c5dfb3c9aef6a743744ea428423a971e7695831,59,59,yes,3,0,3.0,1336,467,33,324,512,0,90.2,
+nathanhoad/godot_dialogue_manager,c308040d24d61c7c20f2dd2723b2df8512222148,46,46,yes,0,0,1.8,553,223,26,129,175,0,34.5,
+nathanhoad/godot_dialogue_manager,1a9a37967b46668d34369775f0cc2a321688608a,100,102,unknown: no mutant on these lines,0,0,1.8,1653,657,29,432,535,0,121.4,

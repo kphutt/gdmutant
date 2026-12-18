@@ -129,6 +129,25 @@ Result: the share of bugs with a linked mutant, and survivors to read per linked
 - A run that reports no test at all is run once more, with or without a mutant. Without this rule, added later, a run that Godot ends without a report would count a mutant as caught.
 - A bug whose run fails is reported with the reason, and stays in the total.
 
+### Part 1 results on the pilot
+
+[`docs/data/study-part1.csv`](../data/study-part1.csv) holds every bug's numbers, and [`docs/data/study-part1-mutants.csv`](../data/study-part1-mutants.csv) every mutant on the changed lines, with its line before and after the fix, so a reader can check each pair. They come from three runs of the workflow: [the changed lines](https://github.com/kphutt/gdmutant/actions/runs/49157140494), [gdUnit4's changed lines again](https://github.com/kphutt/gdmutant/actions/runs/49167070237), and [the whole files](https://github.com/kphutt/gdmutant/actions/runs/49167099211).
+
+- **A mutant was linked to the bug for 1 of the 10 bugs.** In gdUnit4's `43df284f`, an `or` changed to `and` survived the older tests and was killed by the fix's new test.
+- **Only 5 of the 10 had a mutant to check.** For the other 5, no mutant on the changed lines exists both before and after the fix. Those 5 stay in the total. In 3 of the 5 that could be checked, the older tests already killed every such mutant. Only 2 had one they missed, and in one of those the fix's new test missed it too.
+- **Survivors to read per linked mutant:** 3,005, the survivors in all ten bugs' files, plus up to 20 in mutants that never ran. Nobody knows in advance which file holds the bug. The linked bug's own file had 93.
+- **Machine time:** 52 hours in the whole-file runs that finished. Counting every job of the three runs, lost and repeated ones too, GitHub's runners worked 81 hours.
+
+Limits on these numbers:
+
+- Ten bugs are too few to say how often this happens in general. Part 2 asks the main question.
+- Don't set the 1 in 10 beside the 70% and 73% under "What is already known". Those studies used other languages, other operators and their own way of matching a mutant to a bug. Here a mutant has to exist both before and after the fix, and for 5 of the 10 none did.
+- For gdUnit4 and beehave, the step that finds which lines the tests reach failed. So their `survived` column includes mutants no test reaches, which Godot Dialogue Manager lists apart as `no_coverage`. Don't compare survivor counts across projects.
+- For gdUnit4's `956bbffa`, three of six whole-file jobs lost their runner partway. Jobs 4 and 5 stopped at the same point on both tries; the log of job 3's second try could not be read. Those three jobs' counts come from their progress lines, and their kills are what is left after survivors and timeouts. 20 of its 452 mutants never ran. They are not counted as caught, because no result was recorded for any of them and which one was running is not known. Its minutes count only the finished jobs.
+- Every gdUnit4 result on the changed lines comes from the rerun under the run-once-more rule above. `3eea231b` got no result on its first run; the other four first runs gave the same result for every mutant.
+
+In the first file, `older_tests` counts the older tests that pass on the fixed code, and `new_tests` counts the tests in the files the fix adds or changes, or every test for Godot Dialogue Manager. `in_both` is the number of mutants on the changed lines that exist both before and after the fix. An empty `no_coverage` means it is not known.
+
 ## Part 2. Would killing mutants have found the bug?
 
 This is the main part. For each bug, two fresh AI agents get the same code from before the fix, the same older tests, the same model, and the same caps on new tests and tokens. Neither is told that a bug exists.
@@ -221,3 +240,4 @@ Other projects' code runs only on GitHub's runners. Publishing any result needs 
 - 2026-12-13, before any mutation test: added how the workflow reads the steps of part 1. No step changed.
 - 2026-12-13, after most of the runs on the changed lines, with their results known: added the rule that a run that reports no test is run once more. In one of three runs of gdUnit4's older tests, with no mutant in the code, Godot printed errors as it shut down and wrote no report, so that bug got no result. No threshold changed.
 - 2026-12-13, before any part 3 run: added how the script reads the steps of part 3. The script compares two reports it is given, where the page said it would keep them itself.
+- 2026-12-18, after part 1 finished: added its results, with the maintainer's yes to publish them. No rule changed. gdUnit4's `956bbffa` was not run a third time, because two of its three lost jobs stopped at the same point on both tries.
