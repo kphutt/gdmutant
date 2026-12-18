@@ -563,6 +563,7 @@ def test_the_study_page_states_the_results_figures() -> None:
     linked = sum(1 for row in results if int(row["linked"]))
     checked = sum(1 for row in results if int(row["in_both"]))
     read = sum(int(row["survived"]) + int(row["no_coverage"] or 0) for row in results)
+    read //= sum(int(row["linked"]) for row in results)
     hours = round(sum(float(row["file_minutes"]) for row in results) / 60)
     for figure in (
         f"for {linked} of the {len(results)} bugs",

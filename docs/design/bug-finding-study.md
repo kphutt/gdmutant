@@ -148,6 +148,8 @@ Limits on these numbers:
 
 In the first file, `older_tests` counts the older tests that pass on the fixed code, and `new_tests` counts the tests in the files the fix adds or changes, or every test for Godot Dialogue Manager. `in_both` is the number of mutants on the changed lines that exist both before and after the fix. An empty `no_coverage` means it is not known.
 
+In the first file, `lines_reached` says whether the older tests ran the fixed lines, `link_minutes` is the run on the changed lines, and `file_minutes` the whole-file run, both in machine minutes. In the second file, `column` is where the change starts on its line. `before` is the older tests' result on the code before the fix. `older` and `own` are the results on the fixed code, with the older tests and then with the fix's new test added. `line_after`, `code_after`, `older` and `own` are empty when no matching mutant exists after the fix. `linked` is yes when `older` survived and `own` killed it.
+
 ## Part 2. Would killing mutants have found the bug?
 
 This is the main part. For each bug, two fresh AI agents get the same code from before the fix, the same older tests, the same model, and the same caps on new tests and tokens. Neither is told that a bug exists.
