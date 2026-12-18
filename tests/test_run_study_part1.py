@@ -525,3 +525,51 @@ def test_the_workflow_only_reads_runs_on_demand_and_pins_what_it_runs() -> None:
         'run_study_part1.py "$PART" "$PROJECT" "$COMMIT" "$FIX_GODOT" clone.git work results '
         '${SHARD:+"$SHARD"}'
     )
+
+
+RESULTS = PILOT.with_name("study-part1.csv")
+MUTANTS = PILOT.with_name("study-part1-mutants.csv")
+STUDY = REPO / "docs" / "design" / "bug-finding-study.md"
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8") as file:
+        return list(csv.DictReader(file))
+
+
+def test_the_results_have_one_row_per_pilot_bug_and_every_mutant_counted() -> None:
+    """Part 1's results keep every pilot bug, each bug's mutants add up to its total, and its
+    counts of mutants in both versions match the list of them."""
+    results = _rows(RESULTS)
+    pilot = [row["commit"] for row in _rows(PILOT) if not row["skipped"]]
+    assert sorted(row["commit"] for row in results) == sorted(pilot)
+    mutants = _rows(MUTANTS)
+    for row in results:
+        commit = row["commit"]
+        # Only no_coverage may be empty, for "not known". Every other count is a number.
+        parts = [int(row[name]) for name in ("killed", "timed_out", "survived", "not_run")]
+        parts.append(int(row["no_coverage"] or 0))
+        assert sum(parts) == int(row["file_mutants"]), commit
+        own = [m for m in mutants if m["commit"] == commit]
+        assert int(row["in_both"]) == sum(1 for m in own if m["older"]), commit
+        assert int(row["linked"]) == sum(1 for m in own if m["linked"] == "yes"), commit
+    assert {m["commit"] for m in mutants} <= set(pilot)
+
+
+def test_the_study_page_states_the_results_figures() -> None:
+    """The figures the study page gives are the ones the results file adds up to."""
+    results = _rows(RESULTS)
+    page = STUDY.read_text(encoding="utf-8")
+    linked = sum(1 for row in results if int(row["linked"]))
+    checked = sum(1 for row in results if int(row["in_both"]))
+    read = sum(int(row["survived"]) + int(row["no_coverage"] or 0) for row in results)
+    read //= sum(int(row["linked"]) for row in results)
+    hours = round(sum(float(row["file_minutes"]) for row in results) / 60)
+    for figure in (
+        f"for {linked} of the {len(results)} bugs",
+        f"Only {checked} of the {len(results)} had a mutant to check",
+        f"**Survivors to read per linked mutant:** {read:,}",
+        f"up to {sum(int(row['not_run']) for row in results)} in mutants that never ran",
+        f"{hours} hours in the whole-file runs that finished",
+    ):
+        assert figure in page, figure
