@@ -5,7 +5,8 @@ the script, with five changes. The script path points at `scripts/`, and the mod
 unpacked sdist, which leaves `scripts/` out. `run_script` never changes the working directory,
 since this suite fails any test that does: the two runs that need a directory of their own start
 a process, and `--help` runs in process instead, to stay inside the suite's launch ratchet. The
-process runner decodes with `errors="replace"`, as the suite asks of every captured child. The
+process runner, and the cp1252 test's stderr check, decode with `errors="replace"`, as the suite
+asks of every captured child. The
 sample backlog IDs use this repo's `GM` prefix. Each sample tracker ID or e-mail address is
 spelled with an escape (`\x2d`, `\x40`), and in a comment with a space, so the public-readiness
 scan, which reads this file as text, does not take it for a real one.
@@ -674,7 +675,11 @@ def test_non_cp1252_finding_prints_on_a_cp1252_console(tmp_path):
         env={**os.environ, "PYTHONIOENCODING": "cp1252"},
     )
     out = r.stdout.decode("utf-8", errors="replace")
-    assert r.returncode == 1 and "has no valid ID" in out and "Traceback" not in r.stderr.decode()
+    assert (
+        r.returncode == 1
+        and "has no valid ID" in out
+        and "Traceback" not in r.stderr.decode("utf-8", errors="replace")
+    )
 
 
 @pytest.mark.parametrize("fence", ["```", "~~~", "   ```"])
