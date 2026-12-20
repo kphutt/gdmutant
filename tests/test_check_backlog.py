@@ -1,17 +1,13 @@
 r"""Tests for `scripts/check_backlog.py`, the structural check on the three backlog files.
 
-Copied from the backlog standard's own tests at the same commit as the script, with five changes.
-The script path points at `scripts/`, and the module skips in an unpacked sdist, which leaves
-`scripts/` out. Each run calls the script's `main` in this process rather than starting a new one,
-to stay inside the suite's launch ratchet. Three runs still start a process: one checks a cp1252
-console, and two need a working directory of their own. The tests that read the standard's own
-templates and guide are left out, since this repo does not hold those files. The sample backlog IDs
-use this repo's `GM` prefix, and each sample tracker ID or e-mail address is spelled with an escape
-(`\x2d`, `\x40`), so the public-readiness scan, which reads this file as text, does not take it for
-a real one.
+Copied from the backlog standard's `scripts/test_check_backlog.py` at 4917934, the same commit as
+the script, with three changes. The script path points at `scripts/`, and the module skips in an
+unpacked sdist, which leaves `scripts/` out. The sample backlog IDs use this repo's `GM` prefix.
+Each sample tracker ID or e-mail address is spelled with an escape (`\x2d`, `\x40`), and in a
+comment with a space, so the public-readiness scan, which reads this file as text, does not take
+it for a real one.
 """
 
-import contextlib
 import importlib.util
 import io
 import os
@@ -63,39 +59,73 @@ def write_files(tmp_path, text, archive=ARCHIVE, notes=MARKER + "# p notes\n"):
     (tmp_path / "p-notes.md").write_text(notes, encoding="utf-8")
 
 
-def _load_script():
-    spec = importlib.util.spec_from_file_location("check_backlog_in_process", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_SCRIPT_MODULE = []
 
 
-def _main_in_process(args, env=None):
-    """Run the script's `main` in this process, the way `python check_backlog.py` would.
+def _script_module():
+    """The script, loaded once. It keeps no state between calls: no cache, no global."""
+    if not _SCRIPT_MODULE:
+        spec = importlib.util.spec_from_file_location("check_backlog_in_process", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _SCRIPT_MODULE.append(mod)
+    return _SCRIPT_MODULE[0]
 
-    A new process per run started about 860 more processes than this suite's launch ratchet
-    allows, and `main` takes the full argv and returns the exit code, so nothing is lost. The
-    environment is swapped for the call and put back after it.
-    """
+
+def _private_free_env(env):
     # The caller's private-file variable never leaks in; a test that wants it passes it in `env`.
-    saved_env = dict(os.environ)
-    os.environ.pop("CHECK_BACKLOG_PRIVATE_FILE", None)
-    os.environ.update(env or {})
-    out = io.StringIO()
+    base = {k: v for k, v in os.environ.items() if k != "CHECK_BACKLOG_PRIVATE_FILE"}
+    return {**base, **(env or {})}
+
+
+def run_script(*args, env=None, cwd=None):
+    """Run the script's `main` in this process, as the command line would.
+
+    Returns (exit code, stdout). Stdout and stderr are separate byte streams that the script
+    may reconfigure; the cwd, the environment, argv and the standard streams are put back
+    afterwards, and an exception the script does not catch reaches the test, which then fails.
+    A real process is `run_process`.
+    """
+    main = _script_module().main
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n", write_through=True)
+    err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n", write_through=True)
+    saved = (sys.stdin, sys.stdout, sys.stderr, sys.argv, os.getcwd(), dict(os.environ))
+    wanted_env = _private_free_env(env)  # read before the environment is cleared
     try:
-        with contextlib.redirect_stdout(out):
-            code = _SCRIPT_MODULE.main([str(SCRIPT), *map(str, args)])
-    finally:
+        sys.stdin, sys.stdout, sys.stderr = io.StringIO(""), out, err
+        sys.argv = [str(SCRIPT), *map(str, args)]
         os.environ.clear()
-        os.environ.update(saved_env)
-    return code, out.getvalue()
+        os.environ.update(wanted_env)
+        if cwd is not None:
+            os.chdir(cwd)
+        try:
+            code = main(sys.argv)
+        except SystemExit as exit_:
+            code = exit_.code
+            if code is None:
+                code = 0
+            elif not isinstance(code, int):
+                print(code, file=sys.stderr)
+                code = 1
+    finally:
+        sys.stdin, sys.stdout, sys.stderr, sys.argv, cwd_before, env_before = saved
+        os.chdir(cwd_before)
+        os.environ.clear()
+        os.environ.update(env_before)
+    return code, out.buffer.getvalue().decode("utf-8")
 
 
-_SCRIPT_MODULE = _load_script() if SCRIPT.is_file() else None
-
-
-def run_script(*args, env=None):
-    return _main_in_process(args, env=env)
+def run_process(*args, env=None, cwd=None):
+    """Run the script as a real command-line process; returns (exit code, stdout)."""
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), *map(str, args)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=_private_free_env(env),
+        cwd=cwd,
+    )
+    return r.returncode, r.stdout
 
 
 def run(tmp_path, text, archive=ARCHIVE, notes=MARKER + "# p notes\n"):
@@ -504,7 +534,7 @@ def test_unicode_digit_in_next_id_is_a_finding(tmp_path):
 
 
 def test_pipeless_table_is_a_finding(tmp_path):
-    pipeless = "\nMore:\n\n# | Item\n---|---\nXY-1 | dup\n"
+    pipeless = "\nMore:\n\n# | Item\n---|---\nGM-1 | dup\n"
     code, out = run(tmp_path, backlog(ready=ROW_TWO, extra=pipeless))
     assert_only(code, out, "is a table row that does not start with '|'")
 
@@ -643,11 +673,7 @@ def test_non_cp1252_finding_prints_on_a_cp1252_console(tmp_path):
         env={**os.environ, "PYTHONIOENCODING": "cp1252"},
     )
     out = r.stdout.decode("utf-8", errors="replace")
-    assert (
-        r.returncode == 1
-        and "has no valid ID" in out
-        and "Traceback" not in r.stderr.decode("utf-8", errors="replace")
-    )
+    assert r.returncode == 1 and "has no valid ID" in out and "Traceback" not in r.stderr.decode()
 
 
 @pytest.mark.parametrize("fence", ["```", "~~~", "   ```"])
@@ -687,7 +713,7 @@ def test_html_table_in_a_code_span_is_fine(tmp_path):
 
 
 def test_one_column_pipeless_table_is_a_finding(tmp_path):
-    code, out = run(tmp_path, backlog(ready=ROW_TWO, extra="\nID |\n--- |\nXY-1 |\n"))
+    code, out = run(tmp_path, backlog(ready=ROW_TWO, extra="\nID |\n--- |\nGM-1 |\n"))
     assert_only(code, out, "is a table row that does not start with '|'")
 
 
@@ -1299,18 +1325,7 @@ def test_equals_form_with_an_empty_value_exits_two(tmp_path, value):
 
 
 def run_in(cwd, *args):
-    """A real process with its own working directory: a test must not move the pytest process."""
-    base = {k: v for k, v in os.environ.items() if k != "CHECK_BACKLOG_PRIVATE_FILE"}
-    r = subprocess.run(
-        [sys.executable, str(SCRIPT), *map(str, args)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=base,
-        cwd=cwd,
-    )
-    return r.returncode, r.stdout
+    return run_script(*args, cwd=cwd)
 
 
 def test_empty_root_exits_two_and_never_falls_back_to_the_current_folder(tmp_path):
@@ -1687,7 +1702,7 @@ def test_format_marker_after_a_title_line_is_clean(tmp_path):
 
 
 def test_help_prints_the_kit_version(tmp_path):
-    code, out = run_script("--help")
+    code, out = run_process("--help")
     assert code == 0 and out.startswith("backlogs kit, backlog format 4"), out
 
 
