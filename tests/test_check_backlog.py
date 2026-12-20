@@ -1,11 +1,14 @@
 r"""Tests for `scripts/check_backlog.py`, the structural check on the three backlog files.
 
 Copied from the backlog standard's `scripts/test_check_backlog.py` at 4917934, the same commit as
-the script, with three changes. The script path points at `scripts/`, and the module skips in an
-unpacked sdist, which leaves `scripts/` out. The sample backlog IDs use this repo's `GM` prefix.
-Each sample tracker ID or e-mail address is spelled with an escape (`\x2d`, `\x40`), and in a
-comment with a space, so the public-readiness scan, which reads this file as text, does not take
-it for a real one.
+the script, with five changes. The script path points at `scripts/`, and the module skips in an
+unpacked sdist, which leaves `scripts/` out. `run_script` never changes the working directory,
+since this suite fails any test that does: the two runs that need a directory of their own start
+a process, and `--help` runs in process instead, to stay inside the suite's launch ratchet. The
+process runner decodes with `errors="replace"`, as the suite asks of every captured child. The
+sample backlog IDs use this repo's `GM` prefix. Each sample tracker ID or e-mail address is
+spelled with an escape (`\x2d`, `\x40`), and in a comment with a space, so the public-readiness
+scan, which reads this file as text, does not take it for a real one.
 """
 
 import importlib.util
@@ -78,26 +81,24 @@ def _private_free_env(env):
     return {**base, **(env or {})}
 
 
-def run_script(*args, env=None, cwd=None):
+def run_script(*args, env=None):
     """Run the script's `main` in this process, as the command line would.
 
     Returns (exit code, stdout). Stdout and stderr are separate byte streams that the script
-    may reconfigure; the cwd, the environment, argv and the standard streams are put back
+    may reconfigure; the environment, argv and the standard streams are put back
     afterwards, and an exception the script does not catch reaches the test, which then fails.
     A real process is `run_process`.
     """
     main = _script_module().main
     out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n", write_through=True)
     err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n", write_through=True)
-    saved = (sys.stdin, sys.stdout, sys.stderr, sys.argv, os.getcwd(), dict(os.environ))
+    saved = (sys.stdin, sys.stdout, sys.stderr, sys.argv, dict(os.environ))
     wanted_env = _private_free_env(env)  # read before the environment is cleared
     try:
         sys.stdin, sys.stdout, sys.stderr = io.StringIO(""), out, err
         sys.argv = [str(SCRIPT), *map(str, args)]
         os.environ.clear()
         os.environ.update(wanted_env)
-        if cwd is not None:
-            os.chdir(cwd)
         try:
             code = main(sys.argv)
         except SystemExit as exit_:
@@ -108,8 +109,7 @@ def run_script(*args, env=None, cwd=None):
                 print(code, file=sys.stderr)
                 code = 1
     finally:
-        sys.stdin, sys.stdout, sys.stderr, sys.argv, cwd_before, env_before = saved
-        os.chdir(cwd_before)
+        sys.stdin, sys.stdout, sys.stderr, sys.argv, env_before = saved
         os.environ.clear()
         os.environ.update(env_before)
     return code, out.buffer.getvalue().decode("utf-8")
@@ -122,6 +122,7 @@ def run_process(*args, env=None, cwd=None):
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         env=_private_free_env(env),
         cwd=cwd,
     )
@@ -1325,7 +1326,7 @@ def test_equals_form_with_an_empty_value_exits_two(tmp_path, value):
 
 
 def run_in(cwd, *args):
-    return run_script(*args, cwd=cwd)
+    return run_process(*args, cwd=cwd)
 
 
 def test_empty_root_exits_two_and_never_falls_back_to_the_current_folder(tmp_path):
@@ -1702,7 +1703,7 @@ def test_format_marker_after_a_title_line_is_clean(tmp_path):
 
 
 def test_help_prints_the_kit_version(tmp_path):
-    code, out = run_process("--help")
+    code, out = run_script("--help")
     assert code == 0 and out.startswith("backlogs kit, backlog format 4"), out
 
 
