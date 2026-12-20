@@ -292,8 +292,9 @@ Closes #377
 **The backlog step.** Any agent can run it cold:
 
 1. `git fetch origin`, then branch from `origin/main`.
-2. Find the last sync, the newest commit titled `chore(backlog): sync to <hash>`. List the PRs merged
-   since, and read each one's `Closes:` line from its squash commit body. Then list the PRs closed
+2. Open at most one sync PR per day, so one review covers the day's merges. Find the last sync, the
+   newest commit titled `chore(backlog): sync to <hash>`. If its commit date in UTC is today, stop
+   here: the next day's sync takes the later merges. Otherwise, list the PRs merged since, and read each one's `Closes:` line from its squash commit body. Then list the PRs closed
    unmerged since the UTC commit date of the `<hash>` that sync names
    (`TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d <hash>` prints it as `<YYYY-MM-DD>`):
    `gh pr list --state closed --search "is:unmerged closed:>=<YYYY-MM-DD>" --json number,title,body --limit 200`
