@@ -7,8 +7,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import patch_run
+from test_marker_run import _registers
 
+import gdmutant.adapters.gdscript.marker_run as marker_mod
 import gdmutant.cli as cli
+from gdmutant.adapters.gdscript.marker_run import GDScriptMarker
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner
 from gdmutant.cli import main
 from gdmutant.engine.htmlreport import _display_path
@@ -79,6 +83,15 @@ def test_the_runner_command_names_a_loop_project_by_its_absolute_path(
 ) -> None:
     command = GdUnit4Runner().command(str(tmp_path))
     assert str(tmp_path) in command
+
+
+def test_the_marker_run_imports_a_loop_copy_by_its_absolute_path(
+    tmp_path: Path, loop: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    patch_run(monkeypatch, marker_mod, _registers(calls))
+    GDScriptMarker(godot="g")._register(tmp_path)
+    assert calls[0][calls[0].index("--path") + 1] == os.path.abspath(tmp_path)
 
 
 def test_the_helper_falls_back_to_the_folder_then_to_the_absolute_path(
