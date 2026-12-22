@@ -1,0 +1,123 @@
+"""A path that `Path.resolve` cannot resolve (a symlink loop raises `RuntimeError` on Python 3.12)
+must not end a run with a traceback. Each test makes `Path.resolve` raise for every path."""
+
+import ast
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import gdmutant.cli as cli
+from gdmutant.adapters.gdscript.runner import GdUnit4Runner
+from gdmutant.cli import main
+from gdmutant.engine.htmlreport import _display_path
+from gdmutant.engine.loop import SourceOutsideProject, _names, _project_relative, _relative_to
+from gdmutant.engine.paths import resolve_or_none, resolved
+
+_GD = "func f(a):\n\treturn a > 1\n"
+
+
+@pytest.fixture
+def loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(self: Path, strict: bool = False) -> Path:
+        raise RuntimeError(f"Symlink loop from {self}")
+
+    monkeypatch.setattr(Path, "resolve", refuse)
+
+
+def test_the_cli_lists_mutants_for_a_script_in_a_loop(
+    tmp_path: Path, loop: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = tmp_path / "f.gd"
+    script.write_text(_GD, encoding="utf-8")
+    assert main(["run", str(script), "--dry-run"]) == 0
+    assert "f.gd" in capsys.readouterr().out
+
+
+def test_the_cli_keys_changed_lines_by_a_loop_script_s_absolute_path(
+    tmp_path: Path, loop: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_git(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, "@@ -1 +2 @@\n", "")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_git)
+    script = tmp_path / "f.gd"
+    assert cli._changed_lines("HEAD", [str(script)]) == {os.path.abspath(script): {2}}
+
+
+def test_a_loop_file_is_shown_and_matched_by_name_in_the_loop_module(
+    tmp_path: Path, loop: None
+) -> None:
+    here = tmp_path / "a" / "f.gd"
+    assert _relative_to(str(here), str(tmp_path)) == "a/f.gd"
+    assert _names((str(here),), here)
+    assert not _names((str(tmp_path / "g.gd"),), here)
+
+
+def test_a_parallel_run_refuses_a_loop_source_with_a_plain_message(
+    tmp_path: Path, loop: None
+) -> None:
+    with pytest.raises(SourceOutsideProject, match="symlink loop") as refused:
+        _project_relative(str(tmp_path / "f.gd"), str(tmp_path))
+    assert "Traceback" not in str(refused.value)
+
+
+def test_the_html_report_shows_a_loop_file_relative_to_the_project(
+    tmp_path: Path, loop: None
+) -> None:
+    assert _display_path(str(tmp_path / "a" / "f.gd"), str(tmp_path)) == "a/f.gd"
+
+
+def test_the_runner_refuses_to_delete_a_report_it_cannot_locate(tmp_path: Path, loop: None) -> None:
+    with pytest.raises(SourceOutsideProject, match="symlink loop"):
+        GdUnit4Runner().run(str(tmp_path))
+
+
+def test_the_runner_command_names_a_loop_project_by_its_absolute_path(
+    tmp_path: Path, loop: None
+) -> None:
+    command = GdUnit4Runner().command(str(tmp_path))
+    assert str(tmp_path) in command
+
+
+def test_the_helper_falls_back_to_the_folder_then_to_the_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert resolve_or_none(tmp_path) == tmp_path.resolve()
+    real = tmp_path / "real"
+
+    def folder_only(self: Path, strict: bool = False) -> Path:
+        if self.name == "loop.gd":
+            raise RuntimeError("Symlink loop")
+        return real
+
+    monkeypatch.setattr(Path, "resolve", folder_only)
+    assert resolve_or_none(tmp_path / "loop.gd") is None
+    assert resolved(tmp_path / "loop.gd") == real / "loop.gd"
+
+
+def _bare_resolve_calls(source: str) -> list[int]:
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "resolve"
+    ]
+
+
+def test_the_scanner_finds_a_bare_resolve() -> None:
+    assert _bare_resolve_calls("x = 1\ny = Path(p).resolve()\n") == [2]
+    assert _bare_resolve_calls("y = resolved(p)\n") == []
+
+
+def test_no_module_calls_path_resolve_outside_the_helper() -> None:
+    package = Path(__file__).resolve().parent.parent / "gdmutant"
+    found = {
+        f"{path.relative_to(package).as_posix()}:{line}"
+        for path in package.rglob("*.py")
+        if path.name != "paths.py"
+        for line in _bare_resolve_calls(path.read_text(encoding="utf-8"))
+    }
+    assert not found, f"use gdmutant.engine.paths.resolved or resolve_or_none instead: {found}"

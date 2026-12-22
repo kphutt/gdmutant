@@ -14,6 +14,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- A script or project folder in a symlink loop no longer ends a run with a `RuntimeError`
+  traceback in any command. A run that would write or delete a file there (a parallel run's copy
+  of the project, the runner's report file) now stops with a plain error that names the loop.
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
   the line with an input the two operators decide differently, which is also true when no test
   reaches it. The explanation for a removed `not` and the survivor reference are corrected the same
