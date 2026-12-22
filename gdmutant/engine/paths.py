@@ -3,7 +3,7 @@
 `Path.resolve` raises `RuntimeError` on a symlink loop on Python 3.12 (and `OSError` for some
 other unreadable links), even when not strict. A run that calls it bare ends in a traceback on
 such a path, so every call in this package goes through here instead. A test
-(`tests/test_no_bare_resolve.py`) fails when a new bare `.resolve()` appears elsewhere.
+(`tests/test_resolve_symlink_loop.py`) fails when a new bare `.resolve()` appears elsewhere.
 """
 
 from __future__ import annotations

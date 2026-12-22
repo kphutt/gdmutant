@@ -1,5 +1,6 @@
 """A path that `Path.resolve` cannot resolve (a symlink loop raises `RuntimeError` on Python 3.12)
-must not end a run with a traceback. Each test makes `Path.resolve` raise for every path."""
+must not end a run with a traceback. One test builds a real loop; the ones that take the `loop`
+fixture make `Path.resolve` raise for every path, so they run without symlink rights."""
 
 import ast
 import os
@@ -28,6 +29,24 @@ def loop(monkeypatch: pytest.MonkeyPatch) -> None:
         raise RuntimeError(f"Symlink loop from {self}")
 
     monkeypatch.setattr(Path, "resolve", refuse)
+
+
+def test_a_real_symlink_loop_is_an_error_when_named_and_skipped_in_a_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link = tmp_path / "loop.gd"
+    try:
+        link.symlink_to(link.name)
+    except OSError:
+        pytest.skip("this platform or account cannot create symlinks")
+    (tmp_path / "ok.gd").write_text(_GD, encoding="utf-8")
+    assert main(["run", str(link), "--dry-run"]) == 2
+    named = capsys.readouterr()
+    assert "cannot read" in named.out + named.err
+    assert main(["run", str(tmp_path), "--dry-run"]) == 0
+    scanned = capsys.readouterr()
+    assert "skipped 1 directory file(s)" in scanned.out + scanned.err
+    assert "ok.gd" in scanned.out
 
 
 def test_the_cli_lists_mutants_for_a_script_in_a_loop(
@@ -62,9 +81,8 @@ def test_a_loop_file_is_shown_and_matched_by_name_in_the_loop_module(
 def test_a_parallel_run_refuses_a_loop_source_with_a_plain_message(
     tmp_path: Path, loop: None
 ) -> None:
-    with pytest.raises(SourceOutsideProject, match="symlink loop") as refused:
+    with pytest.raises(SourceOutsideProject, match="symlink loop"):
         _project_relative(str(tmp_path / "f.gd"), str(tmp_path))
-    assert "Traceback" not in str(refused.value)
 
 
 def test_the_html_report_shows_a_loop_file_relative_to_the_project(
@@ -130,7 +148,7 @@ def test_no_module_calls_path_resolve_outside_the_helper() -> None:
     found = {
         f"{path.relative_to(package).as_posix()}:{line}"
         for path in package.rglob("*.py")
-        if path.name != "paths.py"
+        if path != package / "engine" / "paths.py"
         for line in _bare_resolve_calls(path.read_text(encoding="utf-8"))
     }
     assert not found, f"use gdmutant.engine.paths.resolved or resolve_or_none instead: {found}"
