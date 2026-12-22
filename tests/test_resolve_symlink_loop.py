@@ -91,9 +91,27 @@ def test_the_html_report_shows_a_loop_file_relative_to_the_project(
     assert _display_path(str(tmp_path / "a" / "f.gd"), str(tmp_path)) == "a/f.gd"
 
 
-def test_the_runner_refuses_to_delete_a_report_it_cannot_locate(tmp_path: Path, loop: None) -> None:
-    with pytest.raises(SourceOutsideProject, match="symlink loop"):
-        GdUnit4Runner().run(str(tmp_path))
+@pytest.mark.parametrize("looping", ["project", "report"])
+def test_the_runner_refuses_to_delete_a_report_it_cannot_locate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, looping: str
+) -> None:
+    project, report = tmp_path / "game", tmp_path / "game" / "report.xml"
+    only = project if looping == "project" else report
+    real_resolve = Path.resolve
+
+    def refuse_one(self: Path, strict: bool = False) -> Path:
+        if self == only:
+            raise RuntimeError(f"Symlink loop from {self}")
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", refuse_one)
+    with pytest.raises(SourceOutsideProject) as refused:
+        GdUnit4Runner(report_path=str(report)).run(str(project))
+    assert str(refused.value) == (
+        f"cannot resolve the project {str(project)!r} or the report path {str(report)!r} "
+        "(a symlink loop). gdmutant deletes the report file before every run, so it refuses to "
+        "guess where it is. Fix the link."
+    )
 
 
 def test_the_runner_command_names_a_loop_project_by_its_absolute_path(

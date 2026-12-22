@@ -416,7 +416,7 @@ class _GodotJUnitRunner:
         # Checked before any work happens, including the import warm-up below: no reason to spend a
         # Godot boot on a run that's about to be refused anyway.
         project = resolve_or_none(project_dir)
-        report = None if project is None else resolve_or_none(project / self.report_path)
+        report = resolve_or_none(Path(project_dir) / self.report_path)
         if project is None or report is None:
             # A symlink loop on the project or the report path. gdmutant deletes the report before
             # every run, so it does not guess where the path points.
