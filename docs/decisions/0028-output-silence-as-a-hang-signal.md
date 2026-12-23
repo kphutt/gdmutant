@@ -11,6 +11,9 @@ Deferred. Nothing is built. A gap in a suite's output may later shorten the wait
 confirmed, but only after the measurement below has run on Linux and on Windows. This record says
 what is already known, what is not, the rules any build must follow, and what reopens it.
 
+The Linux measurement has since run, and the idea is rejected: see the
+[2026-12-22 update](#update-2026-12-22-measured-on-linux-and-rejected).
+
 This is about `gdmutant run` on a user's GDScript project. The hang guard for gdmutant's own mutmut
 sweep is [ADR-0023](0023-a-per-test-hang-guard-for-the-self-sweep.md), and nothing here changes it.
 
@@ -176,3 +179,57 @@ project whose mutants hang, and record for each reprieved mutant the longest sil
 * A user's project shows hangs taking most of a run even at `--jobs N`, the case where the first
   budget's share is worth cutting.
 * Godot changes its stdout flushing default, or either framework stops printing per test.
+
+## Update, 2026-12-22: measured on Linux, and rejected
+
+The idea is rejected. Silence does not tell a hung mutant from a slow one, and nothing will be
+built. The clock budget and its confirmation stay the only way a mutant is recorded as `Timeout`.
+
+The measurement was `gh workflow run real-project.yml --ref measure/gm24-output-gaps`, a branch that
+timed each chunk of output. It ran [bitbrain/beehave](https://github.com/bitbrain/beehave) at the
+commit that workflow pins, with Godot 4.7.2 and GdUnit4 v6.2.3:
+[run 51212581329](https://github.com/kphutt/gdmutant/actions/runs/51212581329).
+[PR #626](https://github.com/kphutt/gdmutant/pull/626), closed without merging, holds the code and
+the figures for each mutant. The saving below is worked out from those, and the run's length is from
+its log.
+
+### Buffering
+
+With the default settings, output arrives as it is printed: four prints 2 s apart
+each arrived within a millisecond. With `flush_stdout_on_print` and its `.debug` override off, all
+four arrived together when Godot exited, the first 8.06 s late.
+
+### Gaps in a passing run
+
+The longest gap between chunks in the baseline was 2.04 s.
+
+### Reprieved mutants
+
+Five mutants ran past the first budget and then finished. When the first
+attempt was stopped, each had been silent for most of it:
+
+| Mutant | First budget | Longest silent stretch |
+|---|---|---|
+| `sequence.gd:19:20` comparison | 18.25 s | 15.64 s |
+| `sequence.gd:38:25` numeric | 18.25 s | 15.64 s |
+| `sequence.gd:71:21` numeric | 18.25 s | 15.59 s |
+| `sequence.gd:71:2` statement-deletion | 18.25 s | 15.58 s |
+| `sequence.gd:58:5` statement-deletion | 17.78 s | 14.17 s |
+
+The rule in Consequences was to reject the idea if reprieved mutants sit silent near the first
+budget, and they do. Two more figures point the same way:
+
+* Two of the three real hangs printed right up to the end of the first budget, so silence would
+  have missed them.
+* The saving is small. A silence limit of twice the baseline's longest gap plus 8 s is 12.08 s.
+  It would have ended six first attempts sooner, by 21.6 s in total across the workers, in a run
+  that took 14 min 54 s.
+
+### Not measured
+
+Windows, GUT, and any project but beehave.
+
+### When to look again
+
+This replaces the list above. Look again if a project shows two things: most of its timeouts are real
+hangs that go silent, and the first budget is a large share of the run.
