@@ -17,6 +17,7 @@ import importlib.util
 import os
 import sys
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -266,6 +267,62 @@ def test_uncommitted_and_untracked_changes_are_mutated_too(
 
     # All three sources, or the gate measures less than the change it claims to cover.
     assert set(found) == {str(committed), str(dirty), str(brand_new)}
+
+
+def _git_over(root: Path, by_source: dict[str, list[str]]) -> Any:
+    """A stand-in for `_git_lines` that, like git, keeps only the paths under the named folders.
+    Each of the three sources names its own files, so one that stops asking for a folder loses
+    its file. It answers with absolute paths, so no test has to change directory."""
+
+    def fake_git(args: list[str]) -> list[str]:
+        folders = args[args.index("--") + 1 :]
+        if "--others" in args:
+            source = "untracked"
+        elif any("..." in arg for arg in args):
+            source = "committed"
+        else:
+            source = "uncommitted"
+        return [
+            str(root / f)
+            for f in by_source[source]
+            if any(f.startswith(folder + "/") for folder in folders)
+        ]
+
+    return fake_git
+
+
+def test_a_changed_script_is_selected_from_each_source_and_tests_or_docs_are_not(
+    tmp_path: Path,
+) -> None:
+    by_source = {
+        "committed": ["scripts/c.py", "gdmutant/c.py", "tests/c.py", "docs/c.py"],
+        "uncommitted": ["scripts/u.py", "scripts/notes.md", "tests/u.py"],
+        "untracked": ["scripts/n.py", "docs/n.py"],
+    }
+    for names in by_source.values():
+        for name in names:
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    fake = _git_over(tmp_path, by_source)
+    with mock.patch.object(check_mutation_baseline, "_git_lines", side_effect=fake):
+        found = check_mutation_baseline.changed_gdmutant_files()
+    # A .py file under each covered folder, from every source; not a non-Python file, and not
+    # tests/ or docs/.
+    assert sorted(found) == sorted(
+        str(tmp_path / f) for f in ("scripts/c.py", "gdmutant/c.py", "scripts/u.py", "scripts/n.py")
+    )
+
+
+def test_the_nothing_to_mutate_message_names_every_covered_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with mock.patch.object(check_mutation_baseline, "changed_gdmutant_files", return_value=[]):
+        assert check_mutation_baseline.main([]) == 0
+    assert "no gdmutant/ or scripts/ .py files changed" in capsys.readouterr().out
+
+
+def test_the_covered_folders_are_gdmutant_and_scripts() -> None:
+    assert check_mutation_baseline.MUTATED_FOLDERS == ("gdmutant", "scripts")
 
 
 def test_a_file_named_by_two_sources_is_mutated_once(

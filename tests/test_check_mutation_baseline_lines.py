@@ -207,6 +207,29 @@ def test_a_tracked_file_gets_its_changed_lines_from_one_diff_against_the_merge_b
     assert "core.quotepath=off" in git.diff_calls[0]
 
 
+def test_only_the_changed_lines_of_a_script_are_read_from_the_diff(tmp_path: Path) -> None:
+    git = _Git([], ["scripts/s.py", "scripts/t.py"], _diff("scripts/s.py", "@@ -4 +4 @@"))
+    asked: list[list[str]] = []
+
+    def lines(args: list[str]) -> list[str]:
+        asked.append(args)
+        return git.lines(args)
+
+    with (
+        mock.patch.object(baseline, "_git_lines", side_effect=lines),
+        mock.patch.object(baseline, "_git_text", side_effect=git.text),
+    ):
+        got = baseline.changed_line_ranges(["scripts/s.py", "scripts/t.py"])
+    assert got == {"scripts/s.py": [[4, 4]], "scripts/t.py": []}
+    # Both listings and the diff are limited to the covered folders, so a script is read and
+    # tests/ never is.
+    folders = list(baseline.MUTATED_FOLDERS)
+    listings = [a for a in asked if a[0] == "ls-files"]
+    assert len(listings) == 2
+    for call in [*listings, git.diff_calls[0]]:
+        assert call[call.index("--") + 1 :] == folders
+
+
 def test_a_file_with_a_lone_cr_is_kept_whole_because_poodle_counts_lines_differently(
     tmp_path: Path,
 ) -> None:

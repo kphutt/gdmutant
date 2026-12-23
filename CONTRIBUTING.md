@@ -70,7 +70,8 @@ individual commands, a faster loop for while you write, and the live self-test t
 Godot.
 
 Run the mutation check on any change to code lines, before you open the PR and again after each
-later change to code lines:
+later change to code lines. It covers the `.py` files under `gdmutant/` and `scripts/`. Check
+changes under `tests/` and the workflows by hand:
 
 ```sh
 uv run python scripts/check_mutation_baseline.py

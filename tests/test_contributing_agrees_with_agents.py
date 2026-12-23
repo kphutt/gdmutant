@@ -1,5 +1,6 @@
 """CONTRIBUTING.md links AGENTS.md for what it used to copy and states the same mutation rule."""
 
+import importlib.util
 from pathlib import Path
 
 import markdown_headings
@@ -11,6 +12,11 @@ _CONTRIBUTING = (_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
 _AGENTS = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
 _README = (_ROOT / "README.md").read_text(encoding="utf-8")
 _MUTATION_CMD = "uv run python scripts/check_mutation_baseline.py"
+_SCRIPT = _ROOT / "scripts" / "check_mutation_baseline.py"
+_spec = importlib.util.spec_from_file_location("check_mutation_baseline_docs", _SCRIPT)
+assert _spec and _spec.loader
+baseline = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(baseline)
 
 
 def _fenced_slugs(text: str) -> set[str]:
@@ -90,3 +96,12 @@ def test_without_the_fence_reader_anchors_are_still_read_and_the_exact_list_skip
     assert _heading_slugs("## Real\n\n```\n# Inside\n```\n") == {"real", "inside"}
     with pytest.raises(pytest.skip.Exception, match="no fence reader"):
         markdown_headings.headings("## Real\n")
+
+
+def test_both_name_the_folders_the_mutation_check_covers() -> None:
+    # The folders come from the script itself, so the docs cannot drift from what it mutates.
+    names = " and ".join(f"`{folder}/`" for folder in baseline.MUTATED_FOLDERS)
+    for text in (_AGENTS, _CONTRIBUTING):
+        flat = " ".join(text.split())
+        assert f"covers the `.py` files under {names}" in flat
+        assert "Check changes under `tests/` and the workflows by hand" in flat

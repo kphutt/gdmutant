@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Manual-stage hook: run poodle (report mode, advisory) against gdmutant/**.py files changed vs
-origin/main. See docs/decisions/0013-windows-local-mutation-testing.md for why this is poodle
+"""Manual-stage hook: run poodle (report mode, advisory) against the .py files under gdmutant/ and
+scripts/ that changed vs origin/main. Files under tests/ and the workflows are not covered.
+See docs/decisions/0013-windows-local-mutation-testing.md for why this is poodle
 and not mutmut (native Windows support) and why it's diff-scoped, not a full-package sweep (a
 full sweep is well over an hour; this is a pre-push hook).
 
@@ -43,6 +44,12 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+#: The folders whose changed .py files this check mutates. Every git path filter below uses this one
+#: tuple, so a folder added here is covered everywhere. AGENTS.md and CONTRIBUTING.md name the same
+#: folders, and a test keeps them in step. `scripts/` joined `gdmutant/` after one real change to
+#: scripts/mutmut_shards.py measured 4 mutants and about 4.5 minutes on CI.
+MUTATED_FOLDERS = ("gdmutant", "scripts")
 
 #: Measured directly on a Windows dev machine (this hook's target persona -- see poodle.toml):
 #: 82 mutants in gdmutant/engine/spans.py took about 497 seconds end to end, roughly 6 seconds per
@@ -177,7 +184,7 @@ def _git_lines(args: list[str]) -> list[str]:
 
 
 def changed_gdmutant_files(base_ref: str = "origin/main") -> list[str]:
-    """Every `gdmutant/` Python file this working tree changes relative to `base_ref`.
+    """Every Python file under `MUTATED_FOLDERS` this working tree changes relative to `base_ref`.
 
     Three sources, unioned, because leaving any one out makes this gate silently measure nothing:
 
@@ -193,9 +200,9 @@ def changed_gdmutant_files(base_ref: str = "origin/main") -> list[str]:
     this repo's recurring bug one, in the script hardened against exactly that shape by #260.
     Measured 2026-09-07 on three genuinely-changed files that this gate reported as no change.
     """
-    committed = _git_lines(["diff", "--name-only", f"{base_ref}...HEAD", "--", "gdmutant"])
-    uncommitted = _git_lines(["diff", "--name-only", "HEAD", "--", "gdmutant"])
-    untracked = _git_lines(["ls-files", "--others", "--exclude-standard", "--", "gdmutant"])
+    committed = _git_lines(["diff", "--name-only", f"{base_ref}...HEAD", "--", *MUTATED_FOLDERS])
+    uncommitted = _git_lines(["diff", "--name-only", "HEAD", "--", *MUTATED_FOLDERS])
+    untracked = _git_lines(["ls-files", "--others", "--exclude-standard", "--", *MUTATED_FOLDERS])
     files = dict.fromkeys([*committed, *uncommitted, *untracked])  # de-duped, order kept
     return [f for f in files if f.endswith(".py") and Path(f).is_file()]
 
@@ -301,8 +308,10 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
     * a file git does not list at all: ``None``, meaning "cannot tell", so the whole file is kept.
       This never narrows a file on a guess.
     """
-    untracked = set(_git_lines(["ls-files", "--others", "--exclude-standard", "--", "gdmutant"]))
-    tracked = set(_git_lines(["ls-files", "--", "gdmutant"]))
+    untracked = set(
+        _git_lines(["ls-files", "--others", "--exclude-standard", "--", *MUTATED_FOLDERS])
+    )
+    tracked = set(_git_lines(["ls-files", "--", *MUTATED_FOLDERS]))
     diffed: dict[str, list[list[int]]] | None = None
     diff_read = False
     ranges: dict[str, LineRanges] = {}
@@ -318,7 +327,7 @@ def changed_line_ranges(files: list[str], base_ref: str = "origin/main") -> dict
                 diffed = parse_added_lines(
                     _git_text(
                         ["-c", "core.quotepath=off", "diff", "-U0", *_DIFF_PINS]
-                        + ["-M", merge_base, "--", "gdmutant"]
+                        + ["-M", merge_base, "--", *MUTATED_FOLDERS]
                     )
                 )
                 diff_read = True
@@ -456,8 +465,8 @@ def main(argv: list[str] | None = None) -> int:
         # "vs origin/main" alone, which sent anyone debugging "why was my dirty-tree change not
         # mutated?" back to the one front that was never the problem.
         print(
-            "no gdmutant/ .py files changed vs origin/main, in the working tree, "
-            "or untracked -- nothing to mutate"
+            f"no {' or '.join(f + '/' for f in MUTATED_FOLDERS)} .py files changed vs origin/main, "
+            "in the working tree, or untracked -- nothing to mutate"
         )
         return 0
 
