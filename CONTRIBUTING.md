@@ -37,7 +37,7 @@ uv run pre-commit install --hook-type pre-commit --hook-type pre-push
 ```
 
 Once installed, a secret scan runs on every commit, and lint, format, GDScript lint, types, audit
-and the license check run before every push. That takes six seconds.
+and the license check run before every push. That takes a few seconds.
 
 The test suite is deliberately not in that set. It is the only slow leg, and a push hook that takes
 minutes gets bypassed with `--no-verify`, which silently skips every other hook too, secret scan

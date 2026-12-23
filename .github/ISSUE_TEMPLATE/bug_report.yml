@@ -20,7 +20,7 @@ body:
     attributes:
       label: gdmutant version
       description: Output of `gdmutant --version` (or `uv run gdmutant --version`)
-      placeholder: gdmutant 0.1.0
+      placeholder: gdmutant 0.1.12
     validations:
       required: true
 
