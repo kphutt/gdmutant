@@ -602,6 +602,9 @@ def test_the_verify_job_and_the_hook_run_the_whole_suite() -> None:
     _unconditional(workflow, "verify", step)
     # The log history check needs a base to compare with, or on CI it fails.
     assert "GDMUTANT_LOG_BASE" in (step.get("env") or {}), "Verify no longer names the log base"
+    # The Windows runner's own temp folder is on its slow system drive.
+    fast = "${{ runner.os == 'Windows' && runner.temp || '' }}"
+    assert (step["env"].get("TEMP"), step["env"].get("TMP")) == (fast, fast)
     (checkout,) = [
         s for s in workflow["jobs"]["verify"]["steps"] if "checkout" in s.get("uses", "")
     ]
