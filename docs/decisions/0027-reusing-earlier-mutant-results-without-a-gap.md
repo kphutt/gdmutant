@@ -333,10 +333,11 @@ there.
 ### Decisions
 **The framework's folder is hashed as a whole and not walked.** 2026-12-23. Decision: `addons/gdUnit4`
 or `addons/gut` adds one hash of all its scripts to the key. Data: the table's third row. Cost accepted:
-updating the framework runs every mutant again. A GUT test that stubs a double, as in
-`stub(my_double, ...)`, takes every script, because the walk can't tell a double from a path. The table
-doesn't show that cost: the corpus has no `stub` call, and beehave uses GdUnit4. Revisit: when a
-framework loads project code in a way the three rules below miss.
+updating the framework runs every mutant again. Some calls that load a path also take an object, such
+as GUT's `stub(my_double, ...)` and GdUnit4's `spy(my_instance)`. A test that passes one an object takes
+every script too, because the walk can't tell it from a path. The table doesn't show that cost for these
+two calls, because neither project makes them. Revisit: when a framework loads project code in a way the
+three rules below miss.
 
 - A walk that starts inside that folder, because the folder is being mutated, takes every script.
 - The framework can load a project script that no test names. GdUnit4 does so for its `session_hooks`
