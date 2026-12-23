@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_SHA: 02a048f039fc3d99cb07edbc34b77db791a20dbf
+  RELEASE_SHA: 0f6582324f95ef5c525ed92b9a1a9806b20a207c
   NEW: "0.1.13"
   OLD: "0.1.12"
 
