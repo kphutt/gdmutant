@@ -45,7 +45,11 @@ from gdmutant.engine.loop import (
     run_paths,
 )
 from gdmutant.engine.mutants import Mutant
-from gdmutant.engine.report import console_summary
+from gdmutant.engine.report import (
+    console_summary,
+    job_summary_markdown,
+    unreached_survivors_pointer,
+)
 from gdmutant.engine.runner import ReportedSuite, SuiteResult, SuiteTimeout
 from gdmutant.engine.saved_baseline import load, save
 from gdmutant.engine.spans import Span
@@ -1178,6 +1182,48 @@ def test_a_saved_map_keeps_the_failing_files_and_the_warning(tmp_path: Path) -> 
     )
     assert [o.files for o in result.outcomes] == [(A, C)] * 3 + [(C,)] * 3
     assert _warning(lines) == _warning(saving)
+    assert result.coverage_unknown == "tests failed in the marker run"
+
+
+_NO_COUNT = {
+    "tests failed in the marker run": lambda: _failing(_pass(C), killers={}),
+    "no test reached a marked line": lambda: _failing(
+        _pass(), killers={}, forward={A: set(), B: set(), C: set()}
+    ),
+}
+
+
+@pytest.mark.parametrize("why", _NO_COUNT)
+def test_both_summaries_say_when_the_marker_run_could_not_tell(tmp_path: Path, why: str) -> None:
+    result = _run(_NO_COUNT[why](), tmp_path, self_check=0)
+    assert result.coverage_unknown == why
+    assert aggregate_runs({"f.gd": result}, CoverageAnalysis.PER_FILE).coverage_unknown == why
+    pointer = (
+        "Some of these survivors may be lines no test reaches. This run could not tell the two "
+        f"apart: {why}."
+    )
+    console = console_summary(result).splitlines()
+    assert f"  no coverage: not reported, {why}" in console
+    assert not any("no coverage: 0" in line for line in console)
+    assert pointer in console
+    markdown = job_summary_markdown(result).splitlines()
+    assert f"No coverage: not reported, {why}." in markdown
+    assert not any("0 no coverage" in line for line in markdown)
+    assert pointer in markdown
+
+
+def test_a_run_with_no_survivor_still_says_the_marker_run_could_not_tell() -> None:
+    result = MutationRun((), coverage_analysis=True, coverage_unknown="tests failed")
+    assert unreached_survivors_pointer(result) is None
+    assert "  no coverage: not reported, tests failed" in console_summary(result)
+
+
+def test_a_clean_marker_run_still_counts_no_coverage(tmp_path: Path) -> None:
+    result = _run(_failing(_pass(), killers={}), tmp_path, self_check=0)
+    assert result.coverage_unknown == ""
+    assert "  no coverage: 3  (no test reaches it" in console_summary(result)
+    assert "**3 no coverage**" in job_summary_markdown(result)
+    assert unreached_survivors_pointer(result) is None
 
 
 # --- what a selected run is handed --------------------------------------------------------------

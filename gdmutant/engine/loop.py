@@ -308,12 +308,15 @@ class MutationRun:
     selected mutant's count is a share of, and ``0`` when nothing measured it. `order_dependent` is
     how many marked spots the two marker passes disagreed about, each of which runs everything.
     `order_coupled_sets` names the sets of test files that turned out not to pass unmutated.
+    `coverage_unknown` is why the marker run could not tell which code no test reaches, and empty
+    when it could. The summary gives that reason in place of a count of zero.
     """
 
     outcomes: tuple[MutantOutcome, ...]
     coverage_analysis: bool = False
     test_files: int = 0
     order_dependent: int = 0
+    coverage_unknown: str = ""
     #: Every set of test files that did not pass on the unmutated project, so no kill from it was
     #: believed. Named in the summary, because the fix is to that suite, not to the mutated code.
     order_coupled_sets: tuple[tuple[str, ...], ...] = ()
@@ -1338,9 +1341,11 @@ class _FileCoverage:
     """Coverage analysis's decisions for one file's mutants, by index into its mutant list.
 
     Only indexes that differ from `WHOLE_SUITE` are held, so an ordinary mutant costs nothing.
+    `unknown` is `MutationRun.coverage_unknown`, the same for every file of a run.
     """
 
     plans: Mapping[int, MutantPlan]
+    unknown: str = ""
 
     def plan(self, index: int) -> MutantPlan:
         """What to do with the mutant at `index`."""
@@ -1976,6 +1981,13 @@ def _plans(
     ]
     uncovered_sample = self_check_sample(uncovered_candidates, self_check)
     selected_sample = self_check_sample(selected_candidates, self_check)
+    own_spots = {spot for path in files for spot in classified.spots[path] if spot is not None}
+    unknown = ""
+    if classified.failing is not None:
+        unknown = "tests failed in the marker run"
+    elif not own_spots and any(mutants for _, mutants in files.values()):
+        # No mutant took a marker, or no test reached one, so nothing was learned about any.
+        unknown = "no test reached a marked line"
     plans: dict[str, _FileCoverage] = {}
     for path in files:
         one: dict[int, MutantPlan] = {}
@@ -1985,8 +1997,7 @@ def _plans(
             )
         for index, chosen in selected[path].items():
             one[index] = MutantPlan(files=chosen, self_check=(rel[path], index) in selected_sample)
-        plans[path] = _FileCoverage(plans=one)
-    own_spots = {spot for path in files for spot in classified.spots[path] if spot is not None}
+        plans[path] = _FileCoverage(plans=one, unknown=unknown)
     order_dependent = len(classified.order_dependent & own_spots)
     # With failing files and no map, `_say_failing` has already said all there is.
     if progress is not None and (classified.selecting or classified.failing is None):
@@ -2211,6 +2222,7 @@ def _file_run(
     return MutationRun(
         tuple(outcomes),
         coverage_analysis=coverage is not None,
+        coverage_unknown="" if coverage is None else coverage.unknown,
         test_files=test_files,
         order_dependent=order_dependent,
         order_coupled_sets=() if trust is None else trust.coupled,

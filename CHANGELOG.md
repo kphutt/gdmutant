@@ -23,6 +23,9 @@ All notable changes to gdmutant are recorded here. The format follows
   runs the whole suite. Neither reports a mutant as `no coverage` in such a run, and a line says so and
   names up to 10 of the files that failed. `per-file` still stops when the report does not say which
   file a failing test is in.
+- When the marker run can't tell which lines no test reaches, the console summary and the job summary
+  now say `not reported` and why, where they gave a `no coverage` count of 0. That is when tests failed
+  in it, or no test reached a marked line.
 - The summary line for `per-file` now says mutants ran only the test files chosen for them, because a
   file that failed in the marker run is added to the ones that reach a mutant.
 - When a marker run stops for another reason and tests failed in it too, the error now names their test
