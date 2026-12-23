@@ -55,7 +55,8 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "How to kill it",
             "add a test where exactly one side is true and the other false, and assert the "
-            "outcome. That is the only input that distinguishes `and` from `or`.",
+            "outcome. That is the only input that distinguishes `and` from `or`. The survivor's "
+            "`start` line names the two sides when gdmutant can read them.",
         ),
         (
             "Equivalent mutant?",
@@ -79,7 +80,8 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "How to kill it",
             "add a test that reaches this line with two equal operands (a value compared to "
-            "itself) and assert the result you intend. Equal operands separate every swap this "
+            "itself) and assert the result you intend. The survivor's `start` line names the two "
+            "operands when gdmutant can read them. Equal operands separate every swap this "
             "operator makes, the boundary pair and the equality pair alike, so that one test "
             "kills any of them.",
         ),

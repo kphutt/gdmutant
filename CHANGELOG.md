@@ -12,8 +12,22 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
+  `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
+  reports and the job summary all show it. On a line gdmutant can't read with certainty, the
+  general advice stays.
+- When tests that passed in the baseline fail in the `--coverage-analysis` marker run, the error now
+  names the test files that failed, up to 10. A `--runner command` run has no report to read, so its
+  message is unchanged. The message for a suite that depends on the order of its files names them the
+  same way, so two files with the same name in different folders read apart.
+
 ### Fixed
 
+- A script or project folder in a symlink loop no longer ends a run with a `RuntimeError`
+  traceback in any command. A run that would write or delete a file there (a parallel run's copy
+  of the project, the runner's report file) now stops with a plain error that names the loop.
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
   the line with an input the two operators decide differently, which is also true when no test
   reaches it. The explanation for a removed `not` and the survivor reference are corrected the same
