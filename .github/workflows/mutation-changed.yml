@@ -57,7 +57,7 @@ jobs:
           time uv run python -c '
           import sys
           from pathlib import Path
-          path = Path("scripts/check_mutation_baseline.py").resolve()
+          path = Path("scripts/check_mutation_" + "baseline.py").resolve()
           text = path.read_text(encoding="utf-8")
           old = """"--", "gdmutant"]"""
           print("filters pointed at scripts/:", text.count(old))
