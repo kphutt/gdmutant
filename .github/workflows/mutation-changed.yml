@@ -1,0 +1,59 @@
+name: Mutation of changed lines (manual)
+
+# Runs the local mutation check (`scripts/check_mutation_baseline.py`, poodle) on a branch's changed
+# lines, for a machine that is busy or a change with more mutants than the local cap. It is the same
+# command with the cap lifted, so no changed file is skipped. Surviving mutants do not fail the run,
+# as they do not locally: read the list at the end of the log. mutation.yml is the other check, the
+# whole-project mutmut sweep.
+#
+# Dispatch only, on the branch to check:
+#   gh workflow run mutation-changed.yml --ref <branch>
+# The branch must hold this file.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed-lines:
+    name: Mutate the changed lines (poodle)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # about 1,000 mutants at 20 s each; a run cut off here lists no survivors
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the check diffs the branch against origin/main
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # tests/test_htmlreport_behaviour.py runs the HTML report's script in a real node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.14.0"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Mutate every changed line
+        shell: bash # with pipefail, so a failed check is not hidden by tee
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100000 | tee mutation-changed.log
+
+      # The check passes on a branch that changes no Python file under gdmutant/. Somebody who
+      # started this run wanted a score, so a run without one fails.
+      - name: Check that mutants were tested
+        run: grep "Testing found" mutation-changed.log
