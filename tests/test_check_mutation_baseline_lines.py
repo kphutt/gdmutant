@@ -701,7 +701,10 @@ def test_real_git_finds_a_changed_script_from_each_source_and_no_ignored_one(
     (scripts / "edited.py").write_text("x = 2\n", "utf-8")
     (scripts / "untracked.py").write_text("x = 1\n", "utf-8")
     (scripts / "ignored.py").write_text("x = 1\n", "utf-8")
-    monkeypatch.chdir(tmp_path)
+    # Read through git's own environment, so this process never changes directory.
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    monkeypatch.setattr(baseline, "Path", lambda name: tmp_path / name)
 
     assert baseline.changed_gdmutant_files("HEAD~1") == [
         "scripts/committed.py",
