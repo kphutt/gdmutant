@@ -154,6 +154,9 @@ and `poodle.toml` / `scripts/check_mutation_baseline.py` for the config. The two
 report identical scores on the same file (different operator sets). The local run's job is "did this
 change just go untested," not "match CI's number."
 
+The local run covers the `.py` files under `gdmutant/` and `scripts/`. A change under `tests/` or
+in a workflow is not mutated, so check those by hand.
+
 The local run keeps only the mutants on lines the diff adds or changes (committed, staged,
 unstaged and untracked together), and applies its 50-mutant cap to that count. A one-line edit to a
 large file therefore runs its few mutants instead of being dropped with the whole file. A change
