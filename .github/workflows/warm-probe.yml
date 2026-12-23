@@ -1,0 +1,50 @@
+name: Warm probe
+on:
+  push:
+    branches: [measure/gm187-warm]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job never uses git creds — don't leave them on the runner
+          # Full history (about 6 MiB), so the suite's check that no work-count log line already
+          # on main is rewritten has a base to compare with: `origin/main`, or the commit named in
+          # GDMUTANT_LOG_BASE on the test step below. A depth-1 checkout has neither.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # `tests/test_htmlreport_behaviour.py` drives the HTML report's real inlined JS via a real
+      # `node` subprocess. Pinned rather than trusting whatever ships pre-installed on the runner
+      # image, the same reasoning `os` above is pinned for (never `-latest`, a runner-image
+      # migration can't silently change what these tests actually exercise). Same logic already
+      # applies here: an unpinned Node was invisible while this job only ran on Linux, and started
+      # mattering the moment Windows came back.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.14.0"
+
+      # uv installs the exact locked deps (hashes) — reproducible across machines.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+      - name: Probe
+        run: uv run python warm_probe.py
+        env:
+          TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+          TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
