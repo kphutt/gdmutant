@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import runpy
+import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -157,6 +159,27 @@ def test_a_listed_mutant_missing_from_one_report_still_fails(cr, tmp_path, capsy
     assert err == f"::error::only in the old report: {SEQ}:23:1-23:3 comparison -> != (Killed)\n"
 
 
+@pytest.mark.parametrize(
+    "status",
+    ["Killed", "Survived", "Timeout", "Ignored", "CompileError", "RuntimeError", "NoCoverage"],
+)
+def test_every_status_a_report_can_hold_is_known(cr, tmp_path, capsys, status):  # type: ignore[no-untyped-def]
+    one = _write(tmp_path, "a.json", {"a.gd": [_m(1, status)]})
+    assert _run(cr, capsys, one, one)[0] == 0
+
+
+@pytest.mark.parametrize(("status", "code"), [("Killed", 0), ("Survived", 1)])
+def test_run_as_a_script_it_reads_the_command_line(  # type: ignore[no-untyped-def]
+    cr, tmp_path, monkeypatch, status, code
+):
+    one = _write(tmp_path, "a.json", {"a.gd": [_m(1, "Killed")]})
+    two = _write(tmp_path, "b.json", {"a.gd": [_m(1, status)]})
+    monkeypatch.setattr(sys, "argv", ["compare_runs.py", one, two])
+    with pytest.raises(SystemExit) as exited:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert exited.value.code == code
+
+
 @pytest.mark.parametrize(("a", "b"), [("Killed", "Timeout"), ("Timeout", "Killed")])
 def test_killed_and_timed_out_may_swap(cr, tmp_path, capsys, a, b):  # type: ignore[no-untyped-def]
     one = _write(tmp_path, "a.json", {"a.gd": [_m(1, a)]})
@@ -188,7 +211,9 @@ def test_a_missing_report_fails(cr, tmp_path, capsys):  # type: ignore[no-untype
     good = _write(tmp_path, "a.json", {"a.gd": [_m(1, "Killed")]})
     code, out, err = _run(cr, capsys, good, str(tmp_path / "none.json"))
     assert (code, out) == (1, "")
-    assert err.startswith(f"::error::{tmp_path / 'none.json'}: cannot read the report")
+    assert err.startswith(
+        f"::error::{tmp_path / 'none.json'}: cannot read the report (FileNotFound"
+    )
 
 
 @pytest.mark.parametrize("text", ["", "not json", "[]", "{}", '{"files": []}'])
@@ -198,7 +223,9 @@ def test_an_unreadable_report_fails(cr, tmp_path, capsys, text):  # type: ignore
     bad.write_text(text, encoding="utf-8")
     code, _, err = _run(cr, capsys, good, str(bad))
     assert code == 1
-    assert err.startswith(f"::error::{bad}: cannot read the report")
+    assert err.startswith(f"::error::{bad}: cannot read the report (")
+    if text == "{}":
+        assert err == f"::error::{bad}: cannot read the report (KeyError('files'))\n"
 
 
 @pytest.mark.parametrize("files", [{}, {"a.gd": []}])
@@ -225,7 +252,7 @@ def test_a_missing_field_fails(cr, tmp_path, capsys, field):  # type: ignore[no-
     bad = _write(tmp_path, "a.json", {"a.gd": [mutant]})
     code, _, err = _run(cr, capsys, bad, bad)
     assert code == 1
-    assert err.startswith(f"::error::{bad}: a mutant in a.gd lacks a field")
+    assert err == f"::error::{bad}: a mutant in a.gd lacks a field (KeyError({field!r}))\n"
 
 
 @pytest.mark.parametrize("entry", [{"source": "x"}, {"mutants": {}}, []], ids=str)
