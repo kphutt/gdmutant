@@ -156,7 +156,7 @@ jobs:
           if-no-files-found: ignore
 
       # --- Path filter: does this PR touch anything the real-Godot self-tests could care about? ----
-      # Consumed by both self-test worker jobs below via `needs.secret-scan.outputs.godot`.
+      # Consumed by every self-test worker job below via `needs.secret-scan.outputs.godot`.
       # "Godot-relevant" = source, tests, the corpus fixture, every script the worker jobs run
       # (the addon installers and the gdUnit4 clone builder), locked deps, or this workflow file
       # itself. A docs-only PR (README, ROADMAP, decisions/) changes none of these, so the heavy
