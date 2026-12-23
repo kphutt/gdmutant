@@ -333,8 +333,10 @@ there.
 ### Decisions
 **The framework's folder is hashed as a whole and not walked.** 2026-12-23. Decision: `addons/gdUnit4`
 or `addons/gut` adds one hash of all its scripts to the key. Data: the table's third row. Cost accepted:
-updating the framework runs every mutant again. Revisit: when a framework loads project code in a way
-the three rules below miss.
+updating the framework runs every mutant again. A GUT test that stubs a double, as in
+`stub(my_double, ...)`, takes every script, because the walk can't tell a double from a path. The table
+doesn't show that cost: the corpus has no `stub` call, and beehave uses GdUnit4. Revisit: when a
+framework loads project code in a way the three rules below miss.
 
 - A walk that starts inside that folder, because the folder is being mutated, takes every script.
 - The framework can load a project script that no test names. GdUnit4 does so for its `session_hooks`
@@ -346,9 +348,9 @@ the three rules below miss.
   today, so it falls back there. Once it stops reading it, such a call must fall back by itself. The
   exception is an argument that is a project class name, or a literal path the walk can follow. GUT's
   `double` isn't such a call, because it refuses a path. These are examples, and a missed call would
-  leave a script out of the key without a sign. So GM-149 finds the full list first: it searches the
-  framework's folder for each `load` of something other than a literal, and traces it back to the
-  calls a test can make.
+  leave a script out of the key without a sign. So GM-149 finds the full list first. It
+  searches the framework's folder for every name in the walk's `_RISKY` list, except a `load` of a
+  literal. Then it traces each one back to the calls a test can make.
 
 **A script that doesn't parse affects only the walks that reach it.** 2026-12-23. Decision: a walk that
 reaches such a script takes every script, and other walks don't. The walk finds its `class_name` by
