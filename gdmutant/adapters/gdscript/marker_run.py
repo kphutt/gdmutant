@@ -45,6 +45,7 @@ from gdmutant.adapters.gdscript.markers import MARKER_AUTOLOAD, place_markers
 from gdmutant.adapters.gdscript.project_settings import with_setting
 from gdmutant.engine.coverage import MarkedCopy
 from gdmutant.engine.mutants import Mutant
+from gdmutant.engine.paths import resolved
 from gdmutant.engine.runner import run_bounded
 
 #: The directory inside the copy that holds the recorder and the hits file.
@@ -194,7 +195,7 @@ class GDScriptMarker:
         The exit code is not trusted either way (``--import`` exits non-zero on harmless addon
         chatter), so the class list itself is read back: a scan that did not register the class
         would otherwise surface much later as a marker run full of "Identifier not found"."""
-        command = [self.godot, "--headless", "--path", str(copy.resolve()), "--import"]
+        command = [self.godot, "--headless", "--path", str(resolved(copy)), "--import"]
         try:
             done = run_bounded(command, str(copy), _IMPORT_TIMEOUT)
         except FileNotFoundError:
