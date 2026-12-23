@@ -7,18 +7,19 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-GODOT_PROJECT = '''config_version=5
+GODOT_PROJECT = """config_version=5
 
 [application]
 
 config/name="probe"
 config/features=PackedStringArray("4.4")
-'''
-SOURCE = "class_name Probe\nextends RefCounted\n\n\nstatic func less(a: int, b: int) -> bool:\n\treturn a < b\n"
-TESTS = {
-    "plain": "\tassert_true(Probe.less(1, 2), 'one is less')\n\tassert_false(Probe.less(2, 2), 'same')\n",
-    "marks": "\tassert_true(Probe.less(1, 2), 'a < b & c')\n\tassert_false(Probe.less(2, 2), 'b < b & c')\n",
-}
+"""
+SOURCE = (
+    "class_name Probe\nextends RefCounted\n\n\n"
+    "static func less(a: int, b: int) -> bool:\n\treturn a < b\n"
+)
+_BODY = "\tassert_true(Probe.less(1, 2), '{0}')\n\tassert_false(Probe.less(2, 2), '{0}')\n"
+TESTS = {"plain": _BODY.format("one is less"), "marks": _BODY.format("a < b & c")}
 
 
 def run(*command: str, cwd: Path | None = None) -> tuple[int, str]:
@@ -34,7 +35,17 @@ def main() -> None:
     print("|---|---|---|---|---|---|")
     for tag in sys.argv[1:]:
         clone = root / "gut" / tag
-        run("git", "clone", "-q", "--depth", "1", "-b", tag, "https://github.com/bitwes/Gut", str(clone))
+        run(
+            "git",
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "-b",
+            tag,
+            "https://github.com/bitwes/Gut",
+            str(clone),
+        )
         sha = run("git", "rev-parse", "HEAD", cwd=clone)[1].strip()[:10]
         for name, body in TESTS.items():
             work = root / tag / name
@@ -49,8 +60,15 @@ def main() -> None:
             # A failing run by itself: the report's text is what gdmutant would read for a kill.
             (work / "probe.gd").write_text(SOURCE.replace("a < b", "a >= b"))
             out = run(
-                "godot", "--headless", "--path", str(work), "-s", "addons/gut/gut_cmdln.gd",
-                "-gdir=res://test", "-gexit", "-gjunit_xml_file=res://alone.xml",
+                "godot",
+                "--headless",
+                "--path",
+                str(work),
+                "-s",
+                "addons/gut/gut_cmdln.gd",
+                "-gdir=res://test",
+                "-gexit",
+                "-gjunit_xml_file=res://alone.xml",
             )[1]
             (work / "probe.gd").write_text(SOURCE)
             report = work / "alone.xml"
@@ -66,8 +84,18 @@ def main() -> None:
                     alone = f"not valid: {error}"
                 print(f"--- {tag} {name}\n{text[:1500]}", file=sys.stderr)
             code, said = run(
-                "gdmutant", "run", "probe.gd", "--project", ".", "--runner", "gut",
-                "--tests", "res://test", "--json", "out.json", cwd=work,
+                "gdmutant",
+                "run",
+                "probe.gd",
+                "--project",
+                ".",
+                "--runner",
+                "gut",
+                "--tests",
+                "res://test",
+                "--json",
+                "out.json",
+                cwd=work,
             )
             print(f"--- gdmutant {tag} {name}\n{said[-2500:]}", file=sys.stderr)
             verdicts: dict[str, int] = {}
