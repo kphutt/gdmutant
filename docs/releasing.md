@@ -149,10 +149,14 @@ Two states worth knowing before you read a report:
   edits the file it names.
 
 The release PR merges only once the maintainer has said yes to publishing that version. Steps 4 to
-6, the tag push and the Publish included, follow in the same sitting. Until the upload, the README
-and the guide on `main` pin a version PyPI does not have, and the action fails for anyone who copies
-that pin. If a check in step 4 or 5 fails and you cannot fix it in that sitting, revert the release
-PR. That puts the old pins back.
+7, from the tag push to the upload, follow in the same sitting. Until the upload, the README and the
+guide on `main` pin a version PyPI does not have, and the action fails for anyone who copies that
+pin.
+
+If a step fails before the upload and you cannot fix it in that sitting, revert the release PR. That
+puts the old pins back. If the tag was already pushed, its version number is spent, so the next
+release takes the version after it. Until that release PR merges, the rehearsal on `main` fails with
+`tag 'vX.Y.Z' already exists`. That one failure does not block starting step 1.
 
 1. Set the version in `pyproject.toml`. The tag must match it exactly.
    `scripts/check_release_tag.py` fails the release if it doesn't.
