@@ -143,7 +143,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 **Why it survived:** `and` and `or` return the same result except when the two operands disagree (one true, one false). No test exercised that case, so the connective is unchecked.
 
-**How to kill it:** add a test where exactly one side is true and the other false, and assert the outcome. The survivor's `start` line names the two sides when gdmutant can read them. That is the only input that distinguishes `and` from `or`.
+**How to kill it:** add a test where exactly one side is true and the other false, and assert the outcome. That is the only input that distinguishes `and` from `or`. The survivor's `start` line names the two sides when gdmutant can read them.
 
 **Equivalent mutant?** If one operand can never be false (or never true) at this point, `and` and `or` are equivalent and the survivor is legitimate.
 

@@ -55,8 +55,8 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "How to kill it",
             "add a test where exactly one side is true and the other false, and assert the "
-            "outcome. The survivor's `start` line names the two sides when gdmutant can read them. "
-            "That is the only input that distinguishes `and` from `or`.",
+            "outcome. That is the only input that distinguishes `and` from `or`. The survivor's "
+            "`start` line names the two sides when gdmutant can read them.",
         ),
         (
             "Equivalent mutant?",

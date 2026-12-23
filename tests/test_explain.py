@@ -616,6 +616,18 @@ def test_names_in_capitals_and_calls_are_read_whole(line: str, left: str, right:
     assert f"`{left}` equals `{right}`" in _start_for("comparison", ">", ">=", line)
 
 
+def test_a_bracket_in_a_docstring_does_not_hide_an_open_one() -> None:
+    # The right side runs on: `+ bonus` would follow on the next line.
+    docstring = ("func f():", '\t"""', "\t1) pick a target", '\t"""')
+    lines = (*docstring, "\treturn (", "\t\tready and hp @>@ low")
+    assert "`hp` equals" not in _start_for("comparison", ">", ">=", *lines)
+
+
+def test_names_are_left_out_when_the_lines_above_close_too_many_brackets() -> None:
+    lines = ("func f():", '\t"""', "\t1) pick a target", '\t"""', "\treturn a @>@ b")
+    assert "`a` equals" not in _start_for("comparison", ">", ">=", *lines)
+
+
 def test_names_are_left_out_when_one_side_is_empty() -> None:
     assert _start_for("comparison", ">", ">=", "\treturn @>@ b") == _EXPLAIN["comparison"][2]
 

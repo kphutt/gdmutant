@@ -372,11 +372,13 @@ def _inside_a_longer_statement(masked_above: Sequence[str]) -> bool:
     code = [text.strip() for text in masked_above if text.strip()]
     for index in reversed(range(len(code))):
         depth += _depth(code[index])
+        if depth > 0:  # opened here and not closed below, whatever the lines above hold
+            return True
         # A ``func`` right after an open bracket or a comma is a lambda, not the enclosing one.
         in_a_list = index > 0 and code[index - 1].endswith(("(", "[", ","))
         if code[index].startswith(("func ", "static func ")) and not in_a_list:
             break
-    return depth != 0 or (bool(masked_above) and masked_above[-1].rstrip().endswith("\\"))
+    return depth < 0 or (bool(masked_above) and masked_above[-1].rstrip().endswith("\\"))
 
 
 def _operand_length(tokens: str, edges: set[int], opening: str, closing: str) -> int | None:
