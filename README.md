@@ -63,7 +63,7 @@ The `--html` report, open on `turn_order.gd`. A survivor in the source, `and` ma
 and its detail card: what it means, why it's risky, and how to close it.
 
 <p align="center">
-  <img src=".github/assets/html-report-survivor-card.png" alt="The detail card: survived, boolean, turn_order.gd:27, func can_act. Gap: tests pass whether this needs both sides or just one. Risk: a change that loosens or tightens the guard would pass every test. Start: add a test where exactly one side is true and the other false, and assert the outcome" width="760">
+  <img src=".github/assets/html-report-survivor-card.png" alt="The detail card: survived, boolean, turn_order.gd:27, func can_act. Gap: tests pass whether this needs both sides or just one. Risk: a change that loosens or tightens the guard would pass every test. Start: add a test where exactly one of alive and not stunned is true, and assert the outcome" width="760">
 </p>
 
 gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
@@ -228,7 +228,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0        # `since` below needs the base commit in the clone
-      - uses: kphutt/gdmutant@v0.1.12
+      - uses: kphutt/gdmutant@v0.1.13
         with:
           godot-version: "4.7.0"   # the only required input
           paths: src                # what to mutate (default: the whole project)
