@@ -23,9 +23,9 @@ TESTS = {"plain": _BODY.format("one is less"), "marks": _BODY.format("a < b & c"
 
 
 def run(*command: str, cwd: Path | None = None) -> tuple[int, str]:
-    done = subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=600
-    )
+    # `timeout` ends the whole run when an old GUT leaves Godot open after a parse error.
+    limited = ("timeout", "-k", "5", "150", *command)
+    done = subprocess.run(limited, cwd=cwd, capture_output=True, text=True, errors="replace")
     return done.returncode, done.stdout + done.stderr
 
 

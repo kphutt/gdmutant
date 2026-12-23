@@ -52,4 +52,4 @@ jobs:
 
       - name: Try each GUT release
         run: |
-          python gdmutant/scripts/real_project_summary.py v9.0.1 v9.1.1 v9.2.1 v9.3.0 9.3.1 v9.4.0 v9.5.0 v9.6.1 v9.7.1 | tee -a "$GITHUB_STEP_SUMMARY"
+          python gdmutant/scripts/real_project_summary.py v9.7.1 v9.6.1 v9.5.0 v9.4.0 9.3.1 v9.3.0 v9.2.1 v9.1.1 v9.0.1 | tee -a "$GITHUB_STEP_SUMMARY"
