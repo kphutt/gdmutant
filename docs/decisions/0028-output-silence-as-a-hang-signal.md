@@ -185,10 +185,13 @@ project whose mutants hang, and record for each reprieved mutant the longest sil
 The idea is rejected. Silence does not tell a hung mutant from a slow one, and nothing will be
 built. The clock budget and its confirmation stay the only way a mutant is recorded as `Timeout`.
 
-The measurement was `gh workflow run real-project.yml` on a branch that timed each chunk of output,
-[run 51212581329](https://github.com/kphutt/gdmutant/actions/runs/51212581329), with Godot 4.7.2 and
-GdUnit4 v6.2.3. [PR #626](https://github.com/kphutt/gdmutant/pull/626), closed without merging,
-holds the code and every figure.
+The measurement was `gh workflow run real-project.yml --ref measure/gm24-output-gaps`, a branch that
+timed each chunk of output. It ran [bitbrain/beehave](https://github.com/bitbrain/beehave) at the
+commit that workflow pins, with Godot 4.7.2 and GdUnit4 v6.2.3:
+[run 51212581329](https://github.com/kphutt/gdmutant/actions/runs/51212581329).
+[PR #626](https://github.com/kphutt/gdmutant/pull/626), closed without merging, holds the code and
+the figures for each mutant. The saving below is worked out from those, and the run's length is from
+its log.
 
 ### Buffering
 
@@ -224,7 +227,7 @@ budget, and they do. Two more figures point the same way:
 
 ### Not measured
 
-Windows, GUT, and any project but this one.
+Windows, GUT, and any project but beehave.
 
 ### When to look again
 
