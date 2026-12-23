@@ -120,15 +120,18 @@ path inside `--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnos
 #### Scoping a run
 
 - The path can be a file or a folder. For a folder, gdmutant mutates every `.gd` file under it,
-  skipping `addons/`, folders whose names start with a dot, and GUT and gdUnit4 test scripts.
+  skipping `addons/`, folders whose names start with a dot, everything under a `test/` or `tests/`
+  folder, and GUT and gdUnit4 test scripts elsewhere. Name a skipped file itself to mutate it.
 - Without `--project`, gdmutant takes a lone folder you name as the project, or else the first
   file's own folder. So pass `--project` with the project's top folder unless the path you give is
   that folder.
-- `--since <ref>` mutates only the lines changed since a git ref (e.g. `--since origin/main`), the
-  fast per-PR mode for CI. A file git does not track yet counts as all new. When nothing in the
-  given paths changed since that ref, gdmutant runs no tests, exits 0, and still writes the report
-  and job summary you asked for (an empty `mutants` list, no score), so `--json -` never needs a
-  special case for it. A PR that touches no `.gd` file hits this every time.
+- `--since <ref>` mutates only the lines that `git diff <ref>` shows as added or changed (e.g.
+  `--since origin/main`), the fast per-PR mode for CI. If that ref has moved on since you branched,
+  lines it changed count too. To leave them out, pass `--since $(git merge-base origin/main HEAD)`.
+  A file git does not track yet counts as all new.
+- When nothing in the given paths changed since that ref, gdmutant runs no tests, exits 0, and still
+  writes the report and job summary you asked for (an empty `mutants` list, no score), so `--json -`
+  never needs a special case for it. A PR that touches no `.gd` file hits this every time.
 - `--dry-run` lists the mutants gdmutant *would* generate, without Godot and without running any
   tests: a fast, dependency-free preview, useful before wiring up `--exclude` or scoping a large
   file. Not a substitute for a real run: it can't tell you anything your tests would actually catch.

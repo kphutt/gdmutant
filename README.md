@@ -167,9 +167,10 @@ For [a runner of your own](docs/gdmutant-guide.md#runner-selection), pass
 `--runner command --command "<your test command>"`. The path can also be a folder, and gdmutant then
 mutates [the `.gd` files under it](docs/gdmutant-guide.md#scoping-a-run).
 
-A run costs about one run of your test suite per mutant. `--since main` mutates only the lines you
-changed since `main`. `--jobs N` runs up to N mutants at once, each on its own copy of the project, so
-[check your disk space](docs/gdmutant-guide.md#parallelism) before you raise it.
+A run costs about one run of your test suite per mutant. [`--since main`](docs/gdmutant-guide.md#scoping-a-run)
+mutates only the lines that differ from `main`. `--jobs N` runs up to N mutants at once, each on its
+own copy of the project, so [check your disk space](docs/gdmutant-guide.md#parallelism) before you
+raise it.
 
 Typing those flags every run gets old. `gdmutant init` writes a starter `.gdmutant.toml`, the
 [project config](docs/gdmutant-guide.md#project-config-gdmutanttoml) gdmutant reads from the folder
