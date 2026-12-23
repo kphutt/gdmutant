@@ -72,7 +72,8 @@ def test_every_script_is_mutated_once_with_its_own_tests(
     for name, config in poodle.seen:
         command = config.split("command_line = ")[1].split()
         named = [word for word in command if word.startswith("tests/")]
-        assert named and all((REPO / test).is_file() for test in named)
+        assert len(named) > 1 and all((REPO / test).is_file() for test in named)
+        assert named.count("tests/test_script_entry_points.py") == 1
         assert not [test for test in named if f"--ignore={test}" in command]
         assert f"=== {name}, tested by {' '.join(named)}\n" in out
     config = dict(poodle.seen)["scripts/warm_test_cache.py"]

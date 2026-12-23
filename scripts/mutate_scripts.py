@@ -1,4 +1,4 @@
-"""Mutate every line of `scripts/`, one script at a time, against only the tests that load it.
+"""Mutate every line of `scripts/`, one script at a time, against the tests that load it.
 
     uv run python scripts/mutate_scripts.py 1 4    # the first of four shares
 
@@ -24,6 +24,8 @@ import check_mutation_baseline  # noqa: E402
 import warm_test_cache  # noqa: E402
 
 PYTEST = "pytest -x -q "  # how the test command in poodle.toml starts
+#: Runs every script, but finds them by listing the folder, so it names only a few of them.
+RUNS_EVERY_SCRIPT = "tests/test_script_entry_points.py"
 
 
 def tests_for(name: str, tests: dict[str, str]) -> list[str]:
@@ -35,7 +37,7 @@ def tests_for(name: str, tests: dict[str, str]) -> list[str]:
 
 
 def mutate(name: str, tests: list[str], folder: Path) -> int:
-    """Run poodle on one script with ``tests`` as the whole suite, and return its exit code."""
+    """Run poodle on one script with ``tests`` and `RUNS_EVERY_SCRIPT`, and return its exit code."""
     config = (REPO / "poodle.toml").read_text(encoding="utf-8")
     # Naming a file overrides --ignore, and one ignored suite fails when named without a Godot.
     ignored = re.findall(r"--ignore=([^\s\"]+)", config)
@@ -43,6 +45,7 @@ def mutate(name: str, tests: list[str], folder: Path) -> int:
     if not tests:
         print(f"{name}: no test file loads it", flush=True)
         return 1
+    tests = sorted({*tests, RUNS_EVERY_SCRIPT})
     if config.count(PYTEST) != 1:
         raise SystemExit(f"poodle.toml must hold {PYTEST!r} exactly once")
     ours = folder / "poodle.toml"
