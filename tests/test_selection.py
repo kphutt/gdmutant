@@ -1102,7 +1102,8 @@ def test_a_runner_that_ignores_the_list_past_a_failing_file_runs_everything(
     results = (_pass(C), _pass(C))
     lab = _Stubborn(baseline_tests=6, marker_results=results, **more)  # type: ignore[arg-type]
     lines = _runs_everything(lab, tmp_path)
-    assert any("does not run only the test files it is given" in line for line in lines)
+    (said,) = [line for line in lines if "does not run only the test files it is given" in line]
+    assert "will not select tests for this run. A test framework that reads" in said
 
 
 def test_no_failing_file_rule_needs_anyone_listening(tmp_path: Path) -> None:
@@ -1148,6 +1149,48 @@ def test_any_other_broken_rule_still_stops_a_run_with_a_failing_file(
     assert f"not clean ({pass_name} pass)" in str(caught.value)
     assert said in str(caught.value)
     assert "not every test passed" in str(caught.value)
+
+
+@dataclass
+class _LosesHits(Lab):
+    """A run whose `lost` pass ends without its hits file, as a crash at exit leaves it."""
+
+    lost: str = "forward"
+
+    def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        result = super().run_markers(project_dir, timeout)
+        if self.lost == "forward":
+            self._lose()
+        return result
+
+    def run_markers_files(
+        self, project_dir: str, files: Sequence[str], timeout: float | None = None
+    ) -> SuiteResult:
+        result = super().run_markers_files(project_dir, files, timeout)
+        self._lose()
+        return result
+
+    def _lose(self) -> None:
+        assert self.hits_path is not None
+        self.hits_path.unlink()
+
+
+@pytest.mark.parametrize("failed", [(), (C,)], ids=["every test passed", "a test failed"])
+@pytest.mark.parametrize("lost", ["forward", "reverse"])
+def test_a_pass_that_lost_its_hits_file_stops_the_run(
+    tmp_path: Path, lost: str, failed: tuple[str, ...]
+) -> None:
+    """A failing test has a way forward, but not in a pass that recorded nothing readable."""
+    results = (_pass(*failed) if lost == "forward" else _pass(), _pass(*failed))
+    lab = _LosesHits(
+        forward={A: {0}, B: set(), C: set()}, baseline_tests=6, marker_results=results, lost=lost
+    )
+    with pytest.raises(CoverageRunFailed) as caught:
+        _run(lab, tmp_path, self_check=0)
+    assert f"not clean ({lost} pass)" in str(caught.value)
+    assert "the recorder wrote no hits file" in str(caught.value)
+    assert ("not every test passed" in str(caught.value)) == bool(failed)
+    assert lab.selections == []
 
 
 def test_a_reverse_pass_with_no_hit_still_stops_a_run_with_a_failing_file(tmp_path: Path) -> None:

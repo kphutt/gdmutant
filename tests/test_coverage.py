@@ -1285,6 +1285,7 @@ def test_a_source_with_no_mutants_skips_the_marker_run(
     assert lab.runs == off_lab.runs == ["baseline"]
     assert "coverage: there are no mutants, so the marker run does not run ..." in lines
     assert "running the suite once with coverage markers ..." not in lines
+    assert result.coverage_unknown == ""
 
 
 @pytest.mark.parametrize("coverage", [CoverageAnalysis.ALL, CoverageAnalysis.PER_FILE])
