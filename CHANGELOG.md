@@ -16,7 +16,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 - When tests that passed in the baseline fail in the `--coverage-analysis` marker run, the error now
   names the test files that failed, up to 10. A `--runner command` run has no report to read, so its
-  message is unchanged.
+  message is unchanged. The message for a suite that depends on the order of its files names them the
+  same way, so two files with the same name in different folders read apart.
 
 ### Fixed
 

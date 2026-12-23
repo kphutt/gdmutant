@@ -150,8 +150,8 @@ def test_a_failing_suite_with_no_file_is_named_by_its_name() -> None:
 
 
 def test_at_most_ten_failing_test_files_are_named() -> None:
-    failing = [ReportedSuite(f"s{n}", 1, failures=1) for n in range(11)]
-    ten = ". Failed in: s0, s1, s2, s3, s4, s5, s6, s7, s8, s9"
+    failing = [ReportedSuite(name, 1, failures=1) for name in "abcdefghijk"]
+    ten = ". Failed in: a, b, c, d, e, f, g, h, i, j"
     assert _named(*failing[:10]) == ten
     assert _named(*failing) == f"{ten} and 1 more"
 
