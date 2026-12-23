@@ -700,7 +700,7 @@ def _rewritten(path: Path, change: Any) -> None:
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (lambda d: d.update(gdmutant="0.0.1"), "was saved by gdmutant 0.0.1 (format 1)"),
+        (lambda d: d.update(gdmutant="0.0.1"), "was saved by gdmutant 0.0.1 (format 2)"),
         (lambda d: d.update(format=99), "(format 99), and this is gdmutant"),
     ],
 )
@@ -751,6 +751,10 @@ def _first_mutant(key: str, value: object) -> Any:
             "its order-dependent spots are not a list",
         ),
         (_set("coverage", "order_dependent", value=["4"]), "a spot is not a whole number"),
+        (
+            _set("coverage", "failing", value=[4]),
+            "its list of failing test files is not a list of names",
+        ),
         (_set("coverage", "mutants", value={}), "its coverage map holds no list of mutants"),
         (_set("coverage", "mutants", value=[1]), "a coverage entry names no mutant"),
         (_first_mutant("mutant", "f.gd"), "a coverage entry names no mutant"),
@@ -808,6 +812,7 @@ def test_the_saved_spots_and_entries_are_written_in_a_stable_order(tmp_path: Pat
         "selecting": True,
         "test_files": 2,
         "order_dependent": [4],
+        "failing": None,
         "mutants": [
             {"mutant": ["f.gd", 1, 2, 1, 3, "op", ">", ">="], "spot": 4, "reached": True,
              "files": [A, B]},

@@ -1599,6 +1599,7 @@ def aggregate_runs(runs: dict[str, MutationRun], coverage: CoverageAnalysis) -> 
         coverage_analysis=coverage is not CoverageAnalysis.OFF,
         test_files=first.test_files if first is not None else 0,
         order_dependent=first.order_dependent if first is not None else 0,
+        coverage_unknown=first.coverage_unknown if first is not None else "",
         order_coupled_sets=tuple(coupled),
         # One baseline served every file, so each per-file run holds the same times.
         file_times=first.file_times if first is not None else {},
