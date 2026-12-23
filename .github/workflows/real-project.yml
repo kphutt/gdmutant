@@ -1,81 +1,160 @@
 name: Real project run
 
-# Runs gdmutant on a pinned open-source Godot project, for a figure on code it was not built
-# against. Start it with `gh workflow run real-project.yml`. The project is third-party code, so it
-# runs only on the runner and never on a pull request. tests/test_real_project.py pins this file.
+# MEASUREMENT BRANCH ONLY, never merged: proof for the 0.1.13 release.
 on:
   workflow_dispatch:
 
-# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+env:
+  RELEASE_SHA: 02a048f039fc3d99cb07edbc34b77db791a20dbf
+  NEW: "0.1.13"
+  OLD: "0.1.12"
 
 jobs:
-  run:
-    name: Run gdmutant on a real project
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      # bitbrain/beehave, MIT, a behavior-tree addon with a GdUnit4 suite of 168 tests.
-      PROJECT_URL: https://github.com/bitbrain/beehave
-      PROJECT_SHA: fe589153fa780a3f88989578ceb5f539afffb7c2
-      # A subset of the project's own source: the composite and decorator nodes its suite covers.
-      TARGETS: project/addons/beehave/nodes/composites project/addons/beehave/nodes/decorators
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: gdmutant
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.28"
+      - run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          uv build
+          sha256sum dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
 
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Install the wheel in a fresh environment
+        env:
+          PIP_NO_CACHE_DIR: "1"
+        run: |
+          sha256sum dist/*.whl
+          python -m venv fresh
+          if [ -d fresh/Scripts ]; then bin=fresh/Scripts; else bin=fresh/bin; fi
+          echo "$PWD/$bin" >> "$GITHUB_PATH"
+          "$bin/python" -m pip install --only-binary :all: dist/*.whl
+          "$bin/python" src/.github/proof.py installed "$NEW"
+      - name: The error for a missing godot
+        run: |
+          mkdir nogodot
+          cp -r src/corpus nogodot/corpus
+          if gdmutant run nogodot/corpus/turn_order.gd --project nogodot/corpus --runner gdunit4 --godot no-such-godot; then exit 1; fi
+          if gdmutant run nogodot/corpus/turn_order.gd --project nogodot/corpus --runner gdunit4; then exit 1; fi
       - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
         with:
           version: 4.7.2
           use-dotnet: false
           cache: true
+      - name: Run on a small Godot project
+        run: |
+          python src/scripts/install_gdunit4.py
+          cp -r src/corpus corpus
+          gdmutant example
+          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --json plain.json --html page.html
+          python src/.github/proof.py survivor plain.json
+          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --jobs 2 --coverage-analysis per-file --json perfile.json
+          python src/.github/proof.py survivor perfile.json
+          python src/.github/proof.py compare plain.json perfile.json
+          test -s page.html
+      - name: Symlink loop and broken link (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cp -r corpus loops
+          ln -s . loops/loop
+          ln -s nowhere loops/broken
+          ln -s spin loops/spin
+          gdmutant run loops/turn_order.gd --project loops --runner gdunit4 --jobs 2 --json loops.json
+          python src/.github/proof.py survivor loops.json
+          if gdmutant run loops/spin/x.gd --project loops --runner gdunit4 > spin.txt 2>&1; then exit 1; fi
+          cat spin.txt
+          if grep -q Traceback spin.txt; then exit 1; fi
 
-      # Fetches the one pinned commit and fails unless HEAD is that commit.
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PROJECT_URL: https://github.com/bitbrain/beehave
+      PROJECT_SHA: fe589153fa780a3f88989578ceb5f539afffb7c2
+      TARGETS: project/addons/beehave/nodes/composites project/addons/beehave/nodes/decorators
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
       - name: Clone the pinned project
         run: |
           git init --quiet project
           git -C project fetch --quiet --depth 1 "$PROJECT_URL" "$PROJECT_SHA"
           git -C project checkout --quiet --detach FETCH_HEAD
           test "$(git -C project rev-parse HEAD)" = "$PROJECT_SHA"
-
-      # The project's own copy of GdUnit4 is swapped for the one gdmutant pins and hash-checks.
-      - name: Install GdUnit4 and gdmutant
-        run: |
-          python gdmutant/scripts/install_gdunit4.py
+          python src/scripts/install_gdunit4.py
           rm -rf project/addons/gdUnit4
-          cp -r gdmutant/corpus/addons/gdUnit4 project/addons/gdUnit4
-          uv sync --frozen --no-dev --project gdmutant
-          echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
-
-      # TARGETS is unquoted on purpose, so each directory is its own argument.
-      - name: Run gdmutant
+          cp -r src/corpus/addons/gdUnit4 project/addons/gdUnit4
+          mkdir a b
+          cp -r project a/project
+          cp -r project b/project
+      - name: Install both versions
         run: |
-          start=$(date +%s)
-          gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json report.json --report step-summary
-          echo "WALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-
-      - name: Record the figures
-        run: |
-          echo "Project: $PROJECT_URL at $PROJECT_SHA" >> "$GITHUB_STEP_SUMMARY"
-          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: real-project-report
-          path: report.json
-          if-no-files-found: error
+          python -m venv old
+          python -m venv new
+          old/bin/python -m pip install --no-cache-dir "gdmutant==$OLD"
+          new/bin/python -m pip install --no-cache-dir dist/*.whl
+          old/bin/python src/.github/proof.py installed "$OLD"
+          new/bin/python src/.github/proof.py installed "$NEW"
+          old/bin/python -m pip freeze --exclude gdmutant > old.txt
+          new/bin/python -m pip freeze --exclude gdmutant > new.txt
+          diff old.txt new.txt
+      - name: Run 0.1.12
+        working-directory: a
+        run: time ../old/bin/gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json ../old.json
+      - name: Run 0.1.13
+        working-directory: b
+        run: time ../new/bin/gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json ../new.json
+      - name: Compare every mutant
+        run: python src/.github/proof.py compare old.json new.json
