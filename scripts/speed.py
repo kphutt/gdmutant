@@ -11,8 +11,8 @@ Where each leg's time comes from:
 
 - The CI legs (the Linux and Windows suites, the live self-tests and the full mutation sweep)
   are read from GitHub Actions job timings on `main`, through `gh api` (GET requests only): the
-  newest 3 passing runs in which the leg ran, by the same step and job names
-  `scripts/fetch_speed_history.py` collects. With no network, no `gh` or no `gh` login, each CI
+  newest 3 passing runs in which the leg ran, by the step and job names in `CI_LEGS` below (the
+  sweep is timed over its whole run). With no network, no `gh` or no `gh` login, each CI
   leg prints as unavailable with the reason, and the report goes on.
 - The local suite legs are measured on this machine, with no network: `--suite` runs the whole
   suite serially 3 times (`python -m pytest -q`, a few minutes) and takes the median. Without

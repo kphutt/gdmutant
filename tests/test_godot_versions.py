@@ -404,18 +404,17 @@ def test_the_speed_legs_name_jobs_ci_reports() -> None:
     """A leg whose workflow, job or step no CI job has reads nothing, silently, so pin each one."""
     speed = _load("speed", REPO / "scripts" / "speed.py")
     harden = _load("harden_github", REPO / "scripts" / "harden_github.py")
-    reported = {
-        context
+    steps = {
+        context: {step.get("name") for step in CI["jobs"][job.job_id]["steps"]}
         for jobs in harden.all_jobs().values()
         for job in jobs
         if job.workflow == "ci.yml"
         for context in job.contexts()
     }
-    steps = {step.get("name") for job in CI["jobs"].values() for step in job["steps"]}
     for leg, (workflow, job_name, step_name) in speed.CI_LEGS.items():
         assert workflow == CI["name"], (leg, workflow)
-        assert job_name in reported, (leg, job_name)
-        assert step_name in steps, (leg, step_name)
+        assert job_name in steps, (leg, job_name)
+        assert step_name in steps[job_name], (leg, step_name)
     assert speed.CI_LEGS["selftest-gdunit4"][1] == f"Self-test (real Godot) [worker] ({LATEST})"
 
 
