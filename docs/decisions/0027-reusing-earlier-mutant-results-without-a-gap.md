@@ -12,6 +12,9 @@ builds the kill witnesses, and the backlog step files the rest as its own rows. 
 brings the evidence listed under
 [Evidence an implementing PR must bring](#evidence-an-implementing-pr-must-bring).
 
+Building it is deferred since 2026-12-23, because it would save little today: see
+[Whether to build reuse now](#whether-to-build-reuse-now).
+
 This is about `gdmutant run` on a user's GDScript project. The same question for gdmutant's own
 mutmut sweep is [ADR-0024](0024-kill-witnesses-for-the-self-sweep.md) (kill witnesses, measured and
 stopped) and the affected-set design draft in
@@ -334,13 +337,17 @@ updating the framework runs every mutant again. Revisit: when a framework loads 
 the three rules below miss.
 
 - A walk that starts inside that folder, because the folder is being mutated, takes every script.
-- The framework can load a project script that no test names: GdUnit4's `session_hooks` setting, and
-  GUT's `pre_run_script` and `post_run_script`. The walk starts from those scripts too, and takes every
-  script when it can't read the setting.
-- A test can hand the framework a path to load, as in `scene_runner(path)`, `mock(path)` or
-  `double(path)`. The walk reads the framework's code today, so it falls back there. Once it stops
+- The framework can load a project script that no test names. GdUnit4 does so for its `session_hooks`
+  setting. GUT does so for four keys in `.gutconfig.json`: `pre_run_script`, `post_run_script`, `tests`
+  and `dirs`. The walk starts from those scripts too, and takes every script when it can't read the
+  setting.
+- A test can hand the framework a path to load, as in GdUnit4's `scene_runner(path)`, `mock(path)` and
+  `assert_file(path).is_script()`, or GUT's `stub(path, ...)`. The walk reads the framework's code today, so it falls back there. Once it stops
   reading it, such a call must fall back by itself. The exception is an argument that is a project
-  class name, or a literal path the walk can follow.
+  class name, or a literal path the walk can follow. GUT's `double` isn't such a call, because it
+  refuses a path. These are examples, and a missed call would leave a script out of the key without a
+  sign. So GM-149 finds the full list first: it searches the framework's folder for each `load` of
+  something other than a literal, and traces it back to the calls a test can make.
 
 **A script that doesn't parse affects only the walks that reach it.** 2026-12-23. Decision: a walk that
 reaches such a script takes every script, and other walks don't. The walk finds its `class_name` by
@@ -370,5 +377,7 @@ If GM-149 is built, it makes these changes in `tests/test_reuse_key.py`:
 - `test_an_autoload_the_walk_cannot_follow_takes_every_script` keeps its `uid://` case, where no file
   holds the ID. New cases cover an ID in one file, which is followed, and an ID in two, which isn't.
 - New tests cover the framework's folder. A changed script there changes the key. A start inside it
-  takes every script. A hook script is reached. A computed path handed to the framework takes every
-  script.
+  takes every script. Each script named by a setting above is reached, and a setting that can't be
+  read takes every script. A computed path handed to the framework takes every script.
+- A new test covers a script that can't be read at all, which takes every script even when no walk
+  reaches it. No test covers that today.
