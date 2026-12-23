@@ -31,6 +31,7 @@ class _Poodle:
     def __call__(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         assert command[:2] == ["poodle", "-c"]
         assert command[3] == "--only"
+        assert Path(command[2]).name == "poodle.toml"  # poodle reads the format off the name
         self.seen.append((command[4], Path(command[2]).read_text(encoding="utf-8")))
         self.options.append(options)
         return subprocess.CompletedProcess(command, self.codes.get(command[4], 0))
@@ -65,15 +66,31 @@ def test_every_script_is_mutated_once_with_its_own_tests(
     assert [mutate_scripts.main([str(share), "4"]) for share in (1, 2, 3, 4)] == [0] * 4
     scripts = sorted(f"scripts/{path.name}" for path in (REPO / "scripts").glob("*.py"))
     assert sorted(name for name, _ in poodle.seen) == scripts
+    out = capsys.readouterr().out
+    for name, config in poodle.seen:
+        command = config.split("command_line = ")[1].split()
+        named = [word for word in command if word.startswith("tests/")]
+        assert named and all((REPO / test).is_file() for test in named)
+        assert not [test for test in named if f"--ignore={test}" in command]
+        assert f"=== {name}, tested by {' '.join(named)}\n" in out
     config = dict(poodle.seen)["scripts/warm_test_cache.py"]
     assert "pytest -x -q tests/" in config
     assert "tests/test_warm_test_cache.py " in config
     assert "test_check_backlog.py" not in config
     for how in poodle.options:
         assert how["cwd"] == REPO
-        assert how["env"]["PYTHONUTF8"] == "1"
+        assert how["check"] is False
+        assert how["env"].get("PYTHONUTF8") == "1"
         assert "PATH" in {name.upper() for name in how["env"]}
-    assert "scripts scored. No score: []" in capsys.readouterr().out
+    assert "scripts scored. No score: []" in out
+
+
+def test_each_share_mutates_its_own_scripts(monkeypatch: pytest.MonkeyPatch) -> None:
+    poodle = _Poodle({})
+    monkeypatch.setattr(mutate_scripts.subprocess, "run", poodle)
+    mutate_scripts.main(["1", "4"])
+    biggest = max((REPO / "scripts").glob("*.py"), key=lambda path: path.stat().st_size)
+    assert poodle.seen[0][0] == f"scripts/{biggest.name}"
 
 
 def test_a_script_without_a_score_fails_the_run_after_the_others(
@@ -98,12 +115,21 @@ def test_a_script_no_test_loads_has_no_score(
     assert capsys.readouterr().out == "speed: no test file loads it\n"
 
 
+def test_a_script_only_ignored_tests_load_has_no_score(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    poodle = _Poodle({})
+    monkeypatch.setattr(mutate_scripts.subprocess, "run", poodle)
+    assert mutate_scripts.mutate("speed", ["tests/test_selftest_live.py"], tmp_path) == 1
+    assert poodle.seen == []
+
+
 def test_a_changed_test_command_stops_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     (tmp_path / "poodle.toml").write_text('command_line = "pytest -q"', encoding="utf-8")
     monkeypatch.setattr(mutate_scripts, "REPO", tmp_path)
-    with pytest.raises(SystemExit, match="exactly once"):
+    with pytest.raises(SystemExit, match="^poodle.toml must hold 'pytest -x -q ' exactly once$"):
         mutate_scripts.mutate("speed", ["tests/test_speed.py"], tmp_path)
 
 

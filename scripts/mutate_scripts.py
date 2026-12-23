@@ -35,10 +35,13 @@ def tests_for(name: str, tests: dict[str, str]) -> list[str]:
 
 def mutate(name: str, tests: list[str], folder: Path) -> int:
     """Run poodle on one script with ``tests`` as the whole suite, and return its exit code."""
+    config = (REPO / "poodle.toml").read_text(encoding="utf-8")
+    # Naming a file overrides --ignore, and one ignored suite fails when named without a Godot.
+    ignored = re.findall(r"--ignore=([^\s\"]+)", config)
+    tests = [test for test in tests if test not in ignored]
     if not tests:
         print(f"{name}: no test file loads it", flush=True)
         return 1
-    config = (REPO / "poodle.toml").read_text(encoding="utf-8")
     if config.count(PYTEST) != 1:
         raise SystemExit(f"poodle.toml must hold {PYTEST!r} exactly once")
     ours = folder / "poodle.toml"
