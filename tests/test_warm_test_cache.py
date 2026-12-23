@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -51,15 +52,25 @@ def test_every_test_file_is_collected_once_and_a_failure_is_only_printed(
     children: type[_Child], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert warm_test_cache.main() == 0
-    start = [sys.executable, *warm_test_cache.COLLECT]
+    options = "-m pytest --collect-only -q --no-cov -p no:xdist"
+    start = [sys.executable, *options.split()]
     given = [name for command, _ in children.started for name in command[len(start) :]]
     names = sorted(str(path) for path in (REPO / "tests").glob("test_*.py"))
     assert sorted(given) == names
-    for command, options in children.started:
+    for command, how in children.started:
         assert command[: len(start)] == start
-        assert options == {"cwd": REPO, "stdout": subprocess.DEVNULL}
+        assert how == {"cwd": REPO, "stdout": subprocess.DEVNULL}
     out = capsys.readouterr().out
     assert out == f"test cache: {len(names)} files in 3 processes, 1 failed\n"
+
+
+def test_running_the_script_starts_the_processes_and_exits_with_zero(
+    children: type[_Child],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(REPO / "scripts" / "warm_test_cache.py"), run_name="__main__")
+    assert stopped.value.code == 0
+    assert len(children.started) == 3
 
 
 def test_an_unknown_core_count_means_one_process(

@@ -23,11 +23,8 @@ COLLECT = ("-m", "pytest", "--collect-only", "-q", "--no-cov", "-p", "no:xdist")
 def shares(files: dict[str, int], count: int) -> list[list[str]]:
     """Split ``files`` (name -> size) into at most ``count`` lists of about the same total size."""
     split: list[list[str]] = [[] for _ in range(count)]
-    totals = [0] * count
     for name in sorted(files, key=lambda name: (-files[name], name)):
-        least = totals.index(min(totals))
-        split[least].append(name)
-        totals[least] += files[name]
+        min(split, key=lambda share: sum(files[held] for held in share)).append(name)
     return [share for share in split if share]
 
 
