@@ -159,10 +159,11 @@ class SuiteResult:
     #: One `ReportedSuite` per test file the run's report describes, in report order. Empty for a
     #: runner with no report to read (the exit-code `CommandRunner`). The engine counts these, to
     #: check that every test file the report names also opened a coverage window, and reads which
-    #: of them failed, to name the files that make a suite order-dependent (docs/decisions/0017,
-    #: step 3). A report that names no files and a runner that has none to name are deliberately
-    #: the same empty tuple: what reads this runs only for a runner that selects test files, and
-    #: such a runner always has a report.
+    #: of them failed, to name the files in the marker run's messages (docs/decisions/0017). A
+    #: report that names no files and a runner that has none to name are deliberately the same empty
+    #: tuple. The window check runs only for a runner that selects test files, and such a runner
+    #: always has a report. A failed marker run of any runner reads this too, and there an empty
+    #: tuple means the message names no files.
     suites: tuple[ReportedSuite, ...] = ()
     #: Source files the run's output said did not compile, as absolute paths. A mutant whose own
     #: file is among them never ran, so the engine scores it invalid whatever the tests reported.
