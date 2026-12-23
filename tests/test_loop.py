@@ -3049,6 +3049,36 @@ def test_running_past_the_budget_is_remembered_across_the_self_check(tmp_path: P
     assert outcome.over_budget is True
 
 
+def test_a_mutants_test_files_run_fastest_first(tmp_path: Path) -> None:
+    # `z` is the fastest, `b` and `c` tie so the name decides, and `a` and `n` have no baseline
+    # time so they go last, in name order. A zero is a time, so `z` is not taken for untimed.
+    budget = TimeBudget(net=30.0, overhead=5.0, per_file={"c": 2.0, "b": 2.0, "z": 0.0, "d": 9.0})
+    chosen = ("a", "b", "c", "d", "n", "z")
+    launched = ("z", "b", "c", "d", "a", "n")
+    assert budget.fastest_first(chosen) == launched
+    src, path = _one_mutant(tmp_path)
+    runner = _SelectingSlow(cost=0.0, failures=1)
+    confirmer = _SelectingSlow(cost=0.0)
+    trust = _Trust(confirmer)
+    ctx = _Evaluation(str(tmp_path), path, src, runner, budget, trust)
+
+    outcome = _evaluate(ctx, _A_MUTANT, _MUTATED, MutantPlan(files=chosen))
+
+    # The kill is confirmed in the order that produced it, or an order-dependent set could pass.
+    assert [files for files, _ in runner.budgets] == [launched]
+    assert [files for files, _ in confirmer.budgets] == [launched]
+    # The outcome keeps the plan's order: it is what the resume journal compares.
+    assert outcome.files == chosen
+
+
+def test_a_set_that_fails_in_two_orders_is_named_once(tmp_path: Path) -> None:
+    trust = _Trust(_SelectingSlow(cost=0.0, failures=1))
+    assert not trust.confirms(str(tmp_path), ("b", "a"), 10.0)
+    assert not trust.confirms(str(tmp_path), ("a", "b"), 10.0)
+    assert not trust.confirms(str(tmp_path), ("c", "a"), 10.0)
+    assert trust.coupled == (("a", "b"), ("a", "c"))
+
+
 # --- --jobs shares one pool across every file of a run_paths call ----------------------------
 
 _POOL_SOURCES = {

@@ -205,6 +205,15 @@ class TimeBudget:
             total += seconds
         return total
 
+    def fastest_first(self, files: tuple[str, ...]) -> tuple[str, ...]:
+        """`files` in the order to run them: by baseline time, then name, with untimed files last.
+
+        A framework that stops at its first failing test (GdUnit4) then reaches a kill sooner.
+        """
+        timed = sorted((self.per_file[name], name) for name in files if name in self.per_file)
+        untimed = sorted(name for name in files if name not in self.per_file)
+        return (*(name for _, name in timed), *untimed)
+
 
 class BaselineFailed(Exception):
     """The unmutated suite failed — mutation testing a red suite is meaningless (FG-3.3)."""
@@ -2199,6 +2208,10 @@ class _Trust:
     files kills a mutant, the same set runs once on the unmutated project. If it fails there, the
     kill is not the mutant's, and the caller re-runs the mutant against the whole suite.
 
+    The set runs in the order the mutant ran it (`TimeBudget.fastest_first`), since a test can pass
+    or fail on what ran before it, and the answer is cached for that order alone. A resumed run
+    whose baseline timed the files differently asks again.
+
     The answer is cached per set, not per mutant, because a project's mutants land on a handful of
     distinct sets and the confirmation is a whole extra suite run. Two ``--jobs`` workers reaching
     the same new set at the same moment can both run it, which costs one extra run and cannot give
@@ -2247,9 +2260,12 @@ class _Trust:
 
     @property
     def coupled(self) -> tuple[tuple[str, ...], ...]:
-        """Every set of test files that did not pass unmutated, in the order they were found."""
+        """Every set of test files that did not pass unmutated, in the order they were found.
+
+        Each is in name order and listed once, however many orders it failed in."""
         with self._lock:
-            return tuple(files for files, clean in self._clean.items() if not clean)
+            failed = (tuple(sorted(files)) for files, clean in self._clean.items() if not clean)
+            return tuple(dict.fromkeys(failed))
 
 
 #: The two verdicts that both mean "a test caught this mutant". The self-check treats them as one
@@ -2338,15 +2354,18 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
     """
     started = time.monotonic()
     files = plan.files
-    ran = ctx.once(mutated, files)
+    # Only the runs use this order. The plan and the outcome keep name order, because the resume
+    # journal compares the plan's files and baseline times differ from run to run.
+    launch = None if files is None else ctx.budget.fastest_first(files)
+    ran = ctx.once(mutated, launch)
     verdict = ran.verdict
     over_budget = ran.over_budget
     error = ran.error
     if (
-        files is not None
+        launch is not None
         and verdict in _DETECTED
         and ctx.trust is not None
-        and not ctx.trust.confirms(ctx.project_dir, files, ctx.budget.first(files))
+        and not ctx.trust.confirms(ctx.project_dir, launch, ctx.budget.first(launch))
     ):
         files = None
         ran = ctx.once(mutated, None)

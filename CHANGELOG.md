@@ -12,6 +12,12 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `--coverage-analysis per-file` now runs each mutant's test files fastest first, by their time in the
+  baseline run. GdUnit4 stops at its first failing test, so it reaches a kill sooner. Verdicts do
+  not change.
+
 ### Fixed
 
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
