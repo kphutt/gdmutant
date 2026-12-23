@@ -101,10 +101,16 @@ SWEEP_46432870391 = {
     "check_was_interrupted_by_user": 1,
     "segfault": 0,
 }
+#: What the script prints for that sweep now. Its own summary said 8808 killable and did not name
+#: the interrupted mutant.
 SWEEP_46432870391_SUMMARY = (
     "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
-    "- **Score:** 88.2%  (7769 killed / 8808 killable)\n"
+    "- **Score:** 88.2%  (7769 killed / 8809 killable)\n"
     "- **Survivors:** 1039 \N{EM DASH} documented equivalents in `docs/mutation-testing.md`\n"
+    "- **Interrupted:** 1 mutant(s) ended with the test run interrupted (pytest exit 2), not "
+    "with a failed test. The score counts each as not killed. Look into each one, since the "
+    "mutant may have caused it:\n"
+    "  - `x.x_f__mutmut_stopped`\n"
 )
 
 
@@ -183,12 +189,12 @@ def test_a_pending_sweep_says_its_score_is_a_lower_bound_not_for_the_notes_or_a_
     )
 
 
-def test_nothing_pending_prints_exactly_what_the_last_sweep_printed(
+def test_nothing_pending_prints_a_whole_sweeps_summary_with_no_lower_bound(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The same counts read both ways: with every mutant judged, the summary is byte for byte the
-    # one run 46432870391 printed, and only a mutant with no verdict turns it into a lower bound.
-    judged = _sweep(tmp_path / "judged", _codes(8950, 1), SWEEP_46432870391)
+    # The same counts read both ways: with every mutant judged, the summary of run 46432870391 has
+    # no lower bound, and only a mutant with no verdict turns it into one.
+    judged = _sweep(tmp_path / "judged", _codes(8949, 1, stopped=2), SWEEP_46432870391)
     assert stats_check.main([str(judged)]) == 0
     assert capsys.readouterr().out == SWEEP_46432870391_SUMMARY
     held = _sweep(tmp_path / "held", _codes(8950, 0, held=None), SWEEP_46432870391)
@@ -208,8 +214,9 @@ def test_an_interrupted_mutant_counts_as_not_killed_and_is_named(
         "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
         "- **Score:** 88.2%  (90 killed / 102 killable)\n"
         "- **Survivors:** 10 \N{EM DASH} documented equivalents in `docs/mutation-testing.md`\n"
-        "- **Interrupted:** 2 mutant(s) stopped their test run (pytest exit 2) before any test "
-        "failed, so the score counts each as not killed:\n"
+        "- **Interrupted:** 2 mutant(s) ended with the test run interrupted (pytest exit 2), not "
+        "with a failed test. The score counts each as not killed. Look into each one, since the "
+        "mutant may have caused it:\n"
         "  - `x.x_f__mutmut_held`\n"
         "  - `x.x_f__mutmut_zz`\n"
     )

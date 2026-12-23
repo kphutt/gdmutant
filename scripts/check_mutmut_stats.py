@@ -29,9 +29,10 @@ a timeout, by the plan's one table of exit codes (`mutmut_shards.class_of`). Eac
 runner until a time limit stopped it, so more of them means more work, and the sweep fails when
 there are more than the cap, the last line of `TIMEOUTS_LOG`. The summary names each one.
 
-A mutant whose test run was interrupted (pytest exit 2) had no failing test, so it counts as not
-killed too, and the summary names it. It does not fail the sweep: the one mutant this has happened
-to is killed in other sweeps of the same code, so failing on it would be failing by chance.
+A mutant whose test run was interrupted (pytest exit 2) counts as not killed too, and the summary
+names it. The run stopped without an ordinary test failure, and the mutant may still have caused
+that, so a named one is worth looking into. It does not fail the sweep, because which test runs
+first can decide between exit 1 and exit 2 for the same mutant.
 
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
 Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, the
@@ -75,8 +76,9 @@ TIMEOUTS_LOG: tuple[tuple[str, int, str], ...] = (
 )
 
 
-#: The exit code mutmut calls "check was interrupted by user": pytest stopped early, and no test
-#: failed.
+#: The exit code mutmut calls "check was interrupted by user": pytest stopped without an ordinary
+#: test failure. A `KeyboardInterrupt` a test let out does this, and so does an import error in a
+#: test file under `-x`.
 INTERRUPTED_CODE = 2
 
 
@@ -113,7 +115,7 @@ def timed_out(codes: dict[str, int | None]) -> list[str]:
 
 
 def interrupted_runs(codes: dict[str, int | None]) -> list[str]:
-    """The mutants whose test run stopped before any test failed (`INTERRUPTED_CODE`)."""
+    """The mutants whose test run was interrupted (`INTERRUPTED_CODE`)."""
     return sorted(n for n, c in codes.items() if c == INTERRUPTED_CODE)
 
 
@@ -192,8 +194,9 @@ def summarize(
     )
     if interrupted:
         body += (
-            f"- **Interrupted:** {len(interrupted)} mutant(s) stopped their test run (pytest exit "
-            f"{INTERRUPTED_CODE}) before any test failed, so the score counts each as not killed:\n"
+            f"- **Interrupted:** {len(interrupted)} mutant(s) ended with the test run interrupted "
+            f"(pytest exit {INTERRUPTED_CODE}), not with a failed test. The score counts each as "
+            "not killed. Look into each one, since the mutant may have caused it:\n"
         ) + "".join(f"  - `{name}`\n" for name in interrupted)
     over = len(timeouts) > TIMEOUT_CAP
     if timeouts:
