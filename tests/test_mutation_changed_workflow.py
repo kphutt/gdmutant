@@ -36,6 +36,12 @@ def test_it_runs_the_local_check_uncapped_against_the_whole_history() -> None:
     assert check["shell"] == "bash"  # GitHub adds pipefail only when the shell is named
 
 
+def test_the_time_limit_leaves_room_for_a_large_change() -> None:
+    # The script prints the survivors only when poodle ends, so a run cut off by the limit lists
+    # none. GitHub ends a job on its own runners at 360 minutes.
+    assert JOB["timeout-minutes"] == 350
+
+
 def test_a_run_that_tested_no_mutant_fails() -> None:
     assert STEPS[-1]["run"] == 'grep "Testing found" mutation-changed.log'
     assert not any("continue-on-error" in s or "if" in s for s in STEPS)

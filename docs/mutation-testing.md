@@ -167,7 +167,8 @@ tell whether that happened. An unstaged change still in the tree proves nothing 
 
 `mutation-changed.yml` runs the same check on a GitHub runner, with no cap, so no changed file is
 skipped. Start it on a pushed branch with `gh workflow run mutation-changed.yml --ref <branch>`.
-Survivors do not fail it: they are listed at the end of its log.
+Survivors do not fail it: they are listed at the end of its log. The run stops after 350 minutes,
+which is about 1,000 mutants, and a run stopped there lists no survivors.
 
 ## Current result
 
