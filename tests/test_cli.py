@@ -1879,6 +1879,7 @@ def test_main_constructs_runner_with_test_path_and_godot(
         "godot": "godot4",
         "timeout": 600.0,
         "exclude_tests": (),
+        "keep_going": False,
     }
 
 

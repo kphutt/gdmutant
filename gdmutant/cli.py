@@ -1978,6 +1978,8 @@ def _scaffold_config_text(runner: str | None) -> str:
         "# the baseline run itself, multiplying the tests' own time and not the framework startup",
         "# require-clean = true  # refuse to run on an uncommitted source file "
         "(default: warn only)",
+        "# allow-failing-tests = true  # run despite failing tests in the unmutated suite; they "
+        "are left out and listed",
         '# exclude = ["*_generated.gd", "*/vendor/*"]  # globs to skip when expanding a directory',
         '# exclude-tests = ["slow_test"]  # tests to leave out of every run (gdunit4 only)',
         "",
