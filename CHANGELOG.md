@@ -14,44 +14,46 @@ All notable changes to gdmutant are recorded here. The format follows
 
 When your tests miss a changed comparison or boolean operator, gdmutant 0.1.13 suggests a test that
 uses the expressions in your own code. A `--coverage-analysis` run can now go on when a test fails
-only while gdmutant records which lines your tests reach. Symlink loops and broken symlinks in a
-project no longer crash a run.
+only while gdmutant records which lines your tests reach. A symlink loop or a broken link in a
+project no longer crashes a parallel run, a coverage run or `--save-baseline`.
 
 ### Changed
 
-- The README now asks for GUT 9.4 or later. Older GUT 9 releases don't load in Godot 4.7, the oldest
-  Godot it names for GUT.
+- The README now asks for GUT 9.4 or later. The five older GUT 9 releases tried, 9.0.1 to 9.3.1,
+  don't load in Godot 4.7.2.
 - A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
-  `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
-  reports and the job summary all show it. On a line gdmutant can't read with certainty, the
-  general advice stays.
-- A test that passes in the baseline but fails in the `--coverage-analysis` marker run no longer stops
-  the run. With `per-file`, the test files that failed run for every mutant. With `all`, every mutant
-  runs the whole suite. Neither reports a mutant as `no coverage` in such a run, and a line says so and
-  names up to 10 of the files that failed. `per-file` still stops when the report does not say which
-  file a failing test is in.
-- When the marker run can't tell which lines no test reaches, the console summary and the job summary
-  now say `not reported` and why, where they gave a `no coverage` count of 0. That is when tests failed
-  in it, or no marker recorded a hit for any of the run's mutants.
-- The summary line for `per-file` now says mutants ran only the test files chosen for them, because a
-  file that failed in the marker run is added to the ones that reach a mutant.
-- When a marker run stops for another reason and tests failed in it too, the error now names their test
-  files, up to 10. The message for a suite that depends on the order of its files names them the
-  same way, so two files with the same name in different folders read apart.
+  `a_speed` equals `b_speed`", not "with two equal operands". For `and` or `or`, it asks for a test
+  where exactly one of the two sides is true. The terminal, the HTML and JSON reports and the job
+  summary all show it. On a line gdmutant can't read with certainty, the general advice stays.
+- A test that passes in the baseline but fails in the `--coverage-analysis` marker run no longer
+  stops the run, when that is the only problem. With `per-file`, the test files that failed run for
+  every mutant, along with the files that reach it. With `all`, every mutant runs the whole suite.
+  Neither reports a mutant as `no coverage` in such a run, and gdmutant prints a line that says so
+  and names up to 10 of the files that failed. `per-file` still stops when it can't match a failing
+  test to a file it ran.
+- When the marker run can't tell which lines no test reaches, the console summary and the job
+  summary now say `not reported` and why, where they gave a `no coverage` count of 0. That is when
+  tests failed in it, or no marker recorded a hit for any of the run's mutants.
+- The summary line for `per-file` now says mutants ran only the test files chosen for them, because
+  a file that failed in the marker run is added to the ones that reach a mutant.
+- When a marker run stops for another reason and tests failed in it too, the error now names their
+  test files, up to 10. The message for a suite that depends on the order of its files names them
+  the same way, so two files with the same name in different folders read apart.
 - On Windows, the error for a missing `godot` now says that the .exe in the download is named after
-  its version, and shows how to pass it with `--godot`.
+  its version, and shows how to pass it with `--godot`. `--runner command` doesn't show this hint.
 
 ### Fixed
 
-- `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only when
-  the test files run in reverse order. Every test runs for such a mutant now, as the docs already said.
-- A script or project folder in a symlink loop no longer ends a run with a `RuntimeError`
-  traceback in any command. A run that would write or delete a file there (a parallel run's copy
-  of the project, the runner's report file) now stops with a plain error that names the loop.
-- A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
-  the line with an input the two operators decide differently, which is also true when no test
-  reaches it. The explanation for a removed `not` and the survivor reference are corrected the same
-  way.
+- `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only
+  when the test files run in reverse order. Every test runs for such a mutant now.
+- On Python 3.12, a script or project folder in a symlink loop no longer ends a command with a
+  `RuntimeError` traceback. A run that would write or delete a file there (a parallel run's copy of
+  the project, the runner's report file) now stops with a plain error that says the path is in a
+  symlink loop.
+- A surviving comparison's explanation no longer says your tests run the line. It now says no test
+  checks the line with an input the two operators decide differently, which is also true when no
+  test reaches it. The explanation for a removed `not` and the survivor reference are corrected the
+  same way.
 - A project that holds a symlink loop, a link to a missing file, or a link to a folder above it no
   longer ends a run with a `shutil.Error` traceback under `--jobs` above 1, `--coverage-analysis` or
   `--save-baseline`. The copies of the project leave such a link out, and a warning names it.
