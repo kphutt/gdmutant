@@ -66,6 +66,21 @@ def parses(path: str) -> bool:
     return True
 
 
+def uid_autoloads(root: Path) -> list[Path]:
+    """`_autoloads`, with each `uid://` value looked up in the project's `.gd.uid` files."""
+    uids = {f.read_text(encoding="utf-8").strip(): f.with_suffix("") for f in root.rglob("*.uid")}
+    text = (root / "project.godot").read_text(encoding="utf-8")
+    section = text.partition("[autoload]")[2].partition("\n[")[0]
+    found = []
+    for line in filter(None, map(str.strip, section.splitlines())):
+        value = line.partition("=")[2].strip('"*')
+        if value.startswith("uid://"):
+            found.append(uids[value])
+        else:
+            found += d._resolve(value, root, root)
+    return found
+
+
 def main() -> None:
     root = d._absolute(sys.argv[1])
     addons = [root / a for a in sys.argv[2:]]
@@ -87,27 +102,32 @@ def main() -> None:
         "unparseable left out": Walk(str(root), good, []),
         "and addon not read": Walk(str(root), good, addons),
     }
-    print("\n| Start file | " + " | ".join(walks) + " | first stop, addon read | not read |")
-    print("|---|" + "---|" * (len(walks) + 2))
+    before = d._autoloads
+    d._autoloads = uid_autoloads  # type: ignore[assignment]
+    walks["and uid autoloads found"] = Walk(str(root), good, addons)
+    d._autoloads = before
+    names = list(walks)
+    print("\n| Start file | " + " | ".join(names) + " | last column stops at |")
+    print("|---|" + "---|" * (len(names) + 1))
     totals: Counter[str] = Counter()
-    reached_sizes: list[int] = []
+    stops: Counter[str] = Counter()
     for start in own:
-        cells, stops = [], []
+        cells = []
         for name, walk in walks.items():
             walk.stop = None
             reached = walk.reached([start])
             fell = walk._broken or walk.stop is not None
             totals[f"{name}: {'falls back' if fell else 'narrow'}"] += 1
             cells.append("all" if fell else str(len(reached)))
-            stops.append(walk.stop)
-            if name == "and addon not read" and not fell:
-                reached_sizes.append(len(reached))
         rel = Path(start).relative_to(root).as_posix()
-        print(f"| `{rel}` | {' | '.join(cells)} | {stops[1] or '-'} | {stops[2] or '-'} |")
+        print(f"| `{rel}` | {' | '.join(cells)} | {walks[names[-1]].stop or '-'} |")
+        stops[walks[names[-1]].stop or "-"] += 1
     print()
     for key, count in sorted(totals.items()):
         print(f"- {key}: {count} of {len(own)}")
-    print(f"- narrow sizes, addon not read: {sorted(reached_sizes)}")
+    print()
+    for key, count in stops.most_common():
+        print(f"- last column, {count} starts stop at {key}")
 
 
 if __name__ == "__main__":
