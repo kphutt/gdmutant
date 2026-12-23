@@ -643,6 +643,44 @@ def test_the_live_ci_steps_run_the_sessions_the_live_check_judges(
     assert [o for o in options if not _LIVE_OPTIONS.fullmatch(o)] == keyword, step["run"]
 
 
+def test_the_windows_live_jobs_run_the_three_parts_whole() -> None:
+    """The live tests skip without GDMUTANT_GODOT or their addon, so the job must set the first and
+    install the second before the tests, and nothing may narrow a part."""
+    workflow = _yaml(REPO / ".github" / "workflows" / "ci.yml")
+    job = workflow["jobs"]["selftest-windows"]
+    assert job["runs-on"] == "windows-2025" and job["strategy"]["fail-fast"] is False
+    assert job["if"] == workflow["jobs"]["selftest-godot-run"]["if"]
+    assert job["strategy"]["matrix"] == {"part": ["GdUnit4", "GUT", "parallel determinism"]}
+    smoke = _step(workflow, "selftest-windows", "Godot smoke check")
+    install = _step(
+        workflow,
+        "selftest-windows",
+        "Install the test addon (pinned commit + tree-hash verified)",
+    )
+    live = _step(workflow, "selftest-windows", "Live self-test (Windows)")
+    assert smoke["run"].splitlines()[-1].startswith('echo "GDMUTANT_GODOT=')
+    assert install["env"] == live["env"] == {"PART": "${{ matrix.part }}"}
+    assert install["run"].splitlines() == [
+        'case "$PART" in',
+        "  GUT) python scripts/install_gut.py ;;",
+        "  *) python scripts/install_gdunit4.py ;;",
+        "esac",
+    ]
+    one = "uv run pytest tests/test_selftest"
+    assert live["run"].splitlines() == [
+        'case "$PART" in',
+        f"  GdUnit4) {one}_live.py -v --no-cov ;;",
+        f"  GUT) {one}_live.py -k gut -v --no-cov ;;",
+        f'  "parallel determinism") {one}_parallel_determinism.py -v --no-cov ;;',
+        '  *) echo "::error::no tests are named for the part $PART"; exit 1 ;;',
+        "esac",
+    ]
+    for step in (smoke, install, live):
+        assert "if" not in step and "continue-on-error" not in step, step["name"]
+    order = [job["steps"].index(step) for step in (smoke, install, live)]
+    assert order == sorted(order)
+
+
 @pytest.mark.parametrize(
     ("script", "keyword"), [("run_selftest.py", []), ("run_selftest_gut.py", ["-k", "gut"])]
 )
