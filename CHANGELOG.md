@@ -14,6 +14,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- The README now asks for GUT 9.4 or later. Older GUT 9 releases don't load in Godot 4.7, the oldest
+  Godot it names for GUT.
 - A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
   `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
   reports and the job summary all show it. On a line gdmutant can't read with certainty, the
