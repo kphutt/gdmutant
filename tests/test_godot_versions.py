@@ -401,7 +401,7 @@ def test_a_gate_passes_only_when_every_cell_passed_or_nothing_needed_checking(
 
 
 def test_the_speed_legs_name_jobs_ci_reports() -> None:
-    """A leg whose job or step name no CI job has reads nothing, silently, so pin every one."""
+    """A leg whose workflow, job or step no CI job has reads nothing, silently, so pin each one."""
     speed = _load("speed", REPO / "scripts" / "speed.py")
     harden = _load("harden_github", REPO / "scripts" / "harden_github.py")
     reported = {
@@ -412,7 +412,8 @@ def test_the_speed_legs_name_jobs_ci_reports() -> None:
         for context in job.contexts()
     }
     steps = {step.get("name") for job in CI["jobs"].values() for step in job["steps"]}
-    for leg, (_, job_name, step_name) in speed.CI_LEGS.items():
+    for leg, (workflow, job_name, step_name) in speed.CI_LEGS.items():
+        assert workflow == CI["name"], (leg, workflow)
         assert job_name in reported, (leg, job_name)
         assert step_name in steps, (leg, step_name)
     assert speed.CI_LEGS["selftest-gdunit4"][1] == f"Self-test (real Godot) [worker] ({LATEST})"
