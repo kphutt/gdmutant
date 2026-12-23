@@ -1,0 +1,52 @@
+name: GM-168 repeat (temporary)
+
+# Temporary: runs the GM-168 test 200 times in a row on windows-2025, then is reverted in the next
+# commit. Push-only on this one branch, so it never runs on a pull request or on main.
+on:
+  push:
+    branches: [test/gm168-ctrl-c-signals]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    name: Repeat the Ctrl-C test
+    runs-on: windows-2025
+    timeout-minutes: 75
+    permissions:
+      contents: read # checkout reads the repository
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: 200 runs in a row
+        run: |
+          set -u
+          for i in $(seq 1 200); do
+            if ! uv run --frozen pytest -q -o addopts= -p no:cacheprovider \
+                "tests/test_live_ahead.py::test_ctrl_c_cancels_the_queue_and_reports_no_lost_results"; then
+              echo "FAILED on run $i of 200"
+              exit 1
+            fi
+          done
+          echo "GM-168: 200 of 200 runs passed in a row"
