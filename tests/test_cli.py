@@ -2647,6 +2647,21 @@ def test_default_project_dir_dir_target_vs_file_target(tmp_path: Path) -> None:
         tmp_path
     )  # a dir IS the project
     assert cli._default_project_dir([a], [a]) == str(Path(a).resolve().parent)  # a file -> its dir
+    elsewhere = str(tmp_path / "other" / "c.gd")
+    several = [a, elsewhere]  # the first file's folder, not the last one's
+    assert cli._default_project_dir(several, several) == str(Path(a).resolve().parent)
+
+
+def test_a_folder_named_like_a_script_is_skipped_not_treated_as_a_named_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "odd.gd"
+    folder.mkdir()
+    (tmp_path / "ok.gd").write_text("func f(a):\n\treturn a > 1\n", encoding="utf-8")
+    assert main(["run", str(tmp_path), str(folder), "--dry-run"]) == 0
+    captured = capsys.readouterr()
+    assert "skipped 1 directory file(s)" in captured.err
+    assert "ok.gd" in captured.out
 
 
 def test_run_mutation_paths_aggregates_and_writes_merged_report(

@@ -34,6 +34,7 @@ from typing import ClassVar
 from gdmutant.adapters.gdscript.marker_run import WINDOW_HOOK_NAME
 from gdmutant.adapters.gdscript.markers import MARKER_AUTOLOAD
 from gdmutant.engine.loop import SourceOutsideProject
+from gdmutant.engine.paths import resolve_or_none, resolved
 from gdmutant.engine.runner import (
     BoundedOutput,
     CompileFailed,
@@ -289,7 +290,7 @@ class _GodotJUnitRunner:
                         self.godot,
                         "--headless",
                         "--path",
-                        str(Path(project_dir).resolve()),
+                        str(resolved(project_dir)),
                         "--import",
                     ],
                     project_dir,
@@ -414,8 +415,16 @@ class _GodotJUnitRunner:
         """
         # Checked before any work happens, including the import warm-up below: no reason to spend a
         # Godot boot on a run that's about to be refused anyway.
-        project = Path(project_dir).resolve()
-        report = (project / self.report_path).resolve()
+        project = resolve_or_none(project_dir)
+        report = resolve_or_none(Path(project_dir) / self.report_path)
+        if project is None or report is None:
+            # A symlink loop on the project or the report path. gdmutant deletes the report before
+            # every run, so it does not guess where the path points.
+            raise SourceOutsideProject(
+                f"cannot resolve the project {project_dir!r} or the report path "
+                f"{self.report_path!r} (a symlink loop). gdmutant deletes the report file before "
+                "every run, so it refuses to guess where it is. Fix the link."
+            )
         if not report.is_relative_to(project):
             # `Path.__truediv__` silently discards `project` if `report_path` is absolute, and
             # `../` walks upward the ordinary way. There is no CLI flag or config key left that can
@@ -568,7 +577,7 @@ class GdUnit4Runner(_GodotJUnitRunner):
             self.godot,
             "--headless",
             "--path",
-            str(Path(project_dir).resolve()),
+            str(resolved(project_dir)),
             "-s",
             _GDUNIT_CMD_TOOL,
             *(flag for target in targets for flag in ("-a", target)),
@@ -772,7 +781,7 @@ class GutRunner(_GodotJUnitRunner):
             self.godot,
             "--headless",
             "--path",
-            str(Path(project_dir).resolve()),
+            str(resolved(project_dir)),
             "-s",
             _GUT_CMD_TOOL,
             *targets,

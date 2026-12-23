@@ -61,6 +61,7 @@ from gdmutant.engine.coverage import (
 from gdmutant.engine.journal import Journal, JournalRefused, mutant_key
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
+from gdmutant.engine.paths import resolve_or_none, resolved
 from gdmutant.engine.runner import (
     CompileFailed,
     FileSelecting,
@@ -2652,8 +2653,13 @@ def _project_relative(
     Coverage analysis marks its own copy of the project for the same reason, and refuses the same
     way. `why` and `fix` let the message name the feature that needed the copy, and the way out.
     """
-    source = Path(path).resolve()
-    project = Path(project_dir).resolve()
+    source = resolve_or_none(path)
+    project = resolve_or_none(project_dir)
+    if source is None or project is None:
+        raise SourceOutsideProject(
+            f"{Path(path).as_posix()} or the project directory {project_dir} cannot be resolved "
+            f"(a symlink loop), so {why}. Fix the link, or {fix}."
+        )
     try:
         return str(source.relative_to(project))
     except ValueError:
@@ -3389,7 +3395,7 @@ def _run_one(
 def _relative_to(file: str, directory: str) -> str:
     """`file` relative to `directory`, with forward slashes, or as given if it is outside it."""
     with suppress(ValueError):
-        return Path(file).resolve().relative_to(Path(directory).resolve()).as_posix()
+        return resolved(file).relative_to(resolved(directory)).as_posix()
     return file
 
 
@@ -3400,14 +3406,14 @@ _NOT_COMPILED = "the mutated file did not compile"
 
 def _compile_reason(reasons: Mapping[str, str], target: Path) -> str:
     """What the output said about `target`'s own compile error, else a plain statement of it."""
-    resolved = target.resolve()
+    here = resolved(target)
     for file, reason in reasons.items():
-        if reason and Path(file).resolve() == resolved:
+        if reason and resolved(file) == here:
             return reason
     return _NOT_COMPILED
 
 
 def _names(files: tuple[str, ...], target: Path) -> bool:
     """Whether `files` (absolute paths) include `target`."""
-    resolved = target.resolve()
-    return any(Path(file).resolve() == resolved for file in files)
+    here = resolved(target)
+    return any(resolved(file) == here for file in files)

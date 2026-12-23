@@ -49,10 +49,10 @@ import html
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 from typing import Any
 
 from gdmutant.engine.explain import DOC_BASE_URL, _display_col, context_section
+from gdmutant.engine.paths import resolved
 from gdmutant.engine.survivor_reference import SURVIVOR_REFERENCE
 
 #: Statuses that count as *caught* — the same set `MutationRun.detected` counts (a mutation that
@@ -439,7 +439,7 @@ def _display_path(path: str, project_dir: str | None) -> str:
     """
     if project_dir is not None:
         try:
-            return Path(path).resolve().relative_to(Path(project_dir).resolve()).as_posix()
+            return resolved(path).relative_to(resolved(project_dir)).as_posix()
         except ValueError:
             pass
     return path.replace("\\", "/")
