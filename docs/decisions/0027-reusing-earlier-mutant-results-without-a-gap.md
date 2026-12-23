@@ -342,12 +342,13 @@ the three rules below miss.
   and `dirs`. The walk starts from those scripts too, and takes every script when it can't read the
   setting.
 - A test can hand the framework a path to load, as in GdUnit4's `scene_runner(path)`, `mock(path)` and
-  `assert_file(path).is_script()`, or GUT's `stub(path, ...)`. The walk reads the framework's code today, so it falls back there. Once it stops
-  reading it, such a call must fall back by itself. The exception is an argument that is a project
-  class name, or a literal path the walk can follow. GUT's `double` isn't such a call, because it
-  refuses a path. These are examples, and a missed call would leave a script out of the key without a
-  sign. So GM-149 finds the full list first: it searches the framework's folder for each `load` of
-  something other than a literal, and traces it back to the calls a test can make.
+  `assert_file(path).is_script()`, or GUT's `stub(path, ...)`. The walk reads the framework's code
+  today, so it falls back there. Once it stops reading it, such a call must fall back by itself. The
+  exception is an argument that is a project class name, or a literal path the walk can follow. GUT's
+  `double` isn't such a call, because it refuses a path. These are examples, and a missed call would
+  leave a script out of the key without a sign. So GM-149 finds the full list first: it searches the
+  framework's folder for each `load` of something other than a literal, and traces it back to the
+  calls a test can make.
 
 **A script that doesn't parse affects only the walks that reach it.** 2026-12-23. Decision: a walk that
 reaches such a script takes every script, and other walks don't. The walk finds its `class_name` by
