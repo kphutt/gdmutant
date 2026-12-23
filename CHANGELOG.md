@@ -14,6 +14,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- The README now asks for GUT 9.4 or later. Older GUT 9 releases don't load in Godot 4.7, the oldest
+  Godot it names for GUT.
 - A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
   `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
   reports and the job summary all show it. On a line gdmutant can't read with certainty, the
@@ -36,6 +38,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only when
+  the test files run in reverse order. Every test runs for such a mutant now, as the docs already said.
 - A script or project folder in a symlink loop no longer ends a run with a `RuntimeError`
   traceback in any command. A run that would write or delete a file there (a parallel run's copy
   of the project, the runner's report file) now stops with a plain error that names the loop.

@@ -703,3 +703,17 @@ Nothing is built yet. GM-177 builds it.
 
 2026-12-22. GM-177 built this. A failing file that opened no coverage window counts as one the report
 doesn't name, because gdmutant can't be sure the runner would run it.
+
+## Amendment: "no coverage" needs both marker runs to miss the line
+
+2026-12-23. Two places above say the forward pass alone decides "no coverage" when selection stops: the
+exception for a suite that depends on file order, and the 2026-12-22 rule for a clean forward pass.
+Both were wrong. The reverse pass can reach a line the forward pass missed, and a test reaches that
+line, so its mutants must run.
+
+Decision: with `--coverage-analysis per-file`, a mutant reads "no coverage" only when neither marker run
+reached its line. That holds when selection stops too. Every other mutant then runs the whole suite.
+
+Data: `tests/test_selection.py` has a case for each way selection stops after a clean forward pass.
+They failed before the fix. Cost accepted: a mutant that used to be skipped by mistake now runs. Revisit:
+when a third marker run is added.
