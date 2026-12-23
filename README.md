@@ -27,7 +27,7 @@ non-zero on failure. Say your code has this line:
 if damage > armor:
 ```
 
-gdmutant changes a copy of it to `>=` (the flip from `a > b` to `a >= b`):
+gdmutant changes a copy of it to `>=`:
 
 ```gdscript
 if damage >= armor:
@@ -150,14 +150,8 @@ mutants as "no coverage" instead of running each one (it still runs a few to che
 pip install 'gdmutant==0.1.*'   # gdmutant is 0.x: pin the minor so a new one is a move you make on purpose
 ```
 
-Pick your test runner with `--runner` (required): [GUT](https://github.com/bitwes/Gut) or
-[gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4). Godot has no built-in test runner, so both
-ship as addons: a plugin folder (`addons/gut/` or `addons/gdUnit4/`) that lives inside a Godot
-project. Whichever you pick needs to already be installed there, in the project you're pointing
-gdmutant at. Godot itself needs to be on PATH, or point at it with `--godot <path>`.
-gdUnit4's usual test layout matches gdmutant's default `--tests res://test`, so a gdUnit4 command
-needs no `--tests` flag. GUT needs it spelled out: its stock layout puts suites in `test/unit/`
-instead, and GUT's own `-gdir` doesn't search subdirectories.
+Pick your test runner with `--runner`. GUT and gdUnit4 are addons, so the one you pick must already
+be installed in your project. Godot must be on PATH, or point at it with `--godot <path>`.
 
 ```sh
 # GUT
@@ -169,42 +163,28 @@ gdmutant run ../my-project/src/module.gd --project ../my-project --runner gut --
 gdmutant run ../my-project/src/module.gd --project ../my-project --runner gdunit4 --json
 ```
 
-For a runner of your own, pass `--runner command --command "<your test command>"`.
+For [a runner of your own](docs/gdmutant-guide.md#runner-selection), pass
+`--runner command --command "<your test command>"`. The path can also be a folder, and gdmutant then
+mutates [the `.gd` files under it](docs/gdmutant-guide.md#scoping-a-run).
 
-The path can also be a folder: gdmutant then mutates every `.gd` file under it, skipping
-`addons/`, folders whose names start with a dot, and GUT and gdUnit4 test scripts. Without
-`--project`, gdmutant takes a lone folder you name as the project, or else the first file's own
-folder. So pass `--project` with the project's top folder unless the path you give is that folder.
+A run costs about one run of your test suite per mutant. [`--since main`](docs/gdmutant-guide.md#scoping-a-run)
+mutates only the lines that differ from `main`. `--jobs N` runs up to N mutants at once, each on its
+own copy of the project, so [check your disk space](docs/gdmutant-guide.md#parallelism) before you
+raise it.
 
-A run costs about one run of your test suite per mutant. `--since main` mutates only the lines
-that `git diff main` shows as added or changed, and a file git does not track yet counts as all
-new. `--jobs N` runs up to N mutants at once, each worker on its own copy of the project
-(`--jobs auto` picks N from your processor count). See
-[the guide](docs/gdmutant-guide.md#parallelism) before you raise it: each copy takes disk space.
-
-Typing those flags every run gets old. [`gdmutant init`](docs/gdmutant-guide.md#project-config-gdmutanttoml) writes a starter
-`.gdmutant.toml` in the current directory so you don't have to. gdmutant reads that file from the folder you run it in. It
-sets `tests` to `res://test` and, if it finds a gdUnit4 or GUT addon already installed, sets
-`runner` to match. Every other setting it knows is listed as a commented example. The keys that
-name a program or another folder (`command`, `godot`, and a `project` other than the folder the
-file is in) stop the run unless you pass `--trust-config`. It won't overwrite a config you already
-have unless you pass `--force`.
+Typing those flags every run gets old. `gdmutant init` writes a starter `.gdmutant.toml`, the
+[project config](docs/gdmutant-guide.md#project-config-gdmutanttoml) gdmutant reads from the folder
+you run it in.
 
 ```sh
 gdmutant init                   # writes .gdmutant.toml; set its keys, then drop those flags
 ```
 
-`--json` writes a report in the
-[`mutation-testing-elements`](https://github.com/stryker-mutator/mutation-testing-elements) schema,
-for scripts and other tools to read. A bare `--json` writes it to a file with a timestamp in its
-name, and `--json -` prints it to stdout. The
+A run exits `0` when it completes, survivors or not. The guide lists
+[every exit code](docs/gdmutant-guide.md#exit-codes-the-contract) and describes
+[the JSON report](docs/gdmutant-guide.md#output-schema-mutation-testing-elements-v2). The
 [survivor reference](docs/survivors/README.md) explains the summary's `ignored`, `invalid` and
 `error` counts.
-
-A run exits `0` when it completes, survivors or not: there is no score that fails it. It exits `1`
-when your tests fail before any mutant runs, or a coverage-analysis check fails, and `2` on a
-setup or input error, with the reason on stderr.
-[The guide](docs/gdmutant-guide.md#exit-codes-the-contract) lists every cause.
 
 ## Killing Survivors
 
@@ -276,19 +256,7 @@ Every input and output, and how to pin a version, is in
 Every change lands as a reviewed pull request. The maintainer's own pull requests get an automated
 review, which checks each one against its stated intent, and against the backlog row it cites when
 it cites one. Each finding is fixed before merge, deferred to a follow-up, or declined,
-and the PR's thread says which. A few of the times review caught something real:
-
-- [#417](https://github.com/kphutt/gdmutant/pull/417) (merged as
-  [#421](https://github.com/kphutt/gdmutant/pull/421)): the suite's work-count check missed a new
-  test's sleep hidden in a conditional expression. The test now uses a fake clock and never sleeps.
-- [#423](https://github.com/kphutt/gdmutant/pull/423): a failed drift check also skipped saving the
-  costs file, so every later sweep would fail. A stale costs file now warns for one sweep.
-- [#427](https://github.com/kphutt/gdmutant/pull/427): the hang-guard check passed when the guard
-  ran but timed no test call. That case now fails the check.
-- [#431](https://github.com/kphutt/gdmutant/pull/431): replacing a timing test left two retry
-  branches in the worker pool untested. A new test forces each timeout path at once.
-- [#440](https://github.com/kphutt/gdmutant/pull/440): a mutant caught by the type check would
-  be counted as pending, so two summaries would disagree. Both now share one definition of pending.
+and the PR's thread says which.
 
 ## Documentation
 
