@@ -48,7 +48,7 @@ Next ID: GM-188
 - GM-11: May an agent download the `demo-gif` artifact our own `demo.yml` built and put the GIF at the top of the README? Recommended: yes.
 - GM-14: May an agent post a "post your mutation score" thread and 4 to 6 `good first issue` issues, once you have read the drafts? Recommended: yes.
 - GM-89: May an agent start Godot on your machine for short live test runs? Recommended: yes, since each try otherwise waits on a full CI run.
-- GM-48: Say go or keep holding: timing the test suite on your own Windows machine. Its trigger fired, because the same suite in Windows CI went over its budget. Recommended: keep holding, since GM-187 fixed that from CI runs alone.
+- GM-48: Say go or keep holding: timing the test suite on your own Windows machine. Its trigger fired, because the same suite in Windows CI went over its budget. Recommended: keep holding, since GM-187 handles that from CI runs alone.
 
 ## Features
 
