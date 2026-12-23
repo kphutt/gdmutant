@@ -1,58 +1,81 @@
-#!/usr/bin/env python3
-"""Print `real-project.yml`'s figures as Markdown, for its job summary.
+"""Probe for GM-167, never merged: which GUT 9 releases write a report gdmutant cannot read."""
 
-Usage: python scripts/real_project_summary.py REPORT SECONDS DIRECTORY [DIRECTORY ...]
-The counts come from the JSON report's `status` fields. The parse failures come from the two
-functions gdmutant uses to expand a directory, so they name the files the run skipped.
-"""
-
-import argparse
 import json
-from collections import Counter
+import shutil
+import subprocess
+import sys
 from pathlib import Path
-from typing import Any
+from xml.etree import ElementTree
 
-from gdmutant.cli import _drop_unparseable, _gd_files_under
-from gdmutant.engine.merge import _DETECTED, _UNDETECTED
+GODOT_PROJECT = '''config_version=5
 
-#: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
-_CAUGHT = _DETECTED
-_SCORED = (*_DETECTED, *_UNDETECTED)
+[application]
+
+config/name="probe"
+config/features=PackedStringArray("4.4")
+'''
+SOURCE = "class_name Probe\nextends RefCounted\n\n\nstatic func less(a: int, b: int) -> bool:\n\treturn a < b\n"
+TESTS = {
+    "plain": "\tassert_true(Probe.less(1, 2), 'one is less')\n\tassert_false(Probe.less(2, 2), 'same')\n",
+    "marks": "\tassert_true(Probe.less(1, 2), 'a < b & c')\n\tassert_false(Probe.less(2, 2), 'b < b & c')\n",
+}
 
 
-def parse_failures(directories: list[str]) -> list[str]:
-    files = [path for directory in directories for path in _gd_files_under(Path(directory))[0]]
-    return [Path(path).as_posix() for path in _drop_unparseable(files)[1]]
-
-
-def summary(report: dict[str, Any], seconds: int, failures: list[str]) -> str:
-    statuses = Counter(m["status"] for entry in report["files"].values() for m in entry["mutants"])
-    if not statuses:
-        raise ValueError("the report holds no mutants, so the run measured nothing")
-    scored = sum(statuses[status] for status in _SCORED)
-    caught = sum(statuses[status] for status in _CAUGHT)
-    rate = f"{caught / scored * 100:.1f}%" if scored else "n/a"
-    return "\n".join(
-        [
-            "| Mutants | Kill rate | Wall-clock | Parse failures |",
-            "|---|---|---|---|",
-            f"| {statuses.total()} | {rate} ({caught} of {scored} scored) | {seconds} s "
-            f"| {len(failures)} |",
-            *(f"- `{path}`" for path in failures),
-        ]
+def run(*command: str, cwd: Path | None = None) -> tuple[int, str]:
+    done = subprocess.run(
+        command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=600
     )
+    return done.returncode, done.stdout + done.stderr
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("report", type=Path)
-    parser.add_argument("seconds", type=int)
-    parser.add_argument("directories", nargs="+")
-    args = parser.parse_args(argv)
-    report = json.loads(args.report.read_text(encoding="utf-8"))
-    print(summary(report, args.seconds, parse_failures(args.directories)))
-    return 0
+def main() -> None:
+    root = Path("probe").resolve()
+    print("| GUT | commit | message | report by itself | gdmutant exit | verdicts |")
+    print("|---|---|---|---|---|---|")
+    for tag in sys.argv[1:]:
+        clone = root / "gut" / tag
+        run("git", "clone", "-q", "--depth", "1", "-b", tag, "https://github.com/bitwes/Gut", str(clone))
+        sha = run("git", "rev-parse", "HEAD", cwd=clone)[1].strip()[:10]
+        for name, body in TESTS.items():
+            work = root / tag / name
+            (work / "test").mkdir(parents=True)
+            (work / "addons").mkdir()
+            shutil.copytree(clone / "addons" / "gut", work / "addons" / "gut")
+            (work / "project.godot").write_text(GODOT_PROJECT)
+            (work / "probe.gd").write_text(SOURCE)
+            head = "extends GutTest\n\n\nfunc test_less() -> void:\n"
+            (work / "test" / "test_probe.gd").write_text(head + body)
+            run("godot", "--headless", "--path", str(work), "--import")
+            # A failing run by itself: the report's text is what gdmutant would read for a kill.
+            (work / "probe.gd").write_text(SOURCE.replace("a < b", "a >= b"))
+            out = run(
+                "godot", "--headless", "--path", str(work), "-s", "addons/gut/gut_cmdln.gd",
+                "-gdir=res://test", "-gexit", "-gjunit_xml_file=res://alone.xml",
+            )[1]
+            (work / "probe.gd").write_text(SOURCE)
+            report = work / "alone.xml"
+            if not report.exists():
+                alone = "none written"
+                print(f"--- {tag} {name}\n{out[-2500:]}", file=sys.stderr)
+            else:
+                text = report.read_text(errors="replace")
+                try:
+                    ElementTree.fromstring(text)
+                    alone = "valid"
+                except ElementTree.ParseError as error:
+                    alone = f"not valid: {error}"
+                print(f"--- {tag} {name}\n{text[:1500]}", file=sys.stderr)
+            code, said = run(
+                "gdmutant", "run", "probe.gd", "--project", ".", "--runner", "gut",
+                "--tests", "res://test", "--json", "out.json", cwd=work,
+            )
+            print(f"--- gdmutant {tag} {name}\n{said[-2500:]}", file=sys.stderr)
+            verdicts: dict[str, int] = {}
+            if (work / "out.json").exists():
+                for file in json.loads((work / "out.json").read_text())["files"].values():
+                    for mutant in file["mutants"]:
+                        verdicts[mutant["status"]] = verdicts.get(mutant["status"], 0) + 1
+            print(f"| {tag} | {sha} | {name} | {alone} | {code} | {verdicts} |", flush=True)
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+main()
