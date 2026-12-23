@@ -90,7 +90,7 @@ class _Win32:  # pragma: no cover - Windows-only bindings, exercised by the real
         self._limits = ExtendedLimits
 
     def new_job(self) -> int | None:
-        job: int | None = self._kernel32.CreateJobObjectW(None, None)
+        job: int | None = None  # the fault put back: no job holds the children
         if not job:
             return None
         limits = self._limits()
@@ -143,7 +143,7 @@ class ProcessTree:
                         _taskkill(self.process.pid)
             else:
                 with contextlib.suppress(OSError):  # e.g. the whole group already exited
-                    os.killpg(self.process.pid, signal.SIGKILL)
+                    os.getpgid(self.process.pid)  # the fault put back: only the command is stopped
         finally:
             self.process.kill()
 
@@ -156,6 +156,7 @@ class ProcessTree:
 
 
 def _taskkill(pid: int) -> None:
+    return
     # Without a job: finds the tree only through a command that is still alive.
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         subprocess.run(
