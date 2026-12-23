@@ -5,7 +5,8 @@ Usage: python scripts/real_project_summary.py REPORT SECONDS DIRECTORY [DIRECTOR
            [--max-seconds-per-mutant LIMIT]
 The counts come from the JSON report's `status` fields. The parse failures come from the two
 functions gdmutant uses to expand a directory, so they name the files the run skipped.
-With a limit, it exits 1 when the run took longer than that per mutant, so a slower gdmutant shows.
+The time per mutant counts only the mutants that ran. With a limit, the script exits 1 when the run
+took longer than that per mutant, so a slower gdmutant shows.
 """
 
 import argparse
@@ -22,6 +23,8 @@ from gdmutant.engine.merge import _DETECTED, _UNDETECTED
 #: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
 _CAUGHT = _DETECTED
 _SCORED = (*_DETECTED, *_UNDETECTED)
+#: The statuses of mutants that no test run was started for, so they cost no time.
+_NOT_RUN = ("NoCoverage", "Ignored")
 
 
 def parse_failures(directories: list[str]) -> list[str]:
@@ -39,7 +42,11 @@ def _statuses(report: dict[str, Any]) -> Counter[str]:
 def seconds_per_mutant(report: dict[str, Any], seconds: int) -> float:
     if seconds <= 0:
         raise ValueError(f"a run can't take {seconds} s, so its time was not measured")
-    return seconds / _statuses(report).total()
+    statuses = _statuses(report)
+    ran = statuses.total() - sum(statuses[status] for status in _NOT_RUN)
+    if not ran:
+        raise ValueError("no mutant ran, so the run measured no time per mutant")
+    return seconds / ran
 
 
 def _limit(text: str) -> float:
@@ -56,7 +63,7 @@ def summary(report: dict[str, Any], seconds: int, failures: list[str]) -> str:
     rate = f"{caught / scored * 100:.1f}%" if scored else "n/a"
     return "\n".join(
         [
-            "| Mutants | Kill rate | Wall-clock | Per mutant | Parse failures |",
+            "| Mutants | Kill rate | Wall-clock | Per mutant run | Parse failures |",
             "|---|---|---|---|---|",
             f"| {statuses.total()} | {rate} ({caught} of {scored} scored) | {seconds} s "
             f"| {seconds_per_mutant(report, seconds):.2f} s | {len(failures)} |",
