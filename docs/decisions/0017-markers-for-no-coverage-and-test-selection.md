@@ -626,3 +626,77 @@ Looked at and not chosen:
 
 The tests are in `tests/test_coverage.py` (the run, and the saved baseline a `--shard` slice loads) and
 `tests/test_selection.py` (the reverse pass).
+
+## Amendment: a test that fails only in the marker run
+
+2026-12-22. A marker run stops when any test fails in it, because a failing test may have ended before
+a spot it reaches. The way on is `--coverage-analysis off`, which runs every mutant against the whole
+suite. One failing test can cost a large project everything this ADR saves.
+
+Decision: with `--coverage-analysis per-file`, a run goes on when the only problem in the marker run is
+failing tests. gdmutant treats each test file that failed as if it reached every spot. The rules:
+
+- A mutant some test reached runs the files that reach it, plus the failing files.
+- A mutant no test reached runs the failing files. It is not reported as "no coverage", because a
+  failing test might have reached it.
+- A mutant that ran the whole suite before still does.
+- If the marker run records no hit, every mutant runs the whole suite, as in the 2026-12-12 amendment.
+- When the forward pass had failing files, the reverse pass must fail the same ones. If it fails a
+  different set, or none, gdmutant stops selecting, and every mutant runs the whole suite.
+- When the forward pass was clean and only the reverse pass fails, nothing changes. gdmutant stops
+  selecting and keeps the forward pass's "no coverage" verdicts.
+- If the report doesn't name the file a failing test is in, the run stops as it does today.
+
+With `--coverage-analysis all`, no mutant can be called "no coverage" in such a run. The run goes on,
+and every mutant runs the whole suite. That needs no file name, so a runner that reports only an exit
+code goes on too.
+
+Whenever a run goes on this way, it prints a line that says what the failure costs. The line names the
+failing files, or says that the runner didn't name any.
+
+This is safe because a mutant always runs in an unmarked copy, where those tests pass. Adding files to
+a mutant's list can't lose a kill. The check that runs a killing set of files on unmutated code still
+applies, so a file that fails without a mutant can't add a false one. A lost or unreadable hits file, a runtime error, a
+different test count and the window rules still stop a run.
+
+Data: [study run 51213380682](https://github.com/kphutt/gdmutant/actions/runs/51213380682) tried five
+past bugs of gdUnit4, and all five stopped here. Each lost one test, `test_scan_test_directories`:
+
+| Bug | Tests lost | Test suite |
+|---|---|---|
+| 956bbffab8 | 1 of 1,732 | `GdUnitTestDiscovererTest` |
+| d269323e31 | 1 of 1,592 | `GdUnitTestDiscovererTest` |
+| 43df284fdf | 1 of 1,595 | `GdUnitTestDiscovererTest` |
+| 3eea231b96 | 1 of 1,377 | `GdUnitCommandHandlerTest` |
+| 49698786f5 | 1 of 1,402 | `GdUnitCommandHandlerTest` |
+
+A test of that name is the one [ADR-0018](0018-coverage-analysis-stays-off-by-default.md) traced. It
+checks the exact list of folders at the top of the project, and gdmutant's recorder adds one,
+`_gdmutant`. So gdmutant itself is the likely cause here, not a fault in the test. The study's logs
+print only the test's name, so that is an inference. It is less certain for the two
+`GdUnitCommandHandlerTest` rows.
+
+The study ran `--coverage-analysis all` with the command runner, which can't select test files. This
+decision would have let those five runs finish, but no faster than with coverage analysis off. The
+saving needs `per-file` and a runner that reports test files.
+
+With coverage analysis off, one mutant took 3 minutes there on two of the bugs
+([run 49167070237](https://github.com/kphutt/gdmutant/actions/runs/49167070237)).
+
+Cost accepted: the failing files run for every mutant, and no mutant reads "no coverage" in such a run.
+Those mutants read "survived", which scores the same. Nobody has measured the time this saves on
+gdUnit4. Revisit: when the build measures it, or when a user reports a run made slow by this.
+
+Looked at and not chosen:
+
+- **Keep the stop.** It is safe, but the user gets nothing from coverage analysis. The test may have
+  nothing wrong with it, as above.
+- **Keep the recorder's folder from failing such a test.** This would remove the likely cause in the
+  table and keep the "no coverage" verdicts. It isn't enough alone. In ADR-0018, marking gdUnit4's whole
+  source tree still failed three other tests with that test file removed. Nobody has tried a place for
+  the recorder that a folder listing doesn't show. It can be added later without changing these rules.
+- **Go on and trust what the failing test recorded before it failed.** It could call a line
+  "no coverage" when a test reaches it.
+- **Leave the failing test out of the run.** A mutant only that test catches would read as survived.
+
+Nothing is built yet. GM-177 builds it.
