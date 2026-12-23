@@ -141,7 +141,7 @@ def test_report_json_survivor_carries_the_gap_risk_start_narrative() -> None:
         "Your tests can't tell 'needs both' from 'needs either.' A change that loosens or tightens "
         "this guard would pass every test."
         "\n\n"
-        "Add a test where exactly one side is true and the other false, and assert the outcome."
+        "Add a test where exactly one of `a > b` and `a < b` is true, and assert the outcome."
     )
 
 
