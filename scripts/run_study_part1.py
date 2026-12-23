@@ -401,15 +401,16 @@ def whole(
     folders = older_folders(project, clone, commit, folder)
     wanted = work / "before-tests.json"
     result: Mutant = {"before_tests": passing(project, folder, folders, wanted)}
+    # GM-169 probe: only the line whose mutants loop without end while they fill an array.
+    name = "addons/gdUnit4/src/core/parameters/GdCallableParameterSetResolver.gd"
+    line = (folder / name).read_text(encoding="utf-8").split("\n")[96]
+    if line.strip() != "i += 1":
+        raise CannotRun(f"line 97 is {line!r}")
+    lines = write_lines(folder, {name: {97}}, work / "lines.json")
     mutants, result["reach_known"] = mutate_marked(
-        project,
-        folder,
-        changed_files(project, clone, commit),
-        wanted,
-        out / "file.json",
-        "--shard",
-        shard,
+        project, folder, [name], wanted, out / "file.json", lines=lines
     )
+    result["mutants"] = mutants
     counts = Counter((mutant["file"], mutant["status"]) for mutant in mutants)
     result["counts"] = {f"{name} {status}": n for (name, status), n in sorted(counts.items())}
     result["survivors"] = sum(mutant["status"] in MISSED for mutant in mutants)

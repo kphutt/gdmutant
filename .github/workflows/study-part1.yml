@@ -44,7 +44,7 @@ jobs:
       # caches and those of a pull request's base branch, and the release reads its tag's. So this
       # runs from one branch that nothing else uses. Never open a pull request against it.
       - name: Refuse to run from anywhere but study-run
-        if: ${{ github.ref != 'refs/heads/study-run' }}
+        if: ${{ github.ref != 'refs/heads/measure/gm169-memory' }}
         run: |
           echo "::error::Push the commit to the study-run branch, and run this with --ref study-run"
           exit 1
@@ -58,14 +58,15 @@ jobs:
           PROJECT: ${{ inputs.project }}
           PART: ${{ inputs.part }}
         run: |
-          matrix=$(python3 scripts/run_study_part1.py plan docs/data/study-pilot.csv "$PROJECT" "$PART")
+          matrix=$(python3 scripts/run_study_part1.py plan docs/data/study-pilot.csv "$PROJECT" "$PART" |
+            python3 -c 'import json,sys; jobs=json.load(sys.stdin)["include"]; print(json.dumps({"include":[j for j in jobs if j["name"]=="gdUnit4-956bbffab8-file-1"]}))')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   run:
     name: ${{ matrix.name }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -104,6 +105,7 @@ jobs:
         run: |
           git clone --quiet --bare "https://github.com/$PROJECT" clone.git
           mkdir work results
+          python3 gdmutant/scripts/memory_watch.py &
           # gdUnit4 needs a screen, so this gives it a virtual one. SHARD is empty for the first part.
           xvfb-run --auto-servernum gdmutant/.venv/bin/python gdmutant/scripts/run_study_part1.py "$PART" "$PROJECT" "$COMMIT" "$FIX_GODOT" clone.git work results ${SHARD:+"$SHARD"}
 
