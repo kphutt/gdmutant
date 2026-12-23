@@ -3708,8 +3708,11 @@ def test_a_second_ctrl_c_while_waiting_still_waits_for_every_worker(
     monkeypatch.setattr(loop_mod, "stop_running_commands", stop_once_interrupted)
     worker = Worker()
     stop = threading.Event()
-    with pytest.raises(interrupt):
+    # Both kinds are caught here: a KeyboardInterrupt that got past this line would stop pytest
+    # itself (exit 2), and a sweep would file the mutant that caused it as interrupted, not killed.
+    with pytest.raises((KeyboardInterrupt, SystemExit)) as raised:
         returns_in_time(lambda: loop_mod._join_workers([worker], stop))  # type: ignore[list-item]
+    assert raised.type is interrupt
     assert not worker.alive, "the wait ended before the worker did"
     assert stop.is_set()
     assert len(stops) == 3  # after each of the two Ctrl-Cs, and again after the interrupted stop

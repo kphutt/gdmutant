@@ -156,7 +156,7 @@ jobs:
           if-no-files-found: ignore
 
       # --- Path filter: does this PR touch anything the real-Godot self-tests could care about? ----
-      # Consumed by both self-test worker jobs below via `needs.secret-scan.outputs.godot`.
+      # Consumed by every self-test worker job below via `needs.secret-scan.outputs.godot`.
       # "Godot-relevant" = source, tests, the corpus fixture, every script the worker jobs run
       # (the addon installers and the gdUnit4 clone builder), locked deps, or this workflow file
       # itself. A docs-only PR (README, ROADMAP, decisions/) changes none of these, so the heavy
@@ -670,3 +670,85 @@ jobs:
       # stdout/stderr, so a red run is diagnosable from this log alone.
       - name: Live self-test (real Godot + GUT)
         run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py -k gut -v --no-cov
+
+  # --- Live self-tests on Windows --------------------------------------------------------------
+  # The live tests of the two workers above, on Windows. They start and close a real Godot there, but
+  # they do not cover a mutant that times out (#365): no live test hangs a real Godot yet. One job
+  # per part, so the slowest part sets the wait and a red job names what broke. Godot 4.7.2 only:
+  # the older version is covered on Linux.
+  #
+  # NOT a required check yet, and it has no gate job of its own: it runs beside the required ones
+  # until its record shows it doesn't fail by chance.
+  selftest-windows:
+    name: Self-test on Windows
+    # Same path filter as the Linux workers.
+    needs: secret-scan
+    if: needs.secret-scan.outputs.godot == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [GdUnit4, GUT, parallel determinism]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job never uses git creds — don't leave them on the runner
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Set up Godot
+        uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      # The `godot` the action puts on PATH is a link with no `.exe`, which Windows can't start from
+      # Python. So this checks the program itself, and hands its path to the test step.
+      - name: Godot smoke check
+        env:
+          WANT: 4.7.2
+        run: |
+          exe="$HOME/godot/Godot_v${WANT}-stable_win64.exe"
+          got="$("$exe" --version)"
+          echo "$exe --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::$exe is $got, not $WANT"; exit 1 ;;
+          esac
+          echo "GDMUTANT_GODOT=$(cygpath -w "$exe")" >> "$GITHUB_ENV"
+
+      # Downloads each time (no cache), then checks the tree hash like every other install.
+      - name: Install the test addon (pinned commit + tree-hash verified)
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            GUT) python scripts/install_gut.py ;;
+            *) python scripts/install_gdunit4.py ;;
+          esac
+
+      - name: Live self-test (Windows)
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            GdUnit4) uv run pytest tests/test_selftest_live.py -v --no-cov ;;
+            GUT) uv run pytest tests/test_selftest_live.py -k gut -v --no-cov ;;
+            "parallel determinism") uv run pytest tests/test_selftest_parallel_determinism.py -v --no-cov ;;
+            *) echo "::error::no tests are named for the part $PART"; exit 1 ;;
+          esac
