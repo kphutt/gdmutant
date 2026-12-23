@@ -102,19 +102,20 @@ verdict from the sweep, and `scripts/check_mutmut_stats.py` counts it as not kil
 killed / (killed + survived + pending), printed as "at least" with the pending count beside it, and
 no number from such a sweep goes into the notes, the README or a badge. It counts pending from the
 `.meta` files beside the stats file, and fails with no score when they hold a different number of
-mutants than the stats file counts. With nothing pending or interrupted, that is
-killed / (killed + survived) ([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A
-mutant whose test run is interrupted (pytest exit 2, which mutmut calls "check was interrupted by user") also counts as
-not killed, because no test failed. The summary names it, and it does not fail the sweep: the one
-mutant seen to do this, in the code that joins the worker threads, was killed in other sweeps of the
-same code. The script also fails the sweep when more mutants timed out than the cap in its `TIMEOUTS_LOG` (3 today), naming each one
-([speed.md](speed.md#the-guards-that-keep-it-fast)). A pull request never gets a
-sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
-review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
-Only a push to `main` (a change that already landed) can trigger the full sweep, and even then only
-if that diff touches `gdmutant/`, `tests/`, `corpus/`, `pyproject.toml`, or `uv.lock`. Those are the
-only paths that can move the score at all. Every other push or PR gets a plain `pytest` run instead,
-which still catches a doc file (`also_copy` in `pyproject.toml`) breaking a test that reads it.
+mutants than the stats file counts. With nothing pending or interrupted, that is killed / (killed +
+survived) ([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A mutant whose
+test run is interrupted (pytest exit 2, which mutmut calls "check was interrupted by user") also
+counts as not killed, because no test failed. The summary names it, and it does not fail the sweep:
+the one mutant seen to do this, in the code that joins the worker threads, was killed in other
+sweeps of the same code. The script also fails the sweep when more mutants timed out than the cap in
+its `TIMEOUTS_LOG` (3 today), naming each one ([speed.md](speed.md#the-guards-that-keep-it-fast)). A
+pull request never gets a sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed
+to repeatedly during review, and paying that cost on every push for a number that mostly doesn't
+move isn't worth it. Only a push to `main` (a change that already landed) can trigger the full
+sweep, and even then only if that diff touches `gdmutant/`, `tests/`, `corpus/`, `pyproject.toml`,
+or `uv.lock`. Those are the only paths that can move the score at all. Every other push or PR gets a
+plain `pytest` run instead, which still catches a doc file (`also_copy` in `pyproject.toml`)
+breaking a test that reads it.
 
 A mutant that hangs one test no longer holds a worker for mutmut's whole limit, which grows with
 how many tests reach the function (11 minutes for one of them). Inside mutmut's run of a mutant,
