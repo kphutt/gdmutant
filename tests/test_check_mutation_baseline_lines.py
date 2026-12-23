@@ -207,6 +207,29 @@ def test_a_tracked_file_gets_its_changed_lines_from_one_diff_against_the_merge_b
     assert "core.quotepath=off" in git.diff_calls[0]
 
 
+def test_only_the_changed_lines_of_a_script_are_read_from_the_diff(tmp_path: Path) -> None:
+    git = _Git([], ["scripts/s.py", "scripts/t.py"], _diff("scripts/s.py", "@@ -4 +4 @@"))
+    asked: list[list[str]] = []
+
+    def lines(args: list[str]) -> list[str]:
+        asked.append(args)
+        return git.lines(args)
+
+    with (
+        mock.patch.object(baseline, "_git_lines", side_effect=lines),
+        mock.patch.object(baseline, "_git_text", side_effect=git.text),
+    ):
+        got = baseline.changed_line_ranges(["scripts/s.py", "scripts/t.py"])
+    assert got == {"scripts/s.py": [[4, 4]], "scripts/t.py": []}
+    # Both listings and the diff are limited to the covered folders, so a script is read and
+    # tests/ never is.
+    folders = list(baseline.MUTATED_FOLDERS)
+    listings = [a for a in asked if a[0] == "ls-files"]
+    assert len(listings) == 2
+    for call in [*listings, git.diff_calls[0]]:
+        assert call[call.index("--") + 1 :] == folders
+
+
 def test_a_file_with_a_lone_cr_is_kept_whole_because_poodle_counts_lines_differently(
     tmp_path: Path,
 ) -> None:
@@ -653,6 +676,43 @@ def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
 
     got = baseline.changed_line_ranges(["gdmutant/m.py"])
     assert got == {"gdmutant/m.py": [[3, 3], [5, 5], [9, 9]]}
+
+
+def test_real_git_finds_a_changed_script_from_each_source_and_no_ignored_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The other tests answer in git's place, so a wrong flag or ref in a git call passes them."""
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        monkeypatch.setenv(name, os.devnull)
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (tmp_path / ".gitignore").write_text("scripts/ignored.py\n", "utf-8")
+    (scripts / "edited.py").write_text("x = 1\n", "utf-8")
+    (scripts / "same.py").write_text("x = 1\n", "utf-8")
+    _real_git("init", "-q", "-b", "main", cwd=tmp_path)
+    _real_git("add", ".", cwd=tmp_path)
+    _real_git("commit", "-q", "-m", "base", cwd=tmp_path)
+    (scripts / "committed.py").write_text("x = 1\n", "utf-8")
+    _real_git("add", ".", cwd=tmp_path)
+    _real_git("commit", "-q", "-m", "work", cwd=tmp_path)
+    (scripts / "edited.py").write_text("x = 2\n", "utf-8")
+    (scripts / "untracked.py").write_text("x = 1\n", "utf-8")
+    (scripts / "ignored.py").write_text("x = 1\n", "utf-8")
+    # Read through git's own environment, so this process never changes directory.
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    monkeypatch.setattr(baseline, "Path", lambda name: tmp_path / name)
+
+    assert baseline.changed_gdmutant_files("HEAD~1") == [
+        "scripts/committed.py",
+        "scripts/edited.py",
+        "scripts/untracked.py",
+    ]
+    # Git does not list an ignored file, so the check can't tell its changed lines: whole file.
+    assert baseline.changed_line_ranges(["scripts/ignored.py"]) == {"scripts/ignored.py": None}
 
 
 def test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads(

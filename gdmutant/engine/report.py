@@ -281,7 +281,9 @@ def console_summary(run: MutationRun) -> str:
     ]
     lines += _budget_lines(run)
     lines += _time_lines(run)
-    if run.coverage_analysis or run.no_coverage:
+    if run.coverage_unknown:
+        lines.append(f"  no coverage: not reported, {run.coverage_unknown}")
+    elif run.coverage_analysis or run.no_coverage:
         lines.append(f"  no coverage: {run.no_coverage}  (no test reaches it, scored as survived)")
     if run.coverage_analysis:
         lines += _selection_lines(run)
@@ -533,17 +535,24 @@ def _self_check_lines(run: MutationRun) -> list[str]:
 
 
 def unreached_survivors_pointer(run: MutationRun) -> str | None:
-    """The one line a run's summary ends its survivors with when coverage analysis was off, or
-    ``None`` when it does not apply (docs/decisions/0018, the improvement it left unbuilt).
+    """The one line a run's summary ends its survivors with when coverage analysis was off or
+    could not tell, or ``None`` when it does not apply (docs/decisions/0018, the improvement it left
+    unbuilt).
 
     With the analysis off, a mutant on a line no test reaches is reported as a survivor, so some
     survivors may need a first test rather than a sharper assertion, and nothing in the run says
     which. ``--coverage-analysis all`` names those apart. It is a pointer, not a measurement: it
     does not say how many. Both settings that turn the analysis on (`all` and `per-file`) report
-    the unreached lines as `no coverage`, so neither needs it. The test for "on" is the one the
-    summary's no-coverage count uses, so a run whose flag was dropped but which holds no-coverage
-    mutants is treated as on. One function serves the console summary and the Markdown job
-    summary, so the two cannot word it differently."""
+    the unreached lines as `no coverage`, so neither needs it, unless the marker run could not tell
+    (`MutationRun.coverage_unknown`). Then the line says why, and points at no setting. The test for
+    "on" is the one the summary's no-coverage count uses, so a run whose flag was dropped but which
+    holds no-coverage mutants is treated as on. One function serves the console
+    summary and the Markdown job summary, so the two cannot word it differently."""
+    if run.survivors and run.coverage_unknown:
+        return (
+            "Some of these survivors may be lines no test reaches. "
+            f"This run could not tell the two apart: {run.coverage_unknown}."
+        )
     if not run.survivors or run.coverage_analysis or run.no_coverage:
         return None
     return (
@@ -656,11 +665,13 @@ def job_summary_markdown(
         f"{run.ignored} ignored · {run.invalid} invalid · {run.errors} error"
         + (
             f" · **{run.no_coverage} no coverage**"
-            if run.coverage_analysis or run.no_coverage
+            if (run.coverage_analysis or run.no_coverage) and not run.coverage_unknown
             else ""
         ),
         "",
     ]
+    if run.coverage_unknown:
+        out += [f"No coverage: not reported, {run.coverage_unknown}.", ""]
     if run.uncovered:
         out += [
             f"### No coverage ({len(run.uncovered)})",

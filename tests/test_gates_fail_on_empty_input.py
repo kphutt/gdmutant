@@ -72,11 +72,12 @@ def test_baseline_gate_passes_when_there_is_nothing_to_mutate() -> None:
         assert baseline.main([]) == 0
 
 
-def test_baseline_gate_fails_when_counting_mutants_errors() -> None:
+@pytest.mark.parametrize("path", ["gdmutant/x.py", "scripts/x.py"])
+def test_baseline_gate_fails_when_counting_mutants_errors(path: str) -> None:
     boom = subprocess.CalledProcessError(1, ["poodle"], output="", stderr="boom")
     with (
-        mock.patch.object(baseline, "changed_gdmutant_files", return_value=["gdmutant/x.py"]),
-        mock.patch.object(baseline, "changed_line_ranges", return_value={"gdmutant/x.py": None}),
+        mock.patch.object(baseline, "changed_gdmutant_files", return_value=[path]),
+        mock.patch.object(baseline, "changed_line_ranges", return_value={path: None}),
         mock.patch.object(baseline, "count_mutants_per_file", side_effect=boom),
     ):
         assert baseline.main([]) != 0
@@ -402,7 +403,11 @@ def test_hardening_cannot_derive_required_checks_from_empty_workflow_files(
 
 
 def test_hardening_exits_nonzero_without_the_gh_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_call(*_args: object, **_kwargs: object) -> tuple[bool, str]:
+        raise AssertionError("called gh, which can change the live repository's settings")
+
     monkeypatch.setattr(harden_github.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(harden_github, "_gh", no_call)
     assert harden_github.main([]) != 0
 
 

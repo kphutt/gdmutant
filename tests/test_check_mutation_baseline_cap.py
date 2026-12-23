@@ -17,6 +17,7 @@ import importlib.util
 import os
 import sys
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -268,6 +269,62 @@ def test_uncommitted_and_untracked_changes_are_mutated_too(
     assert set(found) == {str(committed), str(dirty), str(brand_new)}
 
 
+def _git_over(root: Path, by_source: dict[str, list[str]]) -> Any:
+    """A stand-in for `_git_lines` that, like git, keeps only the paths under the named folders.
+    Each of the three sources names its own files, so one that stops asking for a folder loses
+    its file. It answers with absolute paths, so no test has to change directory."""
+
+    def fake_git(args: list[str]) -> list[str]:
+        folders = args[args.index("--") + 1 :]
+        if "--others" in args:
+            source = "untracked"
+        elif any("..." in arg for arg in args):
+            source = "committed"
+        else:
+            source = "uncommitted"
+        return [
+            str(root / f)
+            for f in by_source[source]
+            if any(f.startswith(folder + "/") for folder in folders)
+        ]
+
+    return fake_git
+
+
+def test_a_changed_script_is_selected_from_each_source_and_tests_or_docs_are_not(
+    tmp_path: Path,
+) -> None:
+    by_source = {
+        "committed": ["scripts/c.py", "gdmutant/c.py", "tests/c.py", "docs/c.py"],
+        "uncommitted": ["scripts/u.py", "scripts/notes.md", "tests/u.py"],
+        "untracked": ["scripts/n.py", "docs/n.py"],
+    }
+    for names in by_source.values():
+        for name in names:
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    fake = _git_over(tmp_path, by_source)
+    with mock.patch.object(check_mutation_baseline, "_git_lines", side_effect=fake):
+        found = check_mutation_baseline.changed_gdmutant_files()
+    # A .py file under each covered folder, from every source; not a non-Python file, and not
+    # tests/ or docs/.
+    assert sorted(found) == sorted(
+        str(tmp_path / f) for f in ("scripts/c.py", "gdmutant/c.py", "scripts/u.py", "scripts/n.py")
+    )
+
+
+def test_the_nothing_to_mutate_message_names_every_covered_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with mock.patch.object(check_mutation_baseline, "changed_gdmutant_files", return_value=[]):
+        assert check_mutation_baseline.main([]) == 0
+    assert "no gdmutant/ or scripts/ .py files changed" in capsys.readouterr().out
+
+
+def test_the_covered_folders_are_gdmutant_and_scripts() -> None:
+    assert check_mutation_baseline.MUTATED_FOLDERS == ("gdmutant", "scripts")
+
+
 def test_a_file_named_by_two_sources_is_mutated_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -349,6 +406,31 @@ def test_the_poodle_run_sets_no_variable_to_an_empty_value(
     added = {k: v for k, v in captured["env"].items() if os.environ.get(k) != v}
     assert added, "the poodle run adds its own variables"
     assert [k for k, v in added.items() if v == ""] == []
+
+
+def test_the_poodle_run_never_gets_the_callers_github_login(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Some scripts change live repository settings through `gh`, and a mutant can drop the guard
+    that keeps a test away from it. `gh` uses GH_TOKEN before a stored login, so that one wins."""
+    monkeypatch.setenv("GH_TOKEN", "the caller's own")
+    seen: list[dict[str, str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> mock.Mock:
+        seen.append(kwargs["env"])
+        return mock.Mock(returncode=0, stdout="")
+
+    src = tmp_path / "one.py"
+    src.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(check_mutation_baseline, "changed_gdmutant_files", lambda: [str(src)])
+    monkeypatch.setattr(
+        check_mutation_baseline, "count_mutants_per_file", lambda files, **kw: {str(src): 1}
+    )
+    monkeypatch.setattr(check_mutation_baseline.subprocess, "run", fake_run)
+
+    check_mutation_baseline.main([])
+
+    assert seen[-1]["GH_TOKEN"] == "no-github-access-in-a-mutation-trial"
 
 
 def test_the_poodle_run_goes_through_uv_run_so_its_pytest_comes_from_the_project(
