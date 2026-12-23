@@ -49,6 +49,7 @@ from gdmutant.engine.coverage import (
     Marker,
     build_map,
     clean_run_problems,
+    failed_files,
     lost_hits_problems,
     read_hits,
     self_check_sample,
@@ -1684,8 +1685,8 @@ def _reverse_pass(
         # Checked before the general rules, so the one failure with a way forward is not reported
         # as the generic "not every test passed". Only tests failing means order dependence; a
         # script error or a lost hits file in the same pass still stops the run below.
-        failing = [suite.name for suite in result.suites if suite.failed]
-        named = f" ({', '.join(sorted(failing))})" if failing else ""
+        failed = failed_files(result)
+        named = f" ({failed})" if failed else ""
         if progress is not None:
             progress(
                 f"coverage: {result.failures + result.errors} tests failed when the same files "

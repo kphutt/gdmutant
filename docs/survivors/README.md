@@ -143,7 +143,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 **Why it survived:** `and` and `or` return the same result except when the two operands disagree (one true, one false). No test exercised that case, so the connective is unchecked.
 
-**How to kill it:** add a test where exactly one side is true and the other false, and assert the outcome. That is the only input that distinguishes `and` from `or`.
+**How to kill it:** add a test where exactly one side is true and the other false, and assert the outcome. That is the only input that distinguishes `and` from `or`. The survivor's `start` line names the two sides when gdmutant can read them.
 
 **Equivalent mutant?** If one operand can never be false (or never true) at this point, `and` and `or` are equivalent and the survivor is legitimate.
 
@@ -153,7 +153,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 **Why it survived:** which pair was swapped decides what your tests are missing. `>` against `>=`, or `<` against `<=`, differ on exactly one input, when the two sides are equal, and no test checks this line with equal operands. `==` against `!=` is the other case: those two are opposites and disagree on every input, so a survivor there means nothing your tests assert reads this comparison at all.
 
-**How to kill it:** add a test that reaches this line with two equal operands (a value compared to itself) and assert the result you intend. Equal operands separate every swap this operator makes, the boundary pair and the equality pair alike, so that one test kills any of them.
+**How to kill it:** add a test that reaches this line with two equal operands (a value compared to itself) and assert the result you intend. The survivor's `start` line names the two operands when gdmutant can read them. Equal operands separate every swap this operator makes, the boundary pair and the equality pair alike, so that one test kills any of them.
 
 **Equivalent mutant?** Rare here. A boundary swap is one when the equal case is genuinely unreachable (e.g. the two operands can never be equal by construction). An `==` against `!=` swap disagrees on every input, so it is one only when nothing observable depends on the comparison at all.
 

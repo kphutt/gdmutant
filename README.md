@@ -120,8 +120,8 @@ Output, shortened (`...` marks the cut):
   risk   Your tests can't tell 'needs both' from 'needs either.' A change
          that loosens or tightens this guard would pass every test.
 
-  start  Add a test where exactly one side is true and the other false,
-         and assert the outcome.
+  start  Add a test where exactly one of `alive` and `not stunned` is
+         true, and assert the outcome.
 
   more   https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean
 ──────────────────────────────────────────────────────────────────────────
