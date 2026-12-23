@@ -49,9 +49,11 @@ from gdmutant.engine.coverage import (
     Marker,
     build_map,
     clean_run_problems,
-    failed_files,
+    failed_names,
+    listed_files,
     lost_hits_problems,
     read_hits,
+    runnable_failed_files,
     self_check_sample,
     uncovered,
     window_problems,
@@ -306,12 +308,15 @@ class MutationRun:
     selected mutant's count is a share of, and ``0`` when nothing measured it. `order_dependent` is
     how many marked spots the two marker passes disagreed about, each of which runs everything.
     `order_coupled_sets` names the sets of test files that turned out not to pass unmutated.
+    `coverage_unknown` is why the marker run could not tell which code no test reaches, and empty
+    when it could. The summary gives that reason in place of a count of zero.
     """
 
     outcomes: tuple[MutantOutcome, ...]
     coverage_analysis: bool = False
     test_files: int = 0
     order_dependent: int = 0
+    coverage_unknown: str = ""
     #: Every set of test files that did not pass on the unmutated project, so no kill from it was
     #: believed. Named in the summary, because the fix is to that suite, not to the mutated code.
     order_coupled_sets: tuple[tuple[str, ...], ...] = ()
@@ -1336,9 +1341,11 @@ class _FileCoverage:
     """Coverage analysis's decisions for one file's mutants, by index into its mutant list.
 
     Only indexes that differ from `WHOLE_SUITE` are held, so an ordinary mutant costs nothing.
+    `unknown` is `MutationRun.coverage_unknown`, the same for every file of a run.
     """
 
     plans: Mapping[int, MutantPlan]
+    unknown: str = ""
 
     def plan(self, index: int) -> MutantPlan:
         """What to do with the mutant at `index`."""
@@ -1493,15 +1500,16 @@ def _classification(
         classified = _saved_classification(project_dir, files, saved, coverage)
         if progress is not None:
             progress("using the saved coverage map, so the marker run does not run again ...")
+            _say_failing(classified, progress)
         return rel, classified
     if not any(mutants for _, mutants in files.values()):
         # With no mutant there is no marker to place and nothing to say about any, so this ends
         # as the same run with coverage analysis off would.
         if progress is not None:
             progress("coverage: there are no mutants, so the marker run does not run ...")
-        return rel, _whole_suite(files)
+        return rel, _whole_suite(files, failing=None)
     assert marker is not None and isinstance(runner, MarkerRunnable)  # `_coverage_refusals`
-    return rel, _coverage_pass(
+    classified = _coverage_pass(
         project_dir,
         rel,
         files,
@@ -1510,6 +1518,30 @@ def _classification(
         baseline_tests,
         progress,
         per_file=coverage is CoverageAnalysis.PER_FILE,
+    )
+    if progress is not None:
+        _say_failing(classified, progress)
+    return rel, classified
+
+
+def _say_failing(classified: _Classified, progress: Callable[[str], None]) -> None:
+    """Say what tests that failed only in the marker run cost this run, when any did."""
+    if classified.failing is None:
+        return
+    where = (
+        f"in {listed_files(classified.failing)}"
+        if classified.failing
+        else "in files the runner did not name"
+    )
+    cost = (
+        "Every mutant runs those files too"
+        if classified.selecting
+        else "Every mutant runs the whole suite"
+    )
+    progress(
+        f"coverage: tests that pass without markers failed in the marker run, {where}. A failing "
+        "test may stop before code it reaches, so gdmutant cannot tell which code no test "
+        f"reaches. {cost}, and none is reported as no coverage."
     )
 
 
@@ -1552,6 +1584,7 @@ def _saved_classification(
         selecting=found.selecting,
         test_files=found.test_files,
         order_dependent=found.order_dependent,
+        failing=found.failing,
     )
 
 
@@ -1612,6 +1645,11 @@ def _require_clean(problems: Sequence[str], which: str) -> None:
     )
 
 
+def _only_tests_failed(result: SuiteResult, problems: Sequence[str]) -> bool:
+    """Whether failing tests are all that is wrong with a marker pass, given its `problems`."""
+    return result.failed and len(problems) == 1
+
+
 @dataclass(frozen=True)
 class _RunCoverage:
     """Coverage analysis's decisions for a whole run.
@@ -1635,7 +1673,9 @@ class _Classified:
     the test files that reach a mutant, for each mutant whose files can be trusted. `selecting` is
     whether a per-file map was built at all, `test_files` how many test files the suite has, and
     `order_dependent` the spots the two marker passes disagreed about. Without a per-file map those
-    two are 0 and empty. Every field is given each time, so neither source can leave one out.
+    two are 0 and empty. `failing` is ``None`` unless tests failed in the forward marker pass and
+    the run went on. Then it names their files, or is empty when the runner named none, and no
+    mutant is missed. Every field is given each time, so neither source can leave one out.
 
     One shape for both sources of the answer, a marker run (`_coverage_pass`) and a saved map
     (`_saved_classification`), so everything after it (`_plans`) cannot tell them apart.
@@ -1647,6 +1687,7 @@ class _Classified:
     selecting: bool
     test_files: int
     order_dependent: frozenset[int]
+    failing: tuple[str, ...] | None
 
 
 def _reverse_pass(
@@ -1656,6 +1697,7 @@ def _reverse_pass(
     forward: Hits,
     baseline_tests: int,
     progress: Callable[[str], None] | None,
+    failing: tuple[str, ...] | None,
 ) -> Hits | None:
     """The second marker pass, the same files in the opposite order, or ``None`` to stop selecting.
 
@@ -1669,6 +1711,10 @@ def _reverse_pass(
     which need only that pass, and runs every other mutant against the whole suite as before.
     Everything else a marker pass can get wrong is still an error, exactly as in the forward pass.
 
+    `failing` is the test files that failed in the forward pass, or ``None`` when it was clean. When
+    given, this pass must fail the same files. Any other set means the failure depends on the order
+    the files run in, so the answer is ``None`` too, and the caller keeps no "no coverage" verdict.
+
     One more thing only this pass can check: that the runner ran the files it was given, and only
     those, in the order it was given them. That is also answered with ``None``, for the same
     reason.
@@ -1681,11 +1727,11 @@ def _reverse_pass(
         lambda: runner.run_markers_files(str(copy), asked),
         _REVERSE,
     )
-    if result.failed and not isinstance(hits, HitsUnreadable):
+    if failing is None and result.failed and not isinstance(hits, HitsUnreadable):
         # Checked before the general rules, so the one failure with a way forward is not reported
         # as the generic "not every test passed". Only tests failing means order dependence; a
         # script error or a lost hits file in the same pass still stops the run below.
-        failed = failed_files(result)
+        failed = listed_files(failed_names(result))
         named = f" ({failed})" if failed else ""
         if progress is not None:
             progress(
@@ -1695,18 +1741,28 @@ def _reverse_pass(
                 "select tests for this run. It still reports the mutants no test reaches."
             )
         return None
-    _require_clean(
-        [
-            *clean_run_problems(result, baseline_tests, hits),
-            *(
-                [*lost_hits_problems(hits), *window_problems(hits, result)]
-                if not isinstance(hits, HitsUnreadable)
-                else []
-            ),
-        ],
-        _REVERSE,
-    )
-    assert not isinstance(hits, HitsUnreadable)  # _require_clean raises on that
+    problems = [
+        *clean_run_problems(result, baseline_tests, hits),
+        *(
+            [*lost_hits_problems(hits), *window_problems(hits, result)]
+            if not isinstance(hits, HitsUnreadable)
+            else []
+        ),
+    ]
+    if not (failing is not None and _only_tests_failed(result, problems)):
+        _require_clean(problems, _REVERSE)
+    assert not isinstance(hits, HitsUnreadable)  # one of `problems`, so it raised
+    if failing is not None and runnable_failed_files(result, hits) != failing:
+        if progress is not None:
+            now = listed_files(failed_names(result))
+            if not now:
+                now = "files the runner did not name" if result.failed else "no file"
+            progress(
+                f"coverage: tests failed in {listed_files(failing)} in the first marker run, and "
+                f"in {now} when the same files ran in the opposite order. The failures depend on "
+                "the order the files run in, so gdmutant will not select tests for this run."
+            )
+        return None
     if hits.files != asked:
         # The reverse pass is the one place gdmutant can tell whether a runner really runs the test
         # files it is given, and only those, because it is the one pass whose expected answer is
@@ -1716,11 +1772,12 @@ def _reverse_pass(
         # happen. Found on a real project whose test framework reads a config file naming its test
         # directories, which it adds to whatever it is told on the command line.
         if progress is not None:
+            kept = "It still reports the mutants no test reaches. " if failing is None else ""
             progress(
                 f"coverage: the runner was asked for {len(asked)} test files in a set order and "
                 f"ran {len(hits.files)} in another, so it does not run only the test files it is "
                 "given. Running fewer tests for a mutant would change nothing, so gdmutant will "
-                "not select tests for this run. It still reports the mutants no test reaches. "
+                f"not select tests for this run. {kept}"
                 "A test framework that reads its own configuration file is the usual cause: check "
                 "whether it names test directories of its own there."
             )
@@ -1748,12 +1805,17 @@ def _coverage_pass(
 
     Stops the run with `CoverageRunFailed` unless every clean-run rule holds
     (`engine.coverage.clean_run_problems`, plus `engine.coverage.window_problems` when selecting),
-    listing each one that failed. When no mutant could take a marker, the suite does not run on the
-    copy, and every mutant runs the whole suite. When a clean run records no hit, every mutant runs
-    the whole suite too: no test reaching the marked lines and a recorder that never ran look the
-    same, and running everything gives the right verdict in both cases. The copy is deleted before
-    this returns unless something still holds a file in it (`_scratch_dir`), and the project itself
-    is never touched.
+    listing each one that failed. One exception: when failing tests are the only problem, the run
+    goes on, because each file that failed is then run for every mutant as if it reached every spot.
+    That needs the failing files' names, so with `per_file` a failure the report puts in no file
+    still stops the run. With `per_file` off every mutant runs the whole suite, which needs no name.
+    Either way no mutant is missed.
+
+    When no mutant could take a marker, the suite does not run on the copy, and every mutant runs
+    the whole suite. When a clean run records no hit, every mutant runs the whole suite too: no test
+    reaching the marked lines and a recorder that never ran look the same, and running everything
+    gives the right verdict in both cases. The copy is deleted before this returns unless something
+    still holds a file in it (`_scratch_dir`), and the project itself is never touched.
     """
     forward_label = _FORWARD if per_file else _ONE_PASS
     if progress is not None:
@@ -1783,21 +1845,23 @@ def _coverage_pass(
                     "coverage: no mutant could take a marker, so the suite does not run with "
                     "markers after all, and every mutant runs the whole suite ..."
                 )
-            return _whole_suite(files)
+            return _whole_suite(files, failing=None)
         hits_path = Path(marked.hits_path)
         result, hits = _marker_pass(hits_path, lambda: runner.run_markers(str(copy)), forward_label)
-        _require_clean(
-            [
-                *clean_run_problems(result, baseline_tests, hits),
-                *(
-                    window_problems(hits, result)
-                    if per_file and not isinstance(hits, HitsUnreadable)
-                    else []
-                ),
-            ],
-            forward_label,
-        )
-        assert not isinstance(hits, HitsUnreadable)  # _require_clean raises on that
+        problems = [
+            *clean_run_problems(result, baseline_tests, hits),
+            *(
+                window_problems(hits, result)
+                if per_file and not isinstance(hits, HitsUnreadable)
+                else []
+            ),
+        ]
+        failing: tuple[str, ...] | None = None
+        if not isinstance(hits, HitsUnreadable) and _only_tests_failed(result, problems):
+            failing = runnable_failed_files(result, hits) if per_file else failed_names(result)
+        if failing is None:
+            _require_clean(problems, forward_label)
+        assert not isinstance(hits, HitsUnreadable)  # one of `problems`, so it raised
         if not hits.spots:
             # Dropping the spots, not keeping them as missed, is what makes this safe: no verdict
             # rests on a marker run that cannot show its recorder worked.
@@ -1808,17 +1872,22 @@ def _coverage_pass(
                     "suite, as with --coverage-analysis off, and none is reported as no "
                     "coverage ..."
                 )
-            return _whole_suite(files)
+            return _whole_suite(files, failing)
         reverse = None
         if per_file:
             assert isinstance(runner, FileSelecting)  # checked in `_coverage_refusals`
-            reverse = _reverse_pass(copy, hits_path, runner, hits, baseline_tests, progress)
+            reverse = _reverse_pass(
+                copy, hits_path, runner, hits, baseline_tests, progress, failing
+            )
     coverage_map = build_map(hits, reverse) if reverse is not None else None
-    return _classify(files, rel, hits.spots, marked.placements, coverage_map)
+    return _classify(files, rel, hits.spots, marked.placements, coverage_map, failing)
 
 
-def _whole_suite(files: dict[str, tuple[str, list[Mutant]]]) -> _Classified:
-    """A `_Classified` that claims nothing about any mutant, so each one runs the whole suite."""
+def _whole_suite(
+    files: dict[str, tuple[str, list[Mutant]]], failing: tuple[str, ...] | None
+) -> _Classified:
+    """A `_Classified` that claims nothing about any mutant, so each one runs the whole suite.
+    `failing` is `_Classified.failing`."""
     return _Classified(
         spots={path: (None,) * len(mutants) for path, (_, mutants) in files.items()},
         missed=dict.fromkeys(files, frozenset()),
@@ -1826,6 +1895,7 @@ def _whole_suite(files: dict[str, tuple[str, list[Mutant]]]) -> _Classified:
         selecting=False,
         test_files=0,
         order_dependent=frozenset(),
+        failing=failing,
     )
 
 
@@ -1835,14 +1905,21 @@ def _classify(
     reached: frozenset[int],
     placements: Mapping[str, tuple[int | None, ...]],
     coverage_map: CoverageMap | None,
+    failing: tuple[str, ...] | None,
 ) -> _Classified:
     """Turn the marker run's map into a `_Classified`.
 
     A mutant whose spot no pass reached is missed. A mutant whose spot has a trustworthy set of
     test files is selected, with those files. Every other mutant runs the whole suite, which is
     also the entire answer when `coverage_map` is ``None`` (selection off, or refused).
+
+    With `failing` files, each of them counts as reaching every spot, so no mutant is missed. One no
+    pass reached is selected with the failing files alone, or runs the whole suite without a map.
     """
-    missed = {path: uncovered(placements[rel[path]], reached) for path in files}
+    missed = {
+        path: uncovered(placements[rel[path]], reached) if failing is None else frozenset()
+        for path in files
+    }
     selected: dict[str, dict[int, tuple[str, ...]]] = {path: {} for path in files}
     if coverage_map is not None:
         for path, (_, mutants) in files.items():
@@ -1850,9 +1927,12 @@ def _classify(
             for index in range(len(mutants)):
                 if index in missed[path]:
                     continue
-                reaching = coverage_map.select(spots[index])
+                spot = spots[index]
+                reaching = coverage_map.select(spot)
+                if failing is not None and spot is not None and spot not in coverage_map.files:
+                    reaching = frozenset()
                 if reaching is not None:
-                    selected[path][index] = tuple(sorted(reaching))
+                    selected[path][index] = tuple(sorted(reaching.union(failing or ())))
     return _Classified(
         spots={path: tuple(placements[rel[path]]) for path in files},
         missed=missed,
@@ -1860,6 +1940,7 @@ def _classify(
         selecting=coverage_map is not None,
         test_files=len(coverage_map.test_files) if coverage_map is not None else 0,
         order_dependent=coverage_map.order_dependent if coverage_map is not None else frozenset(),
+        failing=failing,
     )
 
 
@@ -1900,6 +1981,14 @@ def _plans(
     ]
     uncovered_sample = self_check_sample(uncovered_candidates, self_check)
     selected_sample = self_check_sample(selected_candidates, self_check)
+    own_spots = {spot for path in files for spot in classified.spots[path] if spot is not None}
+    unknown = ""
+    if classified.failing is not None:
+        unknown = "tests failed in the marker run"
+    elif not own_spots and any(mutants for _, mutants in files.values()):
+        # No test reached a marker, or none of these mutants could take one. A saved map can't tell
+        # those apart, so the reason has to hold for both.
+        unknown = "no marker recorded a hit for any of these mutants"
     plans: dict[str, _FileCoverage] = {}
     for path in files:
         one: dict[int, MutantPlan] = {}
@@ -1909,20 +1998,24 @@ def _plans(
             )
         for index, chosen in selected[path].items():
             one[index] = MutantPlan(files=chosen, self_check=(rel[path], index) in selected_sample)
-        plans[path] = _FileCoverage(plans=one)
-    own_spots = {spot for path in files for spot in classified.spots[path] if spot is not None}
+        plans[path] = _FileCoverage(plans=one, unknown=unknown)
     order_dependent = len(classified.order_dependent & own_spots)
-    if progress is not None:
+    # With failing files and no map, `_say_failing` has already said all there is.
+    if progress is not None and (classified.selecting or classified.failing is None):
         total = sum(len(mutants) for _, mutants in files.values())
         checked = len(uncovered_sample) + len(selected_sample)
         lines = [
             f"coverage: {len(uncovered_candidates)} of {total} mutants sit where no test reaches, "
             "so they need no run."
         ]
+        also = ""
+        if classified.failing is not None:
+            lines = [f"coverage: of {total} mutants,"]
+            also = " and the ones that failed"
         if classified.selecting:
             everything = total - len(uncovered_candidates) - len(selected_candidates)
             lines.append(
-                f"{len(selected_candidates)} run only the test files that reach them, out of "
+                f"{len(selected_candidates)} run only the test files that reach them{also}, out of "
                 f"{classified.test_files}, and {everything} run the whole suite "
                 f"({order_dependent} marked lines were reached differently in "
                 "the two passes)."
@@ -2130,6 +2223,7 @@ def _file_run(
     return MutationRun(
         tuple(outcomes),
         coverage_analysis=coverage is not None,
+        coverage_unknown="" if coverage is None else coverage.unknown,
         test_files=test_files,
         order_dependent=order_dependent,
         order_coupled_sets=() if trust is None else trust.coupled,
@@ -2371,7 +2465,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
                 "the coverage self-check failed: running "
                 f"{Path(mutant.path).as_posix()}:{mutant.span.line}:{mutant.span.column} "
                 f"({mutant.operator_id}: {mutant.describe_change()}) against the "
-                f"{len(files or ())} test files the marker run said reach it gave "
+                f"{len(files or ())} test files the marker run chose for it gave "
                 f"'{verdict.value}', but running it against the whole suite gave "
                 f"'{whole.value}'. Some test that can tell the difference is not in the map, so "
                 "no selected verdict in this run can be trusted. Turn coverage analysis off "
@@ -3072,6 +3166,7 @@ def measure(
             selecting=found.selecting,
             test_files=found.test_files,
             order_dependent=found.order_dependent,
+            failing=found.failing,
             mutants={
                 mutant_key(project_dir, mutant): MutantCoverage(
                     spot=found.spots[path][index],

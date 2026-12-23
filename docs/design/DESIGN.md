@@ -124,7 +124,8 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
 
   Ignored, invalid and error mutants are excluded from the score. With coverage analysis off (the
   default), gdmutant gathers no coverage data, so a mutant on a line no test exercises is
-  classified *survived*. The marker run behind *no coverage* must be clean or the run stops, and a
+  classified *survived*. The marker run behind *no coverage* must be clean or the run stops.
+  When failing tests are the only problem, the run goes on and reports no mutant as *no coverage*. A
   few *no coverage* mutants are run against the whole suite on every run as a self-check. Under
   `per-file` a mutant some test does reach runs only the test files that reach it, and the
   self-check covers those too: a sample of them runs against the whole suite as well, and the two

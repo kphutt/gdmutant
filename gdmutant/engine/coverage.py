@@ -205,13 +205,26 @@ def read_hits(path: Path) -> Hits:
 _FAILED_SHOWN = 10
 
 
-def failed_files(result: SuiteResult) -> str:
-    """Which test files failed in `result`, or ``""`` when its runner reported none.
+def failed_names(result: SuiteResult) -> tuple[str, ...]:
+    """Which test files failed in `result`, sorted, or nothing when its runner reported none.
 
     One file can be several suites (an inner class is one), so each is named once."""
-    names = sorted({suite.file or suite.name for suite in result.suites if suite.failed})
-    if not names:
-        return ""
+    return tuple(sorted({suite.file or suite.name for suite in result.suites if suite.failed}))
+
+
+def runnable_failed_files(result: SuiteResult, hits: Hits) -> tuple[str, ...] | None:
+    """The test files that failed in `result`, spelled so a selection can run them, or ``None``.
+
+    ``None`` when a failure has no file, or a file that opened no window in this pass. Such a file
+    cannot be added to a mutant's own test files, so no mutant's list could be trusted."""
+    failed = [suite for suite in result.suites if suite.failed]
+    if not failed or any(suite.file not in hits.files for suite in failed):
+        return None
+    return failed_names(result)
+
+
+def listed_files(names: Sequence[str]) -> str:
+    """`names` for a message: the first few, then how many more. ``""`` for none."""
     rest = len(names) - _FAILED_SHOWN
     more = f" and {rest} more" if rest > 0 else ""
     return f"{', '.join(names[:_FAILED_SHOWN])}{more}"
@@ -228,11 +241,12 @@ def clean_run_problems(
     short, a lost hits file says nothing about anything, and a different test count means the marker
     run was not the suite the baseline ran. A run with no hit at all is not among them:
     `engine.loop._coverage_pass` trusts no "unreached" from one, so there is nothing to guard.
+    Failing tests are one problem however many failed, and a run can go on past that one alone.
     """
     problems: list[str] = []
     if result.failed:
         detail = f"\n{result.detail}" if result.detail else ""
-        failed = failed_files(result)
+        failed = listed_files(failed_names(result))
         named = f". Failed in: {failed}" if failed else ""
         problems.append(
             f"not every test passed in the marker run ({result.failures} failed, "

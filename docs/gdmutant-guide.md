@@ -236,7 +236,8 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --coverage-analysis per-f
   for one of the slice's mutants is refused too. Files are named relative to `--project`, so the
   file works on a checkout in any folder, and a source outside `--project` is refused.
 - The file is JSON. It holds the baseline's test count, and for each mutant whether a test reaches
-  it and which test files do. It holds no source code and no times.
+  it and which test files do. It also names any test files that failed only in the marker run. It
+  holds no source code and no times.
 - A `--since` run with no changed lines runs nothing, so `--save-baseline` writes no file then, and
   each slice, which has nothing to run either, never reads one.
 
@@ -405,13 +406,21 @@ option off. The default, `off`, is what gdmutant has always done.
   summary and in `--report step-summary`: some of them may be lines no test reaches, and
   `--coverage-analysis all` tells the two apart. `all` and `per-file` already report those lines as
   `no coverage`, so neither prints it.
+- If tests fail in the marker run, or no marker records a hit for any of the run's mutants, `all` and
+  `per-file` can't tell which lines no test reaches. Both summaries then say `not reported` and the reason where the `no coverage`
+  count would be, and the line after the survivors gives the same reason.
 - Some mutants can never be `no coverage`: code that runs when a script loads (a class-level `var`,
   a `const`), a statement holding `await`, and a one-line lambda. No marker can say whether a test
   reaches those, so they always run the whole suite.
-- The marker run must be clean, or the whole run stops (exit 1) and says which rule failed: every
-  test passes, no `SCRIPT ERROR` appears anywhere in the output, the hits file exists and parses,
+- The marker run must be clean, or the whole run stops (exit 1) and says which rule failed: no
+  `SCRIPT ERROR` appears anywhere in the output, the hits file exists and parses,
   and the test count matches the baseline's. Turn the option off to run without it. A clean run in
   which no marker fired does not stop: every mutant then runs against the whole suite.
+- A test can pass in the baseline and fail in the marker run, for example one that checks the list of
+  folders in your project, because the marked copy has one more. The run goes on, but a failing test may
+  stop before code it reaches, so no mutant is reported as `no coverage` and every mutant runs the whole
+  suite. gdmutant prints a line that says so and names the test files that failed, or says that the
+  runner named none.
 - A few `no coverage` mutants (three by default, picked the same way every run) also run against
   the whole suite as a self-check. Each must survive there. If one does not, the map is wrong and
   the run stops (exit 1), naming the mutant and both verdicts. The console summary always says how
@@ -440,6 +449,10 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
   ones. A line reached while no test file was running (code that runs when a script loads, a timer
   that fires after the suite's summary), and a line the two passes credit differently, both run the
   whole suite. The summary counts the second kind as order-dependent lines.
+- If tests fail in the forward pass, the files they are in run for every mutant, on top of the files that
+  reach it. A mutant no test reached runs just those files, and is not reported as `no coverage`. The
+  reverse pass must fail the same files. If it does not, every mutant runs the whole suite. If the
+  report does not say which file a failing test is in, the run stops (exit 1).
 - If the reverse pass has failing tests while the forward pass was clean, the suite depends on the
   order its files run in. gdmutant says so, names the files that failed, and runs without selection
   for the rest of that run. You still get the `no coverage` verdicts.
@@ -464,10 +477,10 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
 #### Why coverage analysis is off unless you ask for it
 
 Both settings were measured on three real projects before the default was chosen, and the default
-stayed `off`. Two of the three could not run them at all: on one, a test asserts its own project's
+stayed `off`. Two of the three could not run them at all then: on one, a test asserts its own project's
 top-level directory list and gdmutant's recorder adds a directory to it, and on the other, tests
-produce Godot runtime errors on purpose, which the marker run refuses to trust. Both refusals are a
-rule doing its job, and neither is something the project did wrong.
+produce Godot runtime errors on purpose, which the marker run refuses to trust. Neither is something
+the project did wrong. A failing test like the first no longer stops a run. A runtime error still does.
 
 When no test reaches any of the code being mutated, the run does not stop. It says so and runs every
 mutant against the whole suite, as with coverage analysis off, so you see those mutants as survivors
