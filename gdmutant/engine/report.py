@@ -484,6 +484,9 @@ def _selection_lines(run: MutationRun) -> list[str]:
             f"  order-dependent lines: {run.order_dependent}  (reached by different test files "
             "in the two marker passes, so every test ran for them)"
         )
+    # GM-59's measurement only, never merged.
+    chosen = {name for o in run.ran if o.files is not None for name in o.files}
+    lines.append(f"  GM-59: {run.untimed_files} of {len(chosen)} selected files had no baseline time")
     if run.order_coupled:
         lines.append(
             f"  order-coupled kills: {run.order_coupled}  (the chosen test files do not pass "
