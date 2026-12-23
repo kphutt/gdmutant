@@ -6,7 +6,7 @@ created: 2026-07-11
 
 # gdmutant: contributor & AI-assistant guide
 
-A language-agnostic mutation-testing tool for GDScript/Godot. It
+A mutation-testing tool for GDScript and Godot. It
 mutates a project's source (flip `>`↔`>=`, `and`↔`or`, bump a number, …), reruns the tests per
 mutant, and reports survivors: lines a bug could live on that no test catches. This is the
 fast-orientation guide for anyone (human or AI) *contributing to* gdmutant's own source. The
