@@ -97,6 +97,10 @@ def test_gut_runs_on_the_latest_only() -> None:
     assert _versions(CI["jobs"]["selftest-gut-run"]) == [LATEST]
 
 
+def test_windows_runs_the_latest_only() -> None:
+    assert _versions(CI["jobs"]["selftest-windows"]) == [LATEST]
+
+
 def test_mise_pins_the_latest_version_ci_runs() -> None:
     mise = tomllib.loads((REPO / "mise.toml").read_text(encoding="utf-8"))
     assert mise["tools"]["aqua:godotengine/godot"] == f"{_norm(LATEST)}-stable"
@@ -297,6 +301,7 @@ def test_every_godot_job_checks_it_got_the_version_it_asked_for() -> None:
     assert {(w, j) for w, j, _ in jobs} == {
         ("ci.yml", "selftest-godot-run"),
         ("ci.yml", "selftest-gut-run"),
+        ("ci.yml", "selftest-windows"),
         ("publish.yml", "selftest-godot"),
         ("publish.yml", "selftest-gut"),
     }
