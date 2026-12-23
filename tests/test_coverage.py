@@ -127,6 +127,45 @@ def test_an_erroring_test_in_the_marker_run_is_a_problem() -> None:
     assert not problem.endswith("\n")
 
 
+def _named(*suites: ReportedSuite) -> str:
+    """What the problem says after its fixed text when `suites` are what the run reported."""
+    (problem,) = clean_run_problems(SuiteResult(4, 1, 0, suites=suites), 4, Hits(frozenset({0})))
+    return problem.partition("passed without markers")[2]
+
+
+def test_a_failing_marker_run_names_each_test_file_that_failed_once() -> None:
+    assert (
+        _named(
+            ReportedSuite("a", 1, file="res://a.gd"),
+            ReportedSuite("b", 1, failures=1, file="res://b.gd"),
+            ReportedSuite("b.Inner", 1, errors=1, file="res://b.gd"),
+            ReportedSuite("c", 1, errors=1, file="res://c.gd"),
+        )
+        == ". Failed in: res://b.gd, res://c.gd"
+    )
+
+
+def test_a_failing_suite_with_no_file_is_named_by_its_name() -> None:
+    assert _named(ReportedSuite("a", 1, failures=1)) == ". Failed in: a"
+
+
+def test_at_most_ten_failing_test_files_are_named() -> None:
+    failing = [ReportedSuite(name, 1, failures=1) for name in "abcdefghijk"]
+    ten = ". Failed in: a, b, c, d, e, f, g, h, i, j"
+    assert _named(*failing[:10]) == ten
+    assert _named(*failing) == f"{ten} and 1 more"
+
+
+def test_a_failing_marker_run_with_no_failing_suite_reported_names_none() -> None:
+    assert _named(ReportedSuite("a", 1, file="res://a.gd")) == ""
+
+
+def test_the_failing_files_come_before_the_runners_own_detail() -> None:
+    result = SuiteResult(4, 1, 0, detail="why", suites=(ReportedSuite("a", 1, failures=1),))
+    (problem,) = clean_run_problems(result, 4, Hits(frozenset({0})))
+    assert problem.endswith("without markers. Failed in: a\nwhy")
+
+
 def test_a_script_error_in_the_marker_run_is_a_problem_even_when_every_test_passed() -> None:
     result = SuiteResult(tests=4, failures=0, errors=0, runtime_error="SCRIPT ERROR: boom")
     (problem,) = clean_run_problems(result, 4, Hits(frozenset({0})))
