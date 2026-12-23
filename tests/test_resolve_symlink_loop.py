@@ -1,5 +1,5 @@
 """A path that `Path.resolve` cannot resolve (a symlink loop raises `RuntimeError` on Python 3.12)
-must not end a run with a traceback. One test builds a real loop; the ones that take the `loop`
+must not end a run with a traceback. Two tests build a real loop; the ones that take the `loop`
 fixture make `Path.resolve` raise for every path, so they run without symlink rights."""
 
 import ast
