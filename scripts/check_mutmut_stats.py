@@ -77,8 +77,7 @@ TIMEOUTS_LOG: tuple[tuple[str, int, str], ...] = (
 
 
 #: The exit code mutmut calls "check was interrupted by user": pytest stopped without an ordinary
-#: test failure. A `KeyboardInterrupt` a test let out does this, and so does an import error in a
-#: test file under `-x`.
+#: test failure. A `KeyboardInterrupt` a test let out does this.
 INTERRUPTED_CODE = 2
 
 
