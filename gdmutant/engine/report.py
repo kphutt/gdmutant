@@ -546,8 +546,8 @@ def unreached_survivors_pointer(run: MutationRun) -> str | None:
     the unreached lines as `no coverage`, so neither needs it, unless the marker run could not tell
     (`MutationRun.coverage_unknown`). Then the line says why, and points at no setting. The test for
     "on" is the one the summary's no-coverage count uses, so a run whose flag was dropped but which
-    holds no-coverage mutants is treated as on. One function serves the console summary and the Markdown job
-    summary, so the two cannot word it differently."""
+    holds no-coverage mutants is treated as on. One function serves the console
+    summary and the Markdown job summary, so the two cannot word it differently."""
     if run.survivors and run.coverage_unknown:
         return (
             "Some of these survivors may be lines no test reaches. "
