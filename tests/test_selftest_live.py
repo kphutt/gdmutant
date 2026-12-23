@@ -1949,8 +1949,7 @@ def test_a_suite_that_depends_on_file_order_refuses_selection_and_keeps_no_cover
     which way round this framework runs it: two seeding suites go in, the framework is asked which
     one it runs last, and that one is rewritten to depend on the other having gone first.
 
-    It is not an error: the forward pass alone is enough for the `no coverage` verdict, which is
-    what the run still reports."""
+    It is not an error: the run still reports `no coverage` for a mutant neither pass reached."""
     _skip_without(runner)
     folder = "ordered_test" if runner == "gdunit4" else "ordered_gut"
     _, user_body = _shared_bodies(runner)

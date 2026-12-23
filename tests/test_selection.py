@@ -668,6 +668,16 @@ def test_a_runner_that_ignores_the_file_list_refuses_selection(tmp_path: Path) -
     assert any("configuration file" in line for line in lines)
 
 
+def test_a_runner_that_ignores_the_file_list_still_counts_what_the_reverse_pass_reached(
+    tmp_path: Path,
+) -> None:
+    """Selection stops, but a line only the reverse pass reached is still a line a test reaches."""
+    lab = _Stubborn(forward={A: {0}, B: set()}, reverse={B: {1}, A: {0}})
+    result = _run(lab, tmp_path, self_check=0)
+    assert result.selected == 0
+    assert result.no_coverage == 0
+
+
 def test_neither_refusal_needs_anyone_listening(tmp_path: Path) -> None:
     """A run with no progress callback still refuses selection, quietly and correctly."""
     for lab in (Lab(reverse_failures=1), _stubborn()):
