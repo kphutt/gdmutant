@@ -853,7 +853,10 @@ def test_the_summary_reports_both_halves_of_the_self_check() -> None:
         )
     )
     assert "re-ran 1 of the 1 no-coverage mutants against the whole suite" in summary
-    assert "re-ran 1 of the 2 mutants that ran only some test files" in summary
+    assert (
+        "\nCoverage self-check: re-ran 1 of the 2 mutants that ran only some test files against "
+        "the whole suite, and every one got the same verdict there.\n"
+    ) in summary + "\n"
 
 
 def test_an_empty_map_is_an_empty_map_and_says_so() -> None:
