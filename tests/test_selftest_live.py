@@ -1623,7 +1623,13 @@ def test_a_timed_out_mutant_leaves_no_godot_running(tmp_path: Path) -> None:
     project = _coverage_project(tmp_path, "climb", files, addons=False)
     # Written after the import, so the shared template never holds this test's own path.
     (project / "beat.gd").write_text(_BEAT.replace("BEATS", beats.as_posix()), encoding="utf-8")
-    command = f"{_GODOT_EXE} --headless --path . --script res://{harness}"
+    # Godot is a child of the command, as in #365, so stopping only the command is not enough.
+    wrapper = tmp_path / "wrapper.py"
+    wrapper.write_text(
+        "import subprocess, sys\nsys.exit(subprocess.call(sys.argv[1:]))\n", encoding="utf-8"
+    )
+    godot = f"{_GODOT_EXE} --headless --path . --script res://{harness}"
+    command = f"{sys.executable} {wrapper.as_posix()} {godot}"
 
     done, report = _gdmutant(
         project,
