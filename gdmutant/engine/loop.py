@@ -24,6 +24,7 @@ applied in isolation and the original restored in a ``finally`` — see docs/dec
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import queue
@@ -2324,6 +2325,45 @@ class _Evaluation:
         return _Ran(verdict, over_budget=True, error=error)
 
 
+# GM-135's measurement only, never merged. The last scored result of each worker thread.
+_GM135 = threading.local()
+_GM135_CLEAN: dict[str, tuple[bool, float]] = {}
+_GM135_LOCK = threading.Lock()
+
+
+def _measure_witness(ctx: _Evaluation, mutant: Mutant, mutated: str, normal: float) -> None:
+    """Re-prove a kill with its witness alone, and print what that cost beside the normal run."""
+    suites = _GM135.result.suites
+    witness = next((suite.file for suite in suites if suite.failed and suite.file), "")
+    row: dict[str, Any] = {
+        "mutant": f"{Path(mutant.path).name}:{mutant.span.line}:{mutant.span.column}",
+        "operator": mutant.operator_id,
+        "normal": round(normal, 3),
+        "witness": witness,
+    }
+    if witness:
+        assert isinstance(ctx.runner, FileSelecting)
+        budget = ctx.budget.first((witness,))
+        started = time.monotonic()
+        verdict, _ = _run_one(
+            ctx.project_dir, ctx.path, ctx.source, mutated, ctx.runner, budget, (witness,)
+        )
+        row["witness_secs"] = round(time.monotonic() - started, 3)
+        with _GM135_LOCK:
+            known = _GM135_CLEAN.get(witness)
+        row["clean_cached"] = known is not None
+        if known is None:
+            started = time.monotonic()
+            clean = _Trust(ctx.runner).confirms(ctx.project_dir, (witness,), budget)
+            known = (clean, round(time.monotonic() - started, 3))
+            with _GM135_LOCK:
+                _GM135_CLEAN[witness] = known
+        row["clean"], row["clean_secs"] = known
+        row["verdict"] = verdict.value
+        row["reproved"] = known[0] and verdict is Verdict.KILLED
+    print("GM-135 " + json.dumps(row), file=sys.stderr, flush=True)
+
+
 def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) -> MutantOutcome:
     """One mutant's verdict, under whatever coverage analysis decided for it.
 
@@ -2353,6 +2393,8 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
         verdict = ran.verdict
         over_budget = over_budget or ran.over_budget
         error = ran.error
+    if verdict is Verdict.KILLED:
+        _measure_witness(ctx, mutant, mutated, time.monotonic() - started)
     # Read off what happened rather than tracked while it happened: order-coupled *is* "this
     # mutant had its own test files and does not have them any more", and a flag set in one branch
     # is a second place for that fact to live and disagree from.
@@ -3298,6 +3340,7 @@ def _run_one(
             # runner inherits without having to know it exists — which is the whole reason the
             # check moved here instead of being copied into a third adapter.
             return Verdict.ERROR, "the run collected 0 tests and reported no failures"
+        _GM135.result = result
         return (Verdict.KILLED if result.failed else Verdict.SURVIVED), None
     finally:
         _write_source(target, source, eol)  # never leave the project mutated
