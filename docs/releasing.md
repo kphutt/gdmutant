@@ -225,8 +225,11 @@ release commit before you push its tag.
      0.1.12 each took under 20 minutes. *Pass:* the two job summaries give the same number of
      mutants and of each result, or you can explain every difference: a changelog entry does, or a
      mutant moved between killed and timed out. This finds a change in results that the test suite
-     does not pin. The job on `main` also fails when the run takes more than 1.7 s per mutant
-     that ran. Run it once more, and if it fails again, find what made gdmutant slower before you
+     does not pin. Totals can hide a swap of two results. So fetch each report with
+     `gh run download <run> --name real-project-report --dir <dir>`, then run
+     `uv run python scripts/compare_runs.py <old>/report.json <new>/report.json`. It exits 1 and names
+     each mutant that changed result or is in only one report. The job on `main` also fails when
+     the run takes more than 1.7 s per mutant that ran. Run it once more, and if it fails again, find what made gdmutant slower before you
      tag.
    - *Try the changelog on the built wheel.* Run `uv build`, install the wheel from `dist/` into a
      fresh virtualenv outside the checkout, and do what each entry under this version's
