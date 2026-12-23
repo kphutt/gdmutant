@@ -38,6 +38,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only when
+  the test files run in reverse order. Every test runs for such a mutant now, as the docs already said.
 - A script or project folder in a symlink loop no longer ends a run with a `RuntimeError`
   traceback in any command. A run that would write or delete a file there (a parallel run's copy
   of the project, the runner's report file) now stops with a plain error that names the loop.

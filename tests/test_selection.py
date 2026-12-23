@@ -551,6 +551,25 @@ def test_a_spot_the_passes_disagree_about_runs_every_test_file(tmp_path: Path) -
     assert result.order_dependent == 1
 
 
+@pytest.mark.parametrize("failures", [0, 1], ids=["clean", "tests failed in it"])
+@pytest.mark.parametrize(
+    ("in_forward", "in_reverse"), [(set(), {1}), ({1}, set())], ids=["reverse only", "forward only"]
+)
+def test_a_spot_only_one_pass_reached_is_not_reported_as_no_coverage(
+    tmp_path: Path, in_forward: set[int], in_reverse: set[int], failures: int
+) -> None:
+    """Some test ran the line, so "no test reaches it" is false, even when failing tests in the
+    reverse pass stop gdmutant from picking tests with it."""
+    lab = Lab(
+        forward={A: {0}, B: in_forward},
+        reverse={B: in_reverse, A: {0}},
+        reverse_failures=failures,
+    )
+    result = _run(lab, tmp_path, self_check=0)
+    assert result.no_coverage == 0
+    assert lab.selections.count(None) >= 3  # the line-9 mutants run the whole suite
+
+
 def test_a_kill_from_a_set_that_fails_unmutated_is_not_reported_as_a_kill_by_that_set(
     tmp_path: Path,
 ) -> None:
@@ -615,7 +634,7 @@ def test_the_reverse_pass_failing_refuses_selection_and_keeps_no_coverage(
     lines: list[str] = []
     lab = Lab(forward={A: {0}, B: set()}, reverse_failures=2)
     result = _run(lab, tmp_path, self_check=0, progress=lines.append)
-    assert result.no_coverage == 3  # the forward pass alone decides these
+    assert result.no_coverage == 3  # neither pass reached these
     assert result.selected == 0
     assert result.test_files == 0
     assert any("depends on the order its files run in" in line for line in lines)
@@ -654,6 +673,16 @@ def test_a_runner_that_ignores_the_file_list_refuses_selection(tmp_path: Path) -
     assert result.test_files == 0
     assert any("does not run only the test files it is given" in line for line in lines)
     assert any("configuration file" in line for line in lines)
+
+
+def test_a_runner_that_ignores_the_file_list_still_counts_what_the_reverse_pass_reached(
+    tmp_path: Path,
+) -> None:
+    """Selection stops, but a line only the reverse pass reached is still a line a test reaches."""
+    lab = _Stubborn(forward={A: {0}, B: set()}, reverse={B: {1}, A: {0}})
+    result = _run(lab, tmp_path, self_check=0)
+    assert result.selected == 0
+    assert result.no_coverage == 0
 
 
 def test_neither_refusal_needs_anyone_listening(tmp_path: Path) -> None:
