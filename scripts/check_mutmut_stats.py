@@ -17,7 +17,7 @@ buckets:
 mutmut 3.10.0 adds a mutant its type check caught (exit 37) to `total` but writes no bucket for it.
 Leaving pending mutants out of the score would raise it whenever they hide survivors, so the score
 counts each one as not killed, killed / (killed + survived + pending), and calls it a lower
-bound ("at least") with the pending count beside it. With nothing pending that is
+bound ("at least") with the pending count beside it. With nothing pending or interrupted that is
 killed / (killed + survived), printed exactly as it was before pending existed.
 
 Those `.meta` files must hold exactly the mutants `total` counts (mutmut's `total` is the number
@@ -28,6 +28,10 @@ The sweep's speed guard (GM-47) is a count from the same `.meta` files: the muta
 a timeout, by the plan's one table of exit codes (`mutmut_shards.class_of`). Each one held its
 runner until a time limit stopped it, so more of them means more work, and the sweep fails when
 there are more than the cap, the last line of `TIMEOUTS_LOG`. The summary names each one.
+
+A mutant whose test run was interrupted (pytest exit 2) had no failing test, so it counts as not
+killed too, and the summary names it. It does not fail the sweep: the one mutant this has happened
+to is killed in other sweeps of the same code, so failing on it would be failing by chance.
 
 Usage: python scripts/check_mutmut_stats.py [mutants/mutmut-cicd-stats.json]
 Prints the Markdown summary, and exits 1 when no mutant has an outcome, there is no stats file, the
@@ -71,6 +75,11 @@ TIMEOUTS_LOG: tuple[tuple[str, int, str], ...] = (
 )
 
 
+#: The exit code mutmut calls "check was interrupted by user": pytest stopped early, and no test
+#: failed.
+INTERRUPTED_CODE = 2
+
+
 def cap_of(log: tuple[tuple[str, int, str], ...]) -> int:
     """The cap a timeout log sets: its last line's."""
     return log[-1][1]
@@ -101,6 +110,11 @@ def timed_out(codes: dict[str, int | None]) -> list[str]:
     """The mutants whose verdict is a timeout, by the plan's classes (`mutmut_shards.class_of`)."""
     class_of = _shards().class_of
     return sorted(n for n, c in codes.items() if class_of(c) == "timeout")
+
+
+def interrupted_runs(codes: dict[str, int | None]) -> list[str]:
+    """The mutants whose test run stopped before any test failed (`INTERRUPTED_CODE`)."""
+    return sorted(n for n, c in codes.items() if c == INTERRUPTED_CODE)
 
 
 def recorded(stats: dict[str, int]) -> int:
@@ -138,13 +152,17 @@ def unverified(stats: dict[str, int], counted: int) -> tuple[str, int]:
 
 
 def summarize(
-    stats: dict[str, int] | None, pending: int = 0, timeouts: list[str] | None = None
+    stats: dict[str, int] | None,
+    pending: int = 0,
+    timeouts: list[str] | None = None,
+    interrupted: list[str] | None = None,
 ) -> tuple[str, int]:
     """The summary text and the exit code for one stats file's contents (None: no file), with
-    `pending` mutants that have no verdict (`pending_count`) and the mutants `timeouts` names
-    (`timed_out`)."""
+    `pending` mutants that have no verdict (`pending_count`), the mutants `timeouts` names
+    (`timed_out`) and the ones `interrupted` names (`interrupted_runs`)."""
     stats = stats or {}
     timeouts = timeouts or []
+    interrupted = interrupted or []
     if recorded(stats) == 0:
         generated = stats.get("total", 0)
         return (
@@ -156,7 +174,7 @@ def summarize(
             1,
         )
     killed, survived = stats.get("killed", 0), stats.get("survived", 0)
-    scored = killed + survived + pending
+    scored = killed + survived + pending + len(interrupted)
     score = f"{100 * killed / scored:.1f}%" if scored else "n/a"
     if pending:
         score_lines = (
@@ -172,6 +190,11 @@ def summarize(
         f"- **Survivors:** {survived} \N{EM DASH} documented equivalents in "
         "`docs/mutation-testing.md`\n"
     )
+    if interrupted:
+        body += (
+            f"- **Interrupted:** {len(interrupted)} mutant(s) stopped their test run (pytest exit "
+            f"{INTERRUPTED_CODE}) before any test failed, so the score counts each as not killed:\n"
+        ) + "".join(f"  - `{name}`\n" for name in interrupted)
     over = len(timeouts) > TIMEOUT_CAP
     if timeouts:
         body += f"- **Timeouts:** {len(timeouts)}, and the cap is {TIMEOUT_CAP}"
@@ -191,7 +214,8 @@ def main(argv: list[str]) -> int:
     path = Path(argv[0]) if argv else DEFAULT_STATS
     stats = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     codes = read_codes(path) if stats else {}
-    text, code = summarize(stats, len(_shards().pending_of(codes)), timed_out(codes))
+    pending = len(_shards().pending_of(codes))
+    text, code = summarize(stats, pending, timed_out(codes), interrupted_runs(codes))
     # A stats file with no `total` is unverified too: nothing says how many mutants to expect.
     if stats is not None and recorded(stats) and len(codes) != stats.get("total"):
         text, code = unverified(stats, len(codes))

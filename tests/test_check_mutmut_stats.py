@@ -196,6 +196,31 @@ def test_nothing_pending_prints_exactly_what_the_last_sweep_printed(
     assert "at least" in capsys.readouterr().out
 
 
+def test_an_interrupted_mutant_counts_as_not_killed_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 90 killed, 10 survived, 2 interrupted: 90 / 102, where leaving them out would score 90.0%.
+    stats = {**FAILED_BASELINE, "killed": 90, "survived": 10, "total": 102}
+    stats["check_was_interrupted_by_user"] = 2
+    path = _sweep(tmp_path, _codes(90, 10, zz=2, held=2), stats)
+    assert stats_check.main([str(path)]) == 0  # advisory: it never fails the sweep
+    assert capsys.readouterr().out == (
+        "## Mutation testing (mutmut) \N{EM DASH} advisory\n\n"
+        "- **Score:** 88.2%  (90 killed / 102 killable)\n"
+        "- **Survivors:** 10 \N{EM DASH} documented equivalents in `docs/mutation-testing.md`\n"
+        "- **Interrupted:** 2 mutant(s) stopped their test run (pytest exit 2) before any test "
+        "failed, so the score counts each as not killed:\n"
+        "  - `x.x_f__mutmut_held`\n"
+        "  - `x.x_f__mutmut_zz`\n"
+    )
+
+
+def test_an_interrupted_mutant_and_a_pending_one_both_lower_the_score() -> None:
+    stats = {**FAILED_BASELINE, "killed": 90, "survived": 8, "check_was_interrupted_by_user": 1}
+    text, _ = stats_check.summarize(stats, pending=1, interrupted=["x.x_f__mutmut_1"])
+    assert "at least 90.0%" in text and "90 killed / 100 killable or pending" in text
+
+
 def test_pending_alone_still_scores_and_a_failed_baseline_is_not_pending() -> None:
     # Only "no tests" and pending: nothing killed, so the lower bound is 0, not "n/a".
     text, code = stats_check.summarize({**FAILED_BASELINE, "no_tests": 5}, pending=2)

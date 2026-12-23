@@ -102,10 +102,12 @@ verdict from the sweep, and `scripts/check_mutmut_stats.py` counts it as not kil
 killed / (killed + survived + pending), printed as "at least" with the pending count beside it, and
 no number from such a sweep goes into the notes, the README or a badge. It counts pending from the
 `.meta` files beside the stats file, and fails with no score when they hold a different number of
-mutants than the stats file counts. With nothing pending, which is every sweep today, that is
-killed / (killed + survived), printed as before
-([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). It also fails the sweep
-when more mutants timed out than the cap in its `TIMEOUTS_LOG` (3 today), naming each one
+mutants than the stats file counts. With nothing pending or interrupted, that is
+killed / (killed + survived) ([ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#pending)). A
+mutant whose test run is interrupted (pytest exit 2, which mutmut calls "check was interrupted by user") also counts as
+not killed, because no test failed. The summary names it, and it does not fail the sweep: the one
+mutant seen to do this, in the code that joins the worker threads, was killed in other sweeps of the
+same code. The script also fails the sweep when more mutants timed out than the cap in its `TIMEOUTS_LOG` (3 today), naming each one
 ([speed.md](speed.md#the-guards-that-keep-it-fast)). A pull request never gets a
 sweep, even when the diff touches `gdmutant/` or `tests/`: a PR is pushed to repeatedly during
 review, and paying that cost on every push for a number that mostly doesn't move isn't worth it.
