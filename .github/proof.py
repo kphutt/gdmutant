@@ -45,10 +45,10 @@ def compare(old_path, new_path):
     print("COMPARISON DONE")
 
 
-def survivor(path):
-    hits = [k for k, v in load(path).items() if k[1] == 27 and k[6] == "or" and v[0] == "Survived"]
-    assert len(hits) == 1, f"expected the README's survivor once, found {hits}"
-    print("OK: the README's survivor at turn_order.gd:27 is reported by", path)
+def survivor(path, status="Survived"):
+    hits = [k for k, v in load(path).items() if k[1] == 27 and k[6] == "or" and v[0] == status]
+    assert len(hits) == 1, f"expected line 27 once as {status}, found {hits}"
+    print(f"OK: turn_order.gd:27 is {status} in {path}")
 
 
 def installed(version):

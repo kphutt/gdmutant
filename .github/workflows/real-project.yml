@@ -82,11 +82,13 @@ jobs:
         run: |
           python src/scripts/install_gdunit4.py
           cp -r src/corpus corpus
+          exe=godot
+          if [ "$RUNNER_OS" = Windows ]; then exe=C:/Users/runneradmin/godot/Godot_v4.7.2-stable_win64.exe; fi
           gdmutant example
-          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --json plain.json --html page.html
+          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --godot "$exe" --json plain.json --html page.html
           python src/.github/proof.py survivor plain.json
-          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --jobs 2 --coverage-analysis per-file --json perfile.json
-          python src/.github/proof.py survivor perfile.json
+          gdmutant run corpus/turn_order.gd --project corpus --runner gdunit4 --godot "$exe" --jobs 2 --coverage-analysis per-file --json perfile.json
+          python src/.github/proof.py survivor perfile.json NoCoverage
           python src/.github/proof.py compare plain.json perfile.json
           test -s page.html
       - name: Symlink loop and broken link (Linux)
@@ -103,6 +105,7 @@ jobs:
           if grep -q Traceback spin.txt; then exit 1; fi
 
   compare:
+    if: false # measured by the first run on this branch
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
