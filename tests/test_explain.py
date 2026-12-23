@@ -587,10 +587,37 @@ def test_a_second_boolean_on_the_line_keeps_the_general_advice(line: str) -> Non
     assert _start_for("boolean", "and", "or", line) == _EXPLAIN["boolean"][2]
 
 
-def test_an_open_bracket_in_an_earlier_function_does_not_hide_the_names() -> None:
+@pytest.mark.parametrize("opening", ["func f():", "static func f():"])
+def test_an_open_bracket_in_an_earlier_function_does_not_hide_the_names(opening: str) -> None:
     # A string over several lines can hold a bracket the line-by-line reading counts.
-    lines = ("func g():", '\treturn """', "one ( two", '"""', "func f():", "\treturn a @>@ b")
+    lines = ("func g():", '\treturn """', "one ( two", '"""', opening, "\treturn a @>@ b")
     assert "`a` equals `b`" in _start_for("comparison", ">", ">=", *lines)
+
+
+def test_a_comment_or_a_line_with_no_bracket_does_not_hide_the_names() -> None:
+    lines = ("func f():", "\tvar MAX = 3", "\treturn a @>@ b # not MAX")
+    assert "`a` equals `b`" in _start_for("comparison", ">", ">=", *lines)
+
+
+@pytest.mark.parametrize("call", ["run(", "run([", "run(1,", "run(1, # note"])
+def test_names_are_left_out_in_a_lambda_inside_an_open_call(call: str) -> None:
+    lines = (call, "func check(a, b):", "\treturn a @>@ b")
+    assert "`a` equals `b`" not in _start_for("comparison", ">", ">=", *lines)
+
+
+@pytest.mark.parametrize(
+    ("line", "left", "right"),
+    [
+        ("\tif MAX @>@ MIN_X:", "MAX", "MIN_X"),
+        ("\tif size(MAX, 1) @>@ size(MIN_X, 2):", "size(MAX, 1)", "size(MIN_X, 2)"),
+    ],
+)
+def test_names_in_capitals_and_calls_are_read_whole(line: str, left: str, right: str) -> None:
+    assert f"`{left}` equals `{right}`" in _start_for("comparison", ">", ">=", line)
+
+
+def test_names_are_left_out_when_one_side_is_empty() -> None:
+    assert _start_for("comparison", ">", ">=", "\treturn @>@ b") == _EXPLAIN["comparison"][2]
 
 
 def test_names_are_left_out_when_the_position_does_not_hold_the_operator() -> None:

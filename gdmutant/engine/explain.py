@@ -373,7 +373,7 @@ def _inside_a_longer_statement(masked_above: Sequence[str]) -> bool:
     for index in reversed(range(len(code))):
         depth += _depth(code[index])
         # A ``func`` right after an open bracket or a comma is a lambda, not the enclosing one.
-        in_a_list = index > 0 and code[index - 1].endswith(("(", "[", "{", ","))
+        in_a_list = index > 0 and code[index - 1].endswith(("(", "[", ","))
         if code[index].startswith(("func ", "static func ")) and not in_a_list:
             break
     return depth != 0 or (bool(masked_above) and masked_above[-1].rstrip().endswith("\\"))
@@ -398,7 +398,7 @@ def _operands(mutant: Mutant, source_lines: Sequence[str] | None) -> tuple[str, 
     operand would send a reader off to write the wrong test, so every doubt answers ``None`` and the
     operator's general advice stands."""
     op, line_no, start = mutant.operator_id, mutant.span.line, mutant.span.column - 1
-    if op not in _START_NAMED or source_lines is None or not 1 <= line_no <= len(source_lines):
+    if op not in _START_NAMED or source_lines is None or line_no > len(source_lines):
         return None
     above = [_without_strings_and_comments(text) for text in source_lines[: line_no - 1]]
     line, string_open = _scan_line(source_lines[line_no - 1])
