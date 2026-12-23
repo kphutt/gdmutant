@@ -239,6 +239,14 @@ def console_summary(run: MutationRun) -> str:
     per-verdict counts last. Survivors are what needs fixing; the scorecard is the takeaway once
     you've seen them, not a headline to read before you know what it's scoring."""
     lines: list[str] = []
+    if run.known_failing:
+        lines += [
+            f"Known failing tests ({len(run.known_failing)}): these failed before any mutation "
+            "and were left out of every verdict.",
+            "",
+            *(f"  {' :: '.join(triple)}" for triple in run.known_failing),
+            "",
+        ]
     if run.survivors:
         lines += [f"Survivors ({len(run.survivors)}):", ""]
         source_cache: dict[str, list[str] | None] = {}

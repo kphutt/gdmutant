@@ -1293,6 +1293,7 @@ def run_mutation(
     json_path: str | None = None,
     html_path: str | None = None,
     require_clean: bool = False,
+    allow_failing_tests: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1369,6 +1370,7 @@ def run_mutation(
                 self_check=self_check,
                 journal=journal,
                 saved=saved,
+                allow_failing_tests=allow_failing_tests,
             )
         finally:
             if journal is not None:
@@ -1601,6 +1603,7 @@ def aggregate_runs(runs: dict[str, MutationRun], coverage: CoverageAnalysis) -> 
         order_dependent=first.order_dependent if first is not None else 0,
         coverage_unknown=first.coverage_unknown if first is not None else "",
         order_coupled_sets=tuple(coupled),
+        known_failing=first.known_failing if first is not None else (),
         # One baseline served every file, so each per-file run holds the same times.
         file_times=first.file_times if first is not None else {},
     )
@@ -1615,6 +1618,7 @@ def run_mutation_paths(
     json_path: str | None = None,
     html_path: str | None = None,
     require_clean: bool = False,
+    allow_failing_tests: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1676,6 +1680,7 @@ def run_mutation_paths(
                 self_check=self_check,
                 journal=journal,
                 saved=saved,
+                allow_failing_tests=allow_failing_tests,
             )
         finally:
             if journal is not None:
@@ -1736,6 +1741,7 @@ _CONFIG_KEY_TO_DEST = {
     "tests": "tests",
     "timeout": "timeout",
     "require-clean": "require_clean",
+    "allow-failing-tests": "allow_failing_tests",
     "exclude": "exclude",
     "exclude-tests": "exclude_tests",
 }
@@ -1814,6 +1820,9 @@ def _load_config(path: Path | None = None) -> dict[str, object] | None:
         return None
     if not isinstance(settings.get("require_clean", False), bool):
         print(f"error: {path}: 'require-clean' must be true or false", file=sys.stderr)
+        return None
+    if not isinstance(settings.get("allow_failing_tests", False), bool):
+        print(f"error: {path}: 'allow-failing-tests' must be true or false", file=sys.stderr)
         return None
     if settings.get("runner") not in (None, "gdunit4", "gut", "command"):
         print(f"error: {path}: 'runner' must be 'gdunit4', 'gut', or 'command'", file=sys.stderr)
@@ -2130,6 +2139,19 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         help="allow running even if the source file has uncommitted git changes",
     )
     run_parser.add_argument(
+        "--allow-failing-tests",
+        action="store_true",
+        help="run even when the unmutated suite has failing tests. A mutant counts as caught only "
+        "when a test that passed in the baseline now fails; the failing tests are left out and "
+        "listed in the summary (gdunit4 and gut only; default: refuse a red suite)",
+    )
+    run_parser.add_argument(
+        "--no-allow-failing-tests",
+        dest="allow_failing_tests",
+        action="store_false",
+        help="refuse a red unmutated suite, even if .gdmutant.toml sets allow-failing-tests",
+    )
+    run_parser.add_argument(
         "--trust-config",
         action="store_true",
         help=f"act on the keys in {_CONFIG_FILENAME} that gdmutant will not otherwise trust "
@@ -2435,6 +2457,7 @@ def _verdict_settings(
         "coverage-analysis": args.coverage_analysis,
         "coverage-self-check": args.coverage_self_check,
         "exclude-tests": json.dumps(exclude_tests),
+        "allow-failing-tests": "true" if args.allow_failing_tests else "false",
         "since": json.dumps(
             None
             if changed is None
@@ -2731,6 +2754,33 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.allow_failing_tests:
+            clash = next(
+                (
+                    why
+                    for why, hit in (
+                        (
+                            "--runner command (an exit code has no per-test names)",
+                            args.runner == "command",
+                        ),
+                        (
+                            "--coverage-analysis other than off",
+                            args.coverage_analysis != CoverageAnalysis.OFF.value,
+                        ),
+                        ("--shard", args.shard is not None),
+                        ("--save-baseline", args.save_baseline is not None),
+                        ("--load-baseline", args.load_baseline is not None),
+                        ("--resume (not supported yet)", args.resume is not None),
+                    )
+                    if hit
+                ),
+                None,
+            )
+            if clash is not None:
+                print(
+                    f"error: --allow-failing-tests cannot be combined with {clash}", file=sys.stderr
+                )
+                return 2
         project_dir = args.project or _default_project_dir(args.source, files)
         # The runner's own timeout is the *baseline* budget (the loop derives per-mutant budgets
         # from the baseline's wall-clock); without an explicit --timeout it falls back to the
@@ -2790,6 +2840,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     godot=args.godot,
                     timeout=baseline_timeout,
                     exclude_tests=tuple(exclude_tests),
+                    keep_going=args.allow_failing_tests,
                 )
                 for entry in _unmatched_exclusions(project_dir, args.tests, exclude_tests):
                     print(
@@ -2831,6 +2882,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "json_path": args.json_path,
             "html_path": args.html_path,
             "require_clean": args.require_clean,
+            "allow_failing_tests": args.allow_failing_tests,
             "changed": changed,
             "jobs": args.jobs,
             "jobs_auto": args.jobs_auto,

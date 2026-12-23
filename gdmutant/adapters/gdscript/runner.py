@@ -535,6 +535,10 @@ class GdUnit4Runner(_GodotJUnitRunner):
     godot: str = "godot"
     timeout: float = DEFAULT_TIMEOUT
     exclude_tests: tuple[str, ...] = ()
+    #: Pass ``-c`` on every run, so GdUnit4 runs the tests after a failing one too. Set by
+    #: ``--allow-failing-tests`` (docs/decisions/0032): without it every test after the first
+    #: failure is missing from the report.
+    keep_going: bool = False
     _imported: bool = field(default=False, init=False, repr=False)
     _framework: ClassVar[str] = "GdUnit4"
     _watch: ClassVar[tuple[str, ...]] = (_GDUNIT_NO_TESTS_MARKER,)
@@ -585,7 +589,7 @@ class GdUnit4Runner(_GodotJUnitRunner):
             "-rc",
             "1",
             "--ignoreHeadlessMode",
-            *(["-c"] if markers else []),
+            *(["-c"] if markers or self.keep_going else []),
         ]
 
     def install_windows(self, project_dir: str, recorder_dir: str) -> None:

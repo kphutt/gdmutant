@@ -34,7 +34,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
@@ -63,13 +63,17 @@ from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
 from gdmutant.engine.paths import resolve_or_none, resolved
 from gdmutant.engine.runner import (
+    FAILING,
+    PASSING,
     CompileFailed,
     FileSelecting,
+    KnownTests,
     MarkerRunnable,
     Preparable,
     Runner,
     SuiteResult,
     SuiteTimeout,
+    TestId,
     allow_commands,
     commands_stopping,
     stop_running_commands,
@@ -159,6 +163,9 @@ class TimeBudget:
     fixed: float | None = None
     #: True when the baseline report really said how long its tests took.
     measured: bool = False
+    #: Set only under ``--allow-failing-tests`` on a red baseline (docs/decisions/0032): what each
+    #: test did there. It rides on the budget because the budget already reaches every evaluation.
+    known: KnownTests | None = None
 
     def first(self, files: tuple[str, ...] | None = None) -> float:
         """The budget a mutant gets on its first try, running `files` (``None`` = everything)."""
@@ -320,6 +327,9 @@ class MutationRun:
     #: Every set of test files that did not pass on the unmutated project, so no kill from it was
     #: believed. Named in the summary, because the fix is to that suite, not to the mutated code.
     order_coupled_sets: tuple[tuple[str, ...], ...] = ()
+    #: The tests that failed on the unmutated project and were left out of every verdict
+    #: (``--allow-failing-tests``), sorted. Empty when the baseline was green or the flag is off.
+    known_failing: tuple[TestId, ...] = ()
     #: How long each test file took in the baseline, from its report, keyed the way a selection
     #: names a file. Empty when the baseline's report gave none, which is always so for the command
     #: runner. The slowest-files report reads this and the outcomes' `files`.
@@ -794,6 +804,7 @@ def run(
     self_check: int | None = SELF_CHECK_SAMPLE,
     journal: Journal | None = None,
     saved: SavedBaseline | None = None,
+    allow_failing_tests: bool = False,
 ) -> MutationRun:
     """Run the full mutation pass over `source` (the contents of `path`) using `runner`.
 
@@ -866,6 +877,7 @@ def run(
         adapter,
         saved,
         isolated=_baseline_needs_isolation(project_dir, (path,), jobs, jobs_auto),
+        allow_failing=allow_failing_tests,
     )
     mutants, plans = _coverage_plans(
         project_dir,
@@ -1106,6 +1118,7 @@ def _baseline(
     saved: SavedBaseline | None,
     *,
     isolated: bool,
+    allow_failing: bool = False,
 ) -> tuple[TimeBudget, Baseline]:
     """Run the unmutated suite, and return the run's per-mutant time budget and its `Baseline`.
 
@@ -1117,14 +1130,23 @@ def _baseline(
     suite the map was made from, or the map does not describe this suite, and `SavedBaselineRefused`
     is raised. Only the marker run is skipped.
     """
-    found = _run_baseline(project_dir, sources, runner, progress, adapter, isolated=isolated)
+    found = _run_baseline(
+        project_dir,
+        sources,
+        runner,
+        progress,
+        adapter,
+        isolated=isolated,
+        allow_failing=allow_failing,
+    )
     if saved is not None and saved.tests != found.tests:
         raise SavedBaselineRefused(
             f"the unmutated suite ran {found.tests} tests here, and {saved.tests} where the saved "
             "baseline was made, so its coverage map does not describe this suite. Check that both "
             "machines are set up the same way, then save it again with --save-baseline."
         )
-    return _baseline_budget(found, found.wall, timeout), found
+    budget = _baseline_budget(found, found.wall, timeout)
+    return replace(budget, known=found.known), found
 
 
 def _prepare_runner(
@@ -1171,6 +1193,7 @@ def _run_baseline(
     adapter: Adapter,
     *,
     isolated: bool,
+    allow_failing: bool = False,
 ) -> Baseline:
     """Run the unmutated suite once, and return what it measured: the test count the coverage
     marker run must match, and the times the per-mutant budget is derived from (`_baseline_budget`).
@@ -1212,9 +1235,16 @@ def _run_baseline(
         baseline_secs = time.monotonic() - started
         # Relative: `suite_dir` may be a copy, gone once this block ends.
         uncompiled = [_relative_to(file, suite_dir) for file in baseline.uncompiled]
+    known: KnownTests | None = None
     if baseline.failed:
-        detail = f":\n{baseline.detail}" if baseline.detail else ""
-        raise BaselineFailed(f"the unmutated test suite failed for {project_dir!r}{detail}{where}")
+        if allow_failing:
+            # Raises BaselineFailed when the red report cannot be split per test (ADR-0032).
+            known = _known_tests(baseline, project_dir, where)
+        else:
+            detail = f":\n{baseline.detail}" if baseline.detail else ""
+            raise BaselineFailed(
+                f"the unmutated test suite failed for {project_dir!r}{detail}{where}"
+            )
     mutated = {_relative_to(path, project_dir) for path in sources}
     if broken := [file for file in uncompiled if file in mutated]:
         # Else every mutant of these files would be scored invalid, and none of them tested.
@@ -1256,7 +1286,32 @@ def _run_baseline(
         wall=baseline_secs,
         reported_time=baseline.reported_time,
         file_times=baseline.file_times,
+        known=known,
     )
+
+
+def _known_tests(baseline: SuiteResult, project_dir: str, where: str) -> KnownTests:
+    """Split a red baseline into its failing and passing tests, or refuse it (docs/decisions/0032),
+    checking in the ADR's order: unreadable per test, nothing failing by name, nothing passing."""
+    if baseline.cases_unreadable:
+        raise BaselineFailed(
+            f"the unmutated test suite for {project_dir!r} failed, and --allow-failing-tests "
+            "cannot tell its tests apart: its report has a test with no file, suite or name, or "
+            f"two tests with the same file, suite and name.{where}"
+        )
+    failing = frozenset(triple for triple, outcome in baseline.cases if outcome == FAILING)
+    passing = frozenset(triple for triple, outcome in baseline.cases if outcome == PASSING)
+    if not failing:
+        raise BaselineFailed(
+            f"the unmutated test suite for {project_dir!r} failed, but no test in its report "
+            f"failed, so --allow-failing-tests cannot name what to leave out.{where}"
+        )
+    if not passing:
+        raise BaselineFailed(
+            f"in the unmutated test suite for {project_dir!r} no test passed, so nothing could "
+            f"catch a mutant even with --allow-failing-tests.{where}"
+        )
+    return KnownTests(failing=failing, passing=passing)
 
 
 @dataclass(frozen=True)
@@ -1273,6 +1328,7 @@ class Baseline:
     wall: float
     reported_time: float
     file_times: Mapping[str, float]
+    known: KnownTests | None = None
 
 
 class _Timed(Protocol):
@@ -2099,7 +2155,9 @@ def _mutate_file(
         )
     if not is_last_file:
         clock.beat(force=True)  # a non-last file ends on a line that shows it reached n/n
-    return _file_run(outcomes, coverage, trust, test_files, order_dependent, budget.per_file)
+    return _file_run(
+        outcomes, coverage, trust, test_files, order_dependent, budget.per_file, budget.known
+    )
 
 
 @dataclass(frozen=True)
@@ -2214,6 +2272,7 @@ def _file_run(
     test_files: int,
     order_dependent: int,
     file_times: Mapping[str, float],
+    known: KnownTests | None = None,
 ) -> MutationRun:
     """One file's `MutationRun` from its outcomes in generation order, after the self-check."""
     if coverage is not None:
@@ -2232,6 +2291,7 @@ def _file_run(
         test_files=test_files,
         order_dependent=order_dependent,
         order_coupled_sets=() if trust is None else trust.coupled,
+        known_failing=() if known is None else tuple(sorted(known.failing)),
         file_times=file_times,
     )
 
@@ -2285,6 +2345,7 @@ def _mutate_pooled(
             0 if plans is None else plans.test_files,
             0 if plans is None else plans.order_dependent,
             budget.per_file,
+            budget.known,
         )
         for file, path in enumerate(sources)
     }
@@ -2399,6 +2460,7 @@ class _Evaluation:
         makes those roads agree. A confirmation wired into one of them would leave the others
         recording an unchecked hang, and no test comparing one road to itself would ever notice.
         """
+        known = self.budget.known
         verdict, error = _run_one(
             self.project_dir,
             self.path,
@@ -2407,12 +2469,13 @@ class _Evaluation:
             self.runner,
             self.budget.first(files),
             files,
+            known,
         )
         if verdict is not Verdict.TIMEOUT:
             return _Ran(verdict, error=error)
         confirmation = self.budget.confirmation(files)
         if confirmation is None:
-            return _Ran(verdict)
+            return _timeout_ran(known, False)
         verdict, error = _run_one(
             self.project_dir,
             self.path,
@@ -2421,8 +2484,23 @@ class _Evaluation:
             self.runner,
             confirmation,
             files,
+            known,
         )
+        if verdict is Verdict.TIMEOUT:
+            return _timeout_ran(known, True)
         return _Ran(verdict, over_budget=True, error=error)
+
+
+#: Why a hang is `ERROR` while a known-failing test exists (docs/decisions/0032).
+_TIMEOUT_WITH_KNOWN_FAILING = "timed out, and a known-failing test may be the one that hung"
+
+
+def _timeout_ran(known: KnownTests | None, over_budget: bool) -> _Ran:
+    """A hang's `_Ran`: a timeout as ever, or `ERROR` when the baseline had known-failing tests,
+    since the run wrote no report and cannot say a baseline-passing test was the one that hung."""
+    if known is None:
+        return _Ran(Verdict.TIMEOUT, over_budget=over_budget)
+    return _Ran(Verdict.ERROR, over_budget=over_budget, error=_TIMEOUT_WITH_KNOWN_FAILING)
 
 
 def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) -> MutantOutcome:
@@ -3025,6 +3103,7 @@ def run_paths(
     self_check: int | None = SELF_CHECK_SAMPLE,
     journal: Journal | None = None,
     saved: SavedBaseline | None = None,
+    allow_failing_tests: bool = False,
 ) -> dict[str, MutationRun]:
     """Mutate several files against one project — the baseline runs **once**, then each file's
     mutants run in turn. `sources` maps each file path to its contents (each held on entry,
@@ -3048,6 +3127,7 @@ def run_paths(
         adapter,
         saved,
         isolated=_baseline_needs_isolation(project_dir, sources, jobs, jobs_auto),
+        allow_failing=allow_failing_tests,
     )
     mutants, plans = _coverage_plans(
         project_dir,
@@ -3350,6 +3430,7 @@ def _run_one(
     runner: Runner,
     timeout: float,
     files: tuple[str, ...] | None = None,
+    known: KnownTests | None = None,
 ) -> tuple[Verdict, str | None]:
     """One mutant's verdict, and why the run failed if it is `ERROR` or why it never ran if it is
     `INVALID`: write it, run the suite, read the result, put the original back.
@@ -3405,9 +3486,27 @@ def _run_one(
             # runner inherits without having to know it exists — which is the whole reason the
             # check moved here instead of being copied into a third adapter.
             return Verdict.ERROR, "the run collected 0 tests and reported no failures"
+        if known is not None:
+            return _per_test_verdict(result, known)
         return (Verdict.KILLED if result.failed else Verdict.SURVIVED), None
     finally:
         _write_source(target, source, eol)  # never leave the project mutated
+
+
+def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, str | None]:
+    """A mutant's verdict from one run, judged per test against a red baseline, in the order of
+    docs/decisions/0032. A known-failing test, or one the baseline never named, changes nothing."""
+    if result.cases_unreadable:
+        return Verdict.ERROR, "the report cannot be read per test"
+    outcomes = dict(result.cases)
+    for triple in sorted(known.passing):
+        if outcomes.get(triple) not in (PASSING, FAILING):
+            return Verdict.ERROR, (
+                "a test that passed in the baseline is missing or skipped: " + " :: ".join(triple)
+            )
+    if any(outcomes[triple] == FAILING for triple in known.passing):
+        return Verdict.KILLED, None
+    return Verdict.SURVIVED, None
 
 
 def _relative_to(file: str, directory: str) -> str:

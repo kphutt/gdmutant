@@ -78,6 +78,23 @@ def with_filename(error: FileNotFoundError, attempted: str) -> FileNotFoundError
     return FileNotFoundError(error.errno, error.strerror, attempted)
 
 
+#: A test across runs: (file, suite, test). The engine compares whole triples, never their parts.
+TestId = tuple[str, str, str]
+
+PASSING = "passed"
+FAILING = "failed"
+SKIPPED = "skipped"
+
+
+@dataclass(frozen=True)
+class KnownTests:
+    """What a red baseline said about each test (docs/decisions/0032): the tests that failed, and
+    the ones that passed. Skipped tests are in neither."""
+
+    failing: frozenset[TestId]
+    passing: frozenset[TestId]
+
+
 @dataclass(frozen=True)
 class ReportedSuite:
     """One test file as a run's own report describes it.
@@ -171,6 +188,16 @@ class SuiteResult:
     #: The first error the output gave for each file in `uncompiled`, where it gave one. Read only
     #: to say why a mutant is invalid, so it is not part of what makes two results equal.
     uncompiled_reasons: Mapping[str, str] = field(default_factory=dict, compare=False)
+    #: Every test case the report names, as ((file, suite, test), outcome), in report order.
+    #: Empty for a runner with no per-test report (the exit-code `CommandRunner`). Read only under
+    #: ``--allow-failing-tests`` (docs/decisions/0032).
+    cases: tuple[tuple[TestId, str], ...] = field(default=(), compare=False)
+
+    @property
+    def cases_unreadable(self) -> bool:
+        """True when a triple has an empty part, or two cases share one (docs/decisions/0032)."""
+        triples = [triple for triple, _ in self.cases]
+        return any(not all(triple) for triple in triples) or len(set(triples)) != len(triples)
 
     @property
     def failed(self) -> bool:
@@ -791,6 +818,7 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
         raise ValueError("no <testsuite> element in JUnit XML")
     tests = failures = errors = skipped = 0
     named: list[ReportedSuite] = []
+    cases: list[tuple[TestId, str]] = []
     for suite in suites:
         name = suite.get("name", "")
         one = ReportedSuite(
@@ -806,10 +834,19 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
         errors += one.errors
         skipped += int(suite.get("skipped", "0"))
         named.append(one)
+        for case in suite.findall("testcase"):
+            if case.find("failure") is not None or case.find("error") is not None:
+                outcome = FAILING
+            elif case.find("skipped") is not None:
+                outcome = SKIPPED
+            else:
+                outcome = PASSING
+            cases.append(((one.file, name, case.get("name", "")), outcome))
     return SuiteResult(
         tests=tests,
         failures=failures,
         errors=errors,
         skipped=skipped,
         suites=tuple(named),
+        cases=tuple(cases),
     )
