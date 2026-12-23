@@ -610,7 +610,11 @@ def test_the_verify_job_and_the_hook_run_the_whole_suite() -> None:
         s for s in workflow["jobs"]["verify"]["steps"] if "checkout" in s.get("uses", "")
     ]
     assert checkout.get("with", {}).get("fetch-depth") == 0, "Verify checks out too little history"
-    options = _rest(step["run"], "uv run pytest")
+    # The cache is filled inside this step, so the suite's measured time counts it. bash stops at a
+    # line that fails, where the Windows default shell would go on.
+    fill, suite = step["run"].splitlines()
+    assert (step.get("shell"), fill) == ("bash", "uv run python scripts/warm_test_cache.py")
+    options = _rest(suite, "uv run pytest")
     assert options is not None and all(_WHOLE_RUN.fullmatch(o) for o in options), step["run"]
     hooks = _yaml(REPO / ".pre-commit-config.yaml")
     (hook,) = [h for repo in hooks["repos"] for h in repo["hooks"] if h["id"] == "pytest"]
