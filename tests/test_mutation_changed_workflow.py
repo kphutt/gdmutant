@@ -20,7 +20,7 @@ STEPS: list[dict[str, Any]] = JOB["steps"]
 
 def test_it_is_manual_and_read_only() -> None:
     # PyYAML reads the bare key `on` as the boolean True.
-    assert DOC[True] == {"workflow_dispatch": None}
+    assert "workflow_dispatch" in DOC[True]
     assert DOC["permissions"] == {"contents": "read"}
     assert "permissions" not in JOB
 

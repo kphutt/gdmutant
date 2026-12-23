@@ -11,6 +11,8 @@ name: Mutation of changed lines (manual)
 # The branch must hold this file.
 on:
   workflow_dispatch:
+  push:
+    branches: [proof/changed-line-mutation]
 
 permissions:
   contents: read
