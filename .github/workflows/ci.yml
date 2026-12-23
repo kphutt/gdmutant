@@ -750,9 +750,6 @@ jobs:
       - name: Live self-test (Windows)
         env:
           PART: ${{ matrix.part }}
-          # The fast work drive, not the system drive: see the same two lines in the Verify job.
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
         run: |
           case "$PART" in
             GdUnit4) uv run pytest tests/test_selftest_live.py -v --no-cov ;;

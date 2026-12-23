@@ -662,10 +662,7 @@ def test_the_windows_live_jobs_run_the_three_parts_whole() -> None:
     )
     live = _step(workflow, "selftest-windows", "Live self-test (Windows)")
     assert smoke["run"].splitlines()[-1].startswith('echo "GDMUTANT_GODOT=')
-    part = {"PART": "${{ matrix.part }}"}
-    assert install["env"] == part
-    # The runner's own temp folder is on its slow system drive.
-    assert live["env"] == {**part, "TEMP": "${{ runner.temp }}", "TMP": "${{ runner.temp }}"}
+    assert install["env"] == live["env"] == {"PART": "${{ matrix.part }}"}
     assert install["run"].splitlines() == [
         'case "$PART" in',
         "  GUT) python scripts/install_gut.py ;;",
