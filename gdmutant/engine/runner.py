@@ -11,6 +11,7 @@ from __future__ import annotations
 import codecs
 import contextlib
 import io
+import itertools
 import math
 import os
 import subprocess
@@ -500,6 +501,8 @@ class _StreamTail:
         self, watch: Sequence[str] = (), lines: Callable[[str, bool], None] | None = None
     ) -> None:
         self.seen = False
+        #: GM-24 measurement: when each chunk arrived (`time.monotonic()`).
+        self.arrivals: list[float] = []
         #: Given every line as it is read, so a caller can find what the bounded part may not keep.
         self._lines = lines
         self.found: set[str] = set()
@@ -530,6 +533,7 @@ class _StreamTail:
             with pipe:
                 fd = pipe.fileno()
                 while chunk := os.read(fd, _READ_BYTES):
+                    self.arrivals.append(time.monotonic())
                     self._feed(decoder.decode(chunk))
             self._feed(decoder.decode(b"", final=True))
             if self._line:
@@ -708,6 +712,38 @@ def run_bounded(
         tree.close()
 
 
+@dataclass(frozen=True)
+class Silence:
+    """GM-24 measurement: one command's quiet stretches in seconds, both streams taken together."""
+
+    #: From the command's start to its first byte, or to its end if it printed nothing.
+    first: float
+    #: The longest stretch between two chunks.
+    between: float
+    #: From the last byte to the command's end, or to the moment it was stopped.
+    last: float
+    total: float
+    chunks: int
+
+    @classmethod
+    def of(cls, started: float, ended: float, arrivals: Sequence[float]) -> Silence:
+        at = sorted(arrivals)
+        if not at:
+            return cls(ended - started, 0.0, 0.0, ended - started, 0)
+        between = max((b - a for a, b in itertools.pairwise(at)), default=0.0)
+        return cls(at[0] - started, between, max(0.0, ended - at[-1]), ended - started, len(at))
+
+    def __str__(self) -> str:
+        return (
+            f"first={self.first:.2f} between={self.between:.2f} last={self.last:.2f} "
+            f"total={self.total:.2f} chunks={self.chunks}"
+        )
+
+
+#: GM-24 measurement: `value` is the `Silence` of the last command this thread waited on.
+LAST_SILENCE = threading.local()
+
+
 def _wait_bounded(
     tree: process_tree.ProcessTree,
     command: list[str],
@@ -722,24 +758,32 @@ def _wait_bounded(
         _StreamTail(watch, lines() if lines else None),
     )
     readers: list[threading.Thread] = []
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    ended: float | None = None
+    deadline = started + timeout
     try:
         for stream, pipe in zip(streams, (process.stdout, process.stderr), strict=True):
             reader = threading.Thread(target=stream.drain, args=(pipe,), daemon=True)
             reader.start()
             readers.append(reader)
         process.wait(timeout=timeout)
+        ended = time.monotonic()
         for reader in readers:
             reader.join(max(0.0, deadline - time.monotonic()))
         if any(reader.is_alive() for reader in readers):
             raise subprocess.TimeoutExpired(command, timeout)
     except BaseException:
         # A timeout, or Ctrl-C: never leave the child, or anything it started, running.
+        ended = ended or time.monotonic()
         tree.kill()
         process.wait()
         for reader in readers:
             reader.join(_KILL_GRACE_SECS)
         raise
+    finally:
+        LAST_SILENCE.value = Silence.of(
+            started, ended or time.monotonic(), [at for stream in streams for at in stream.arrivals]
+        )
     for stream in streams:
         if stream.error is not None:
             raise RuntimeError(

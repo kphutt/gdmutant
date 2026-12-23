@@ -59,6 +59,7 @@ from gdmutant.engine.journal import Journal, JournalRefused, mutant_key
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
 from gdmutant.engine.runner import (
+    LAST_SILENCE,
     CompileFailed,
     FileSelecting,
     MarkerRunnable,
@@ -1203,6 +1204,7 @@ def _run_baseline(
                 f"could not run the unmutated suite for {project_dir!r}: {error}{where}"
             ) from error
         baseline_secs = time.monotonic() - started
+        print(f"GM24 baseline {_silence()}", file=sys.stderr, flush=True)
         # Relative: `suite_dir` may be a copy, gone once this block ends.
         uncompiled = [_relative_to(file, suite_dir) for file in baseline.uncompiled]
     if baseline.failed:
@@ -2283,7 +2285,7 @@ class _Evaluation:
     budget: TimeBudget
     trust: _Trust | None
 
-    def once(self, mutated: str, files: tuple[str, ...] | None) -> _Ran:
+    def once(self, mutated: str, files: tuple[str, ...] | None, label: str = "") -> _Ran:
         """Run `mutated` against `files` (``None`` = the whole suite), confirming any hang.
 
         A mutant that runs past its first budget is not called a hang on that evidence. It is run
@@ -2307,7 +2309,11 @@ class _Evaluation:
             self.budget.first(files),
             files,
         )
+        scope = "whole-suite" if files is None else f"{len(files)}-files"
+        line = f"GM24 mutant {label} {scope} budget={self.budget.first(files):.2f}"
+        line += f" first-attempt={verdict.value} {_silence()}"
         if verdict is not Verdict.TIMEOUT:
+            print(line, file=sys.stderr, flush=True)
             return _Ran(verdict, error=error)
         confirmation = self.budget.confirmation(files)
         if confirmation is None:
@@ -2321,7 +2327,17 @@ class _Evaluation:
             confirmation,
             files,
         )
+        reprieved = verdict is not Verdict.TIMEOUT
+        line += f" second-attempt={verdict.value} reprieved={reprieved} {_silence()}"
+        print(line, file=sys.stderr, flush=True)
         return _Ran(verdict, over_budget=True, error=error)
+
+
+def _silence() -> str:
+    """GM-24 measurement: the quiet stretches of the last command this thread waited on."""
+    value = getattr(LAST_SILENCE, "value", None)
+    LAST_SILENCE.value = None
+    return "silence=unknown" if value is None else str(value)
 
 
 def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) -> MutantOutcome:
@@ -2338,7 +2354,8 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
     """
     started = time.monotonic()
     files = plan.files
-    ran = ctx.once(mutated, files)
+    label = f"{Path(mutant.path).name}:{mutant.span.line}:{mutant.span.column}:{mutant.operator_id}"
+    ran = ctx.once(mutated, files, label)
     verdict = ran.verdict
     over_budget = ran.over_budget
     error = ran.error
@@ -2349,7 +2366,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
         and not ctx.trust.confirms(ctx.project_dir, files, ctx.budget.first(files))
     ):
         files = None
-        ran = ctx.once(mutated, None)
+        ran = ctx.once(mutated, None, label)
         verdict = ran.verdict
         over_budget = over_budget or ran.over_budget
         error = ran.error
@@ -2361,7 +2378,7 @@ def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) 
         if files is None:
             whole, whole_error = verdict, error
         else:
-            whole_ran = ctx.once(mutated, None)
+            whole_ran = ctx.once(mutated, None, label)
             whole, whole_error = whole_ran.verdict, whole_ran.error
             over_budget = over_budget or whole_ran.over_budget
         if not (whole is verdict or (whole in _DETECTED and verdict in _DETECTED)):

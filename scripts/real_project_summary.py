@@ -8,12 +8,16 @@ functions gdmutant uses to expand a directory, so they name the files the run sk
 
 import argparse
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from gdmutant.cli import _drop_unparseable, _gd_files_under
 from gdmutant.engine.merge import _DETECTED, _UNDETECTED
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gm24_probe  # noqa: E402
 
 #: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
 _CAUGHT = _DETECTED
@@ -49,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("seconds", type=int)
     parser.add_argument("directories", nargs="+")
     args = parser.parse_args(argv)
+    gm24_probe.main()  # GM-24 measurement, on this branch only
     report = json.loads(args.report.read_text(encoding="utf-8"))
     print(summary(report, args.seconds, parse_failures(args.directories)))
     return 0
