@@ -68,6 +68,10 @@ CAUGHT = ("Killed", "Timeout")
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 #: A word, or one other character. White space is left out, so code that only moved still matches.
 _TOKEN = re.compile(r"\w+|[^\w\s]")
+#: How many lost tests `run_tests` names, and the characters their names share. gdmutant shows the
+#: last 2,000 characters, so the count above the names has to fit in them too.
+NAMED = 20
+NAMES_LENGTH = 1800
 #: gdmutant's marker run adds this folder to its copy of the project.
 _MARKED = "_gdmutant"
 
@@ -199,6 +203,13 @@ def run_tests(project: str, wanted: Path, here: Path) -> int:
             outcomes = run_suite(project, here, asked["paths"])
     lost = [name for name in asked["passing"] if outcomes.get(name) != "pass"]
     print(f"{len(lost)} of {len(asked['passing'])} tests did not pass")
+    for name in lost[:NAMED]:
+        # Escaped to one line, and never with the words gdmutant reads as a broken run.
+        shown = ascii(name)[1:-1].replace("SCRIPT ERROR", "SCRIPT_ERROR")
+        room = NAMES_LENGTH // min(len(lost), NAMED)
+        print(f"  {shown if len(shown) <= room else shown[: room - 3] + '...'}")
+    if len(lost) > NAMED:
+        print(f"  and {len(lost) - NAMED} more")
     return 1 if lost or not asked["passing"] else 0
 
 
