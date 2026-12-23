@@ -148,6 +148,18 @@ Two states worth knowing before you read a report:
   edits had real work to do, and a tree they left unchanged is a failure: one of them no longer
   edits the file it names.
 
+The release PR merges only once the maintainer has said yes to publishing that version. Steps 4 to
+7, from the tag push to the upload, follow in the same sitting. Until the upload, the README and the
+guide on `main` pin a version PyPI does not have, and the action fails for anyone who copies that
+pin.
+
+If a step fails before the upload and you cannot fix it in that sitting, revert the release PR. That
+puts the old pins back. If the tag was already pushed, its version number is spent, so the next
+release takes the version after it. If the spent version is the next patch, the rehearsal on `main`
+fails with `tag 'vX.Y.Z' already exists` until that release PR merges. That one failure does not
+block starting step 1, but it hides the steps after it, so wait for a green rehearsal on the merged
+release commit before you push its tag.
+
 1. Set the version in `pyproject.toml`. The tag must match it exactly.
    `scripts/check_release_tag.py` fails the release if it doesn't.
 
@@ -188,8 +200,8 @@ Two states worth knowing before you read a report:
    unreleased. Before you rename it, check that every entry for an outside contributor's pull
    request names them by GitHub handle, after the issue or PR number the entry already cites:
    "(#NNN, thanks @handle)".
-3. Merge both to `main` through the usual PR. A tag whose commit is not an ancestor of `main` is
-   refused.
+3. Once the maintainer has said yes to publishing this version, merge both to `main` through the
+   usual PR. A tag whose commit is not an ancestor of `main` is refused.
 4. Push the tag: `git tag vX.Y.Z <commit>` then `git push origin vX.Y.Z`. Get it right the first
    time. The repo's tag ruleset blocks deleting and re-pointing tags for anyone acting normally
    (`current_user_can_bypass: never`, confirmed via the API), so a tag naming the wrong version or
@@ -204,7 +216,7 @@ Two states worth knowing before you read a report:
    editable](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases).
    That is a repo setting, which `scripts/harden_github.py` turns on and checks, failing when it does not
    read back as enabled.
-   Before pushing the tag, do three things, and stop if any of them fails:
+   Before pushing the tag, do three things right after the merge, and stop if any of them fails:
 
    - Run `uv run python scripts/harden_github.py kphutt/gdmutant --check`.
    - *Compare with the last release on a real project.* Run
@@ -223,8 +235,9 @@ Two states worth knowing before you read a report:
    tagged commit is on `main`, and the release rehearsal passed on it) and then stages a draft
    Release with generated notes. A guard
    that fails leaves no Release at all, so nothing has shipped.
-6. Review the draft on GitHub and press Publish. The generated notes are a raw commit list. Edit
-   them into something worth reading, with this version's `CHANGELOG.md` entry as the source.
+6. Review the draft on GitHub and press Publish, in the same sitting as the merge. The generated
+   notes are a raw commit list. Edit them into something worth reading, with this version's
+   `CHANGELOG.md` entry as the source.
    Keep the generated `New Contributors` section, which names anyone whose first merged pull
    request is in this release. Publishing is what fires `publish.yml`, and only then does anything
    reach PyPI.
