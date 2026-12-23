@@ -195,7 +195,7 @@ def test_every_budget_in_the_real_notes_has_a_leg(speed: ModuleType) -> None:
 
 def test_the_ci_legs_are_the_ones_the_timings_are_read_for(speed: ModuleType) -> None:
     ci = {leg.key for leg in speed.LEGS if leg.source == "ci"}
-    assert ci == {*speed.MAIN_LEGS, "sweep"}
+    assert ci == {*speed.CI_LEGS, "sweep"}
     local = {(leg.key, leg.platform) for leg in speed.LEGS if leg.source == "local"}
     assert local == {("local-linux", "linux"), ("local-windows", "win32")}
 
@@ -462,7 +462,7 @@ def test_ci_samples_stops_reading_once_every_leg_has_three(speed: ModuleType) ->
     }
     full = [
         {"name": job, "steps": [_step(step, "2026-12-01T10:00:00Z", "2026-12-01T10:00:10Z")]}
-        for _, job, step in speed.MAIN_LEGS.values()
+        for _, job, step in speed.CI_LEGS.values()
     ]
     jobs = dict.fromkeys(range(1, 6), full) | {10 + i: _sweep_jobs(30) for i in range(1, 6)}
     get = _github(runs, jobs)
@@ -601,7 +601,7 @@ def test_main_with_no_network_prints_every_leg_and_exits_0(
     out = capsys.readouterr().out
     for leg in speed.LEGS:
         assert leg.row in out
-    assert out.count("unavailable: gh api failed: no network") == 5
+    assert out.count("unavailable: gh api failed: no network") == len(speed.CI_LEGS) + 1
     assert out.endswith("over its budget.\n\nsample a\nsample b\n")
     assert out.splitlines()[0].startswith("leg ")
     assert out.splitlines()[1].startswith("Full mutation sweep")
