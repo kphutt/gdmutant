@@ -135,6 +135,9 @@ class ProcessTree:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def kill(self) -> None:
+        """Measurement only (GM-185): does nothing, so the live test has to fail."""
+
+    def _kill_switched_off(self) -> None:
         """Stop the command and everything it started, then the command itself in any case."""
         try:
             if sys.platform == "win32":
