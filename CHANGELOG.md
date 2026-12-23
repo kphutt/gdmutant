@@ -12,6 +12,13 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
+  `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
+  reports and the job summary all show it. On a line gdmutant can't read with certainty, the
+  general advice stays.
+
 ### Fixed
 
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks

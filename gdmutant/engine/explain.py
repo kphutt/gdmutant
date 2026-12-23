@@ -325,6 +325,93 @@ def _in_enum(source_lines: Sequence[str], line_no: int) -> bool:
     return False
 
 
+#: ``start`` once `_operands` can name both sides (``{left}``, ``{right}``). Still the input only.
+_START_NAMED = {
+    "comparison": "Add a test where `{left}` equals `{right}`, and assert the result you expect. "
+    "That input separates `{a}` from `{b}`. Only you know the right result.",
+    "boolean": "Add a test where exactly one of `{left}` and `{right}` is true, and assert the "
+    "outcome.",
+}
+#: What an operand cannot reach past, at the operator's own bracket depth: the words and marks that
+#: open or close a whole expression, a lone ``=`` among them.
+_EDGE = r"(?<![\w.])(?:if|elif|else|while|when|return)(?!\w)|[,;:]|(?<![<>=!])=(?!=)"
+#: ``and``, ``or`` and ``not`` bind looser than a comparison, so they end its operands. In a
+#: boolean's operand ``not`` is part of the text, and a second ``and`` or ``or`` is a doubt.
+_EDGE_RE = {
+    "comparison": re.compile(_EDGE + r"|(?<![\w.])(?:and|or|not)(?!\w)"),
+    "boolean": re.compile(_EDGE),
+}
+#: Text that leaves an operand's extent, or how it groups, in doubt.
+_DOUBT = r"&&|\|\||\\|(?<![\w.])(?:and|or|if|else|await|func)(?!\w)"
+_DOUBT_RE = {
+    "comparison": re.compile(_DOUBT + r"|[<>=!]|(?<![\w.])(?:in|is|as)(?!\w)"),
+    "boolean": re.compile(_DOUBT),
+}
+#: The longest operand worth quoting. Past this the sentence is harder to read than the code.
+_OPERAND_MAX = 40
+
+
+def _depth(masked: str) -> int:
+    """How many more brackets `masked` opens than it closes."""
+    return sum((char in "([{") - (char in ")]}") for char in masked)
+
+
+def _inside_a_longer_statement(masked_above: Sequence[str]) -> bool:
+    """True when the lines above, back to the enclosing ``func``, leave a bracket open or end in a
+    backslash, so the next line is only part of a statement."""
+    depth = 0
+    for text in reversed(masked_above):
+        depth += _depth(text)
+        if text.strip().startswith(("func ", "static func ")):
+            break
+    return depth != 0 or (bool(masked_above) and masked_above[-1].rstrip().endswith("\\"))
+
+
+def _operand_length(tokens: str, edges: set[int], opening: str, closing: str) -> int | None:
+    """How many characters of `tokens` the operand covers, reading away from the operator until an
+    edge or a bracket it did not open. ``None`` when the text runs out first."""
+    depth = 0
+    for index, char in enumerate(tokens):
+        if depth == 0 and (index in edges or char in closing):
+            return index
+        depth += (char in opening) - (char in closing)
+    return None
+
+
+def _operands(mutant: Mutant, source_lines: Sequence[str] | None) -> tuple[str, str] | None:
+    """The source text on each side of a mutated `comparison` or `boolean` operator, or ``None``
+    when the line does not say plainly what they are.
+
+    Textual, like `_assert_spans`: it can change an explanation, never a verdict or a score. A wrong
+    operand would send a reader off to write the wrong test, so every doubt answers ``None`` and the
+    operator's general advice stands."""
+    op, line_no, start = mutant.operator_id, mutant.span.line, mutant.span.column - 1
+    if op not in _START_NAMED or source_lines is None or not 1 <= line_no <= len(source_lines):
+        return None
+    *above, line = (_without_strings_and_comments(text) for text in source_lines[:line_no])
+    end = start + len(mutant.original)
+    if line[start:end] != mutant.original or _depth(line) or _inside_a_longer_statement(above):
+        return None
+    before, after = line[:start], line[end:]
+    # Read leftward, an edge is met at its last character.
+    left_edges = {start - match.end() for match in _EDGE_RE[op].finditer(before)}
+    right_edges = {match.start() for match in _EDGE_RE[op].finditer(after)}
+    left_length = _operand_length(before[::-1], left_edges, ")]}", "([{")
+    if left_length is None:  # no edge before the operator: not a statement this reader knows
+        return None
+    right_length = _operand_length(after, right_edges, "([{", ")]}")
+    left = slice(start - left_length, start)
+    right = slice(end, len(line) if right_length is None else end + right_length)
+    raw = source_lines[line_no - 1]
+    if _DOUBT_RE[op].search(line[left]) or _DOUBT_RE[op].search(line[right]):
+        return None
+    code, comment, _ = raw[right].partition("#")
+    if comment and any(quote in raw for quote in "\"'"):  # that `#` may be inside a string
+        return None
+    texts = raw[left].strip(), code.strip()
+    return texts if all(0 < len(text) <= _OPERAND_MAX for text in texts) else None
+
+
 def context_section(
     original: str, line: int, column: int, source_lines: Sequence[str] | None
 ) -> str | None:
@@ -370,12 +457,18 @@ def _narrative(mutant: Mutant, source_lines: Sequence[str] | None = None) -> tup
     whose failure kills the process, or "add a test at the boundary this number sets" for an enum
     tag that has no boundary. Without the file (an unreadable source) the operator narrative still
     stands — accurate, just less specific.
+
+    On a comparison or a boolean whose two sides `_operands` can read, ``start`` names them.
     """
     section = context_section(mutant.original, mutant.span.line, mutant.span.column, source_lines)
     if section is not None:
         return _CONTEXT_EXPLAIN[section]
     gap_t, risk_t, start_t = _EXPLAIN.get(mutant.operator_id, _FALLBACK)
     fmt = {"a": mutant.original, "b": mutant.replacement}
+    operands = _operands(mutant, source_lines)
+    if operands is not None:
+        start_t = _START_NAMED[mutant.operator_id]
+        fmt["left"], fmt["right"] = operands
     return gap_t.format(**fmt), risk_t.format(**fmt), start_t.format(**fmt)
 
 

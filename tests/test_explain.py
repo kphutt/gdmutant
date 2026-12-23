@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from gdmutant.engine.explain import (
     _CONTEXT_EXPLAIN,
     _EXPLAIN,
@@ -48,10 +50,9 @@ _GOLDEN_COMPARISON = """\
          merge that changes this comparison slips through green. If it has
          a right answer, no test guards it.
 
-  start  Add a test that reaches this line with two equal operands (a
-         value compared to itself) and assert the result you expect. Equal
-         operands separate every comparison swap gdmutant makes. Only you
-         know the result, gdmutant reports the gap, not it.
+  start  Add a test where `_major` equals `other._major`, and assert the
+         result you expect. That input separates `>` from `>=`. Only you
+         know the right result.
 
   more   https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#comparison
 ──────────────────────────────────────────────────────────────────────────"""
@@ -479,3 +480,94 @@ def test_survivor_block_renders_its_path_posix_on_every_os() -> None:
     # output can ever contain, so the assertion passes whether or not the fix works -- a gate that
     # checks nothing. It shipped that way and a reviewer caught it.
     assert r"corpus\turn_order.gd" not in block
+
+
+# ── naming the reader's own expressions in `start` ───────────────────────────────────────────────
+
+
+def _start_for(op: str, original: str, replacement: str, *lines: str) -> str:
+    """The `start` sentence for the one `original` on the last of `lines`, marked ``@…@``."""
+    col = lines[-1].index("@") + 1
+    source = [*lines[:-1], lines[-1].replace("@", "")]
+    mutant = _mutant(op, original, replacement, line=len(lines), col=col)
+    return survivor_report_fields(mutant, source)[1].split("\n\n")[1]
+
+
+@pytest.mark.parametrize(
+    ("line", "left", "right"),
+    [
+        ("\treturn a_speed @>@ b_speed", "a_speed", "b_speed"),
+        ("\tif value @>@ 0:", "value", "0"),
+        ("\telif x + 1 @>@ y * 2: return z", "x + 1", "y * 2"),
+        ("\twhile queue.size() @>@ 0:  # drain it", "queue.size()", "0"),
+        ("\treturn hp @>@ low  # hurt", "hp", "low"),
+        ("\tvar big := max(a, b) @>@ limits[i]", "max(a, b)", "limits[i]"),
+        ("\tshow(1, hp @>@ low, 2)", "hp", "low"),
+        ("\treturn ready and not hp @>@ low or done", "hp", "low"),
+        ("\treturn 1 if hp @>@ low else 2", "hp", "low"),
+        ("\treturn {'hurt': hp @>@ low}", "hp", "low"),
+        ("\treturn order.origin @>@ ifs.other", "order.origin", "ifs.other"),
+        ("\treturn names['a, b'] @>@ 'c: d'", "names['a, b']", "'c: d'"),
+        ("\treturn a @>@ " + "b" * 40, "a", "b" * 40),
+    ],
+)
+def test_a_comparison_survivor_names_the_two_sides_to_make_equal(
+    line: str, left: str, right: str
+) -> None:
+    assert _start_for("comparison", ">", ">=", "func f():", line) == (
+        f"Add a test where `{left}` equals `{right}`, and assert the result you expect. "
+        "That input separates `>` from `>=`. Only you know the right result."
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "left", "right"),
+    [
+        ("\treturn alive @and@ not stunned", "alive", "not stunned"),
+        ("\tif hp > 0 @and@ mode == 'fast':", "hp > 0", "mode == 'fast'"),
+        ("\tvar ok = hp <= 9 @and@ item in bag", "hp <= 9", "item in bag"),
+    ],
+)
+def test_a_boolean_survivor_names_the_two_sides_that_must_disagree(
+    line: str, left: str, right: str
+) -> None:
+    assert _start_for("boolean", "and", "or", line) == (
+        f"Add a test where exactly one of `{left}` and `{right}` is true, and assert the outcome."
+    )
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("\ta @>@ b",),  # nothing opens the expression
+        ("\treturn a @>@ b > c",),
+        ("\treturn a @>@ b && c",),
+        ("\treturn !a @>@ b",),
+        ("\treturn a @>@ b as int",),
+        ("\treturn a @>@ b + \\",),
+        ("\treturn a @>@ " + "b" * 41,),
+        ("\treturn a @>@ (b",),
+        ("\treturn a @>@ '#fff'",),
+        ("func f():", "\treturn total(", "\t\tx if a @>@ b"),
+        ("func f():", "\treturn 1 + \\", "\t\tx if a @>@ b"),
+    ],
+)
+def test_a_line_that_is_hard_to_read_keeps_the_general_advice(lines: tuple[str, ...]) -> None:
+    assert _start_for("comparison", ">", ">=", *lines) == _EXPLAIN["comparison"][2]
+
+
+@pytest.mark.parametrize("line", ["\tif a @and@ b and c:", "\tif a or b @and@ c:"])
+def test_a_second_boolean_on_the_line_keeps_the_general_advice(line: str) -> None:
+    # Which sides must disagree then depends on the other operand too.
+    assert _start_for("boolean", "and", "or", line) == _EXPLAIN["boolean"][2]
+
+
+def test_an_open_bracket_in_an_earlier_function_does_not_hide_the_names() -> None:
+    lines = ("func g():", "\treturn (", "func f():", "\treturn a @>@ b")
+    assert "`a` equals `b`" in _start_for("comparison", ">", ">=", *lines)
+
+
+def test_names_are_left_out_when_the_position_does_not_hold_the_operator() -> None:
+    mutant = _mutant("comparison", ">", ">=", line=1, col=3)
+    start = survivor_report_fields(mutant, ["\treturn a > b"])[1].split("\n\n")[1]
+    assert start == _EXPLAIN["comparison"][2]

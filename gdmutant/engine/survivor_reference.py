@@ -79,7 +79,8 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "How to kill it",
             "add a test that reaches this line with two equal operands (a value compared to "
-            "itself) and assert the result you intend. Equal operands separate every swap this "
+            "itself) and assert the result you intend. The survivor's `start` line names the two "
+            "operands when gdmutant can read them. Equal operands separate every swap this "
             "operator makes, the boundary pair and the equality pair alike, so that one test "
             "kills any of them.",
         ),
