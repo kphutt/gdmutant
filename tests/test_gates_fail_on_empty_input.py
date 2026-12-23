@@ -403,7 +403,11 @@ def test_hardening_cannot_derive_required_checks_from_empty_workflow_files(
 
 
 def test_hardening_exits_nonzero_without_the_gh_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_call(*_args: object, **_kwargs: object) -> tuple[bool, str]:
+        raise AssertionError("called gh, which can change the live repository's settings")
+
     monkeypatch.setattr(harden_github.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(harden_github, "_gh", no_call)
     assert harden_github.main([]) != 0
 
 

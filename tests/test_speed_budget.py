@@ -189,6 +189,13 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "giving the lines of all three steps. The 11 build that repository and one other, which "
         "every test then copies.",
     ),
+    (
+        "2026-12-22",
+        {"posix": (426, 2, 82), "nt": (426, 2, 82)},
+        "GM-141: 10 more git calls by one test. The local mutation check now covers scripts/, and "
+        "only a real git shows a wrong flag or ref in the calls that pick the changed files. Five "
+        "calls make a two-commit repository and five are the check's own.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"

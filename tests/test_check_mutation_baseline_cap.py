@@ -408,6 +408,31 @@ def test_the_poodle_run_sets_no_variable_to_an_empty_value(
     assert [k for k, v in added.items() if v == ""] == []
 
 
+def test_the_poodle_run_never_gets_the_callers_github_login(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Some scripts change live repository settings through `gh`, and a mutant can drop the guard
+    that keeps a test away from it. `gh` uses GH_TOKEN before a stored login, so that one wins."""
+    monkeypatch.setenv("GH_TOKEN", "the caller's own")
+    seen: list[dict[str, str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> mock.Mock:
+        seen.append(kwargs["env"])
+        return mock.Mock(returncode=0, stdout="")
+
+    src = tmp_path / "one.py"
+    src.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(check_mutation_baseline, "changed_gdmutant_files", lambda: [str(src)])
+    monkeypatch.setattr(
+        check_mutation_baseline, "count_mutants_per_file", lambda files, **kw: {str(src): 1}
+    )
+    monkeypatch.setattr(check_mutation_baseline.subprocess, "run", fake_run)
+
+    check_mutation_baseline.main([])
+
+    assert seen[-1]["GH_TOKEN"] == "no-github-access-in-a-mutation-trial"
+
+
 def test_the_poodle_run_goes_through_uv_run_so_its_pytest_comes_from_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

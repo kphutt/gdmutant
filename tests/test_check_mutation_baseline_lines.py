@@ -678,6 +678,40 @@ def test_real_git_reports_the_edited_lines_whatever_the_users_diff_settings(
     assert got == {"gdmutant/m.py": [[3, 3], [5, 5], [9, 9]]}
 
 
+def test_real_git_finds_a_changed_script_from_each_source_and_no_ignored_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The other tests answer in git's place, so a wrong flag or ref in a git call passes them."""
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        monkeypatch.setenv(name, os.devnull)
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (tmp_path / ".gitignore").write_text("scripts/ignored.py\n", "utf-8")
+    (scripts / "edited.py").write_text("x = 1\n", "utf-8")
+    (scripts / "same.py").write_text("x = 1\n", "utf-8")
+    _real_git("init", "-q", "-b", "main", cwd=tmp_path)
+    _real_git("add", ".", cwd=tmp_path)
+    _real_git("commit", "-q", "-m", "base", cwd=tmp_path)
+    (scripts / "committed.py").write_text("x = 1\n", "utf-8")
+    _real_git("add", ".", cwd=tmp_path)
+    _real_git("commit", "-q", "-m", "work", cwd=tmp_path)
+    (scripts / "edited.py").write_text("x = 2\n", "utf-8")
+    (scripts / "untracked.py").write_text("x = 1\n", "utf-8")
+    (scripts / "ignored.py").write_text("x = 1\n", "utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert baseline.changed_gdmutant_files("HEAD~1") == [
+        "scripts/committed.py",
+        "scripts/edited.py",
+        "scripts/untracked.py",
+    ]
+    # Git does not list an ignored file, so the check can't tell its changed lines: whole file.
+    assert baseline.changed_line_ranges(["scripts/ignored.py"]) == {"scripts/ignored.py": None}
+
+
 def test_the_diff_call_pins_every_setting_that_changes_what_the_parser_reads(
     tmp_path: Path,
 ) -> None:

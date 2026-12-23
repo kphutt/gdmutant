@@ -51,6 +51,9 @@ from typing import Any
 #: scripts/mutmut_shards.py measured 4 mutants and about 4.5 minutes on CI.
 MUTATED_FOLDERS = ("gdmutant", "scripts")
 
+#: The GH_TOKEN every trial gets. It is not a real token, so no mutant can use the caller's login.
+NO_GITHUB_ACCESS = "no-github-access-in-a-mutation-trial"
+
 #: Measured directly on a Windows dev machine (this hook's target persona -- see poodle.toml):
 #: 82 mutants in gdmutant/engine/spans.py took about 497 seconds end to end, roughly 6 seconds per
 #: mutant. That is slower than poodle.toml's older ~2.3s/mutant estimate, which was not measured on
@@ -559,8 +562,12 @@ def main(argv: list[str] | None = None) -> int:
     # The hooks path is the null device, a path that can never hold a hook, and not an empty
     # value: on Windows, Python writing an empty value back (a test's `monkeypatch` undo does)
     # deletes the variable, and git then refuses every call over the missing GIT_CONFIG_VALUE_0.
+    # A mutant can drop the guard that keeps a test away from the real `gh`, and some scripts change
+    # live repository settings through it. `gh` uses GH_TOKEN before any stored login, so a token
+    # that is not real makes GitHub refuse every call from a trial.
     env = {
         **os.environ,
+        "GH_TOKEN": NO_GITHUB_ACCESS,
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
         "GIT_CONFIG_COUNT": "1",
