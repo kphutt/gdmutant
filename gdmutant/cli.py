@@ -53,6 +53,7 @@ from gdmutant.engine.loop import (
 from gdmutant.engine.merge import MergeRefused, merge, shard_config, summary
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, Operator
+from gdmutant.engine.paths import resolved
 from gdmutant.engine.report import (
     STEP_SUMMARY_SURVIVORS_PER_CHANGED_FILE,
     all_survived_warning,
@@ -602,9 +603,9 @@ def _unique_by_resolved(candidates: list[str]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
     for candidate in candidates:
-        resolved = str(Path(candidate).resolve())
-        if resolved not in seen:
-            seen.add(resolved)
+        key = str(resolved(candidate))
+        if key not in seen:
+            seen.add(key)
             unique.append(candidate)
     return unique
 
@@ -612,7 +613,7 @@ def _unique_by_resolved(candidates: list[str]) -> list[str]:
 def _resolved_set(candidates: list[str]) -> set[str]:
     """The resolved absolute paths of `candidates`, de-duplicated — for set arithmetic against the
     final mutated set (e.g. was a skipped/excluded file mutated anyway via an explicit arg?)."""
-    return {str(Path(candidate).resolve()) for candidate in candidates}
+    return {str(resolved(candidate)) for candidate in candidates}
 
 
 def _matches_glob(path: str, patterns: list[str]) -> bool:
@@ -682,7 +683,7 @@ def _changed_lines(ref: str, files: list[str]) -> dict[str, set[int]] | None:
     empty run."""
     changed: dict[str, set[int]] = {}
     for raw in files:
-        path = Path(raw).resolve()
+        path = resolved(raw)
         try:
             result = subprocess.run(
                 ["git", "diff", "--unified=0", ref, "--", str(path)],
@@ -739,7 +740,7 @@ def _diff_scoped(base: Adapter, changed: dict[str, set[int]]) -> Adapter:
     def generate(path: str, source: str, catalog: tuple[Operator, ...]) -> list[Mutant]:
         """Generate `path`'s mutants via `base`, then drop any not on a line `changed` since the
         base ref."""
-        lines = changed.get(str(Path(path).resolve()), set())
+        lines = changed.get(str(resolved(path)), set())
         return [m for m in base.generate_mutants(path, source, catalog) if m.span.line in lines]
 
     # `replace`, not a fresh `Adapter(...)`: every other callable on the seam has to arrive here
@@ -848,7 +849,7 @@ def _default_project_dir(raw_paths: list[str], files: list[str]) -> str:
     paths, so pass ``--project`` when the guess is wrong."""
     if len(raw_paths) == 1 and Path(raw_paths[0]).is_dir():
         return str(Path(raw_paths[0]))
-    return str(Path(files[0]).resolve().parent)
+    return str(resolved(files[0]).parent)
 
 
 def _warn_unknown_ignore_operators(source: str) -> None:
@@ -1268,7 +1269,7 @@ def save_baseline(
         else f" and the coverage map of {len(state.coverage.mutants)} mutants"
     )
     print(
-        f"Saved the baseline ({state.tests} tests){mapped} to {Path(path).resolve()}. "
+        f"Saved the baseline ({state.tests} tests){mapped} to {resolved(path)}. "
         f"Pass --load-baseline {path} to each --shard run."
     )
     return 0
@@ -1474,7 +1475,7 @@ def _write_reports(
             return 2
         # Only reachable when the report went to a file, so stdout is not the report's channel and
         # this confirmation cannot land in the middle of anything.
-        print(f"\nWrote report to {Path(json_path).resolve()}")
+        print(f"\nWrote report to {resolved(json_path)}")
     if html_path is not None:
         try:
             Path(html_path).write_text(html_report(stryker, project_dir), encoding="utf-8")
@@ -1487,7 +1488,7 @@ def _write_reports(
         # piping the run into `json.loads` got a parse error naming a column in the trailing prose
         # with nothing to say that `--html` had caused it.
         print(
-            f"\nWrote HTML report to {Path(html_path).resolve()}. Open it in a browser.",
+            f"\nWrote HTML report to {resolved(html_path)}. Open it in a browser.",
             file=sys.stderr if json_path == "-" else sys.stdout,
         )
     return 0
@@ -2546,8 +2547,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # real GDScript) shouldn't zero out a whole directory run. A file named *explicitly* stays
         # strict, at any count: it's never dropped here, so its parse error exits 2 downstream —
         # a direct request that fails must never be silent (count alone can't tell the two apart).
-        explicit = {str(Path(raw).resolve()) for raw in args.source if not Path(raw).is_dir()}
-        discovered = [f for f in files if str(Path(f).resolve()) not in explicit]
+        explicit = {str(resolved(raw)) for raw in args.source if not Path(raw).is_dir()}
+        discovered = [f for f in files if str(resolved(f)) not in explicit]
         _, unparseable = _drop_unparseable(discovered)
         if unparseable:
             dropped = set(unparseable)
@@ -2684,7 +2685,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for index, gd_file in enumerate(files):
                 if index:
                     print()  # blank line between files
-                only = changed.get(str(Path(gd_file).resolve())) if changed is not None else None
+                only = changed.get(str(resolved(gd_file))) if changed is not None else None
                 rc = list_mutants(gd_file, only_lines=only, adapter=dry_adapter)
                 if rc != 0:
                     return rc

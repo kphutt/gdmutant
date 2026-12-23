@@ -744,7 +744,7 @@ def test_the_command_prints_the_score_and_writes_both_reports(
     report = _read(merged)
     assert out.startswith(summary(report, 3) + "\n")
     assert f"Wrote report to {merged.resolve()}" in out
-    assert f"Wrote HTML report to {page.resolve()}" in out
+    assert f"Wrote HTML report to {page.resolve()}. Open it in a browser.\n" in out
     assert page.read_text(encoding="utf-8").startswith("<!doctype html>")
 
 
