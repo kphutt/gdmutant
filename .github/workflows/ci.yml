@@ -672,8 +672,8 @@ jobs:
         run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py -k gut -v --no-cov
 
   # --- Live self-tests on Windows --------------------------------------------------------------
-  # The live tests of the two workers above, on Windows. They start and close a real Godot there, but
-  # they do not cover a mutant that times out (#365): no live test hangs a real Godot yet. One job
+  # The live tests of the two workers above, on Windows. They start and close a real Godot there,
+  # and one of them times a mutant out and checks that its Godot is stopped (#365). One job
   # per part, so the slowest part sets the wait and a red job names what broke. Godot 4.7.2 only:
   # the older version is covered on Linux.
   #
