@@ -170,3 +170,24 @@ above are the starting definitions, to be tightened where each says it is loose.
   under 1% of generated mutants, so that share would mean these survivors crowd out the rest.
 - A `--since` run is reported too slow with `--jobs` and `--shard` in use. Before building, measure
   from a full report how often a line's first mutant is killed while another on it survives.
+
+## Correction: the trivial-accessor counts (2026-12-22)
+
+The A6 row above may be too high. The review of this record counted A6 again from the written
+definition and got less. The combined row came out lower by the same number of mutants.
+
+| Row | In the table (GUT, demos) | [The review's count](https://github.com/kphutt/gdmutant/pull/579#pullrequestreview-6310024374) (GUT, demos) |
+|---|---|---|
+| A6 trivial accessor | 111, 31 | 99, 14 |
+| Any of the above, each mutant once | 557, 1,533 | 545, 1,516 |
+
+Nobody has checked which A6 pair is right. The review says its own reading of `<name>` may be
+narrower than the one behind the table. The table may include forms such as `return x.y`.
+
+The script that made the table is not in this repo, so no row of the table can be rerun with it.
+That also covers the "110 of its 111 mutants" split in the A6 shape above.
+
+Decision 1 stands. It does not rest on how many mutants A6 has. Its first reason is about A1: "only
+A1 fits the paper's evidence, and it is under 1% of mutants in both projects above". Its second is
+"The others change behaviour a test can observe". Neither uses an A6 count. The case against says "these shapes add few
+mutants", and the review's lower counts agree with that.
