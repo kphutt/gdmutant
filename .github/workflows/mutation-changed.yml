@@ -51,7 +51,13 @@ jobs:
         shell: bash # with pipefail, so a failed check is not hidden by tee
         env:
           PYTHONUNBUFFERED: "1"
-        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100000 | tee mutation-changed.log
+        run: |
+          # Measuring only: point every "gdmutant" path filter at scripts/ too, and hide that edit
+          # from git so the one changed line is the only line mutated.
+          sed -i 's/"--", "gdmutant"\]/"--", "gdmutant", "scripts"]/' scripts/check_mutation_baseline.py
+          grep -c '"gdmutant", "scripts"' scripts/check_mutation_baseline.py
+          git update-index --assume-unchanged scripts/check_mutation_baseline.py
+          time uv run python scripts/check_mutation_baseline.py | tee mutation-changed.log
 
       # The check passes on a branch that changes no Python file under gdmutant/. Somebody who
       # started this run wanted a score, so a run without one fails.

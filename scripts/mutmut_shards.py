@@ -430,7 +430,7 @@ def timeout_budget(
         cores=cores,
         spread=spread,
     )
-    return max(budget, rest / count)
+    return max(budget, rest / float(count))
 
 
 def _env_int(name: str, default: int) -> int:
