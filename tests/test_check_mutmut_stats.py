@@ -50,7 +50,20 @@ def test_a_finished_sweep_passes_and_reports_its_score() -> None:
     assert "Survivors:** 10" in text
 
 
-@pytest.mark.parametrize("bucket", stats_check.OUTCOME_BUCKETS)
+# Spelled out, not read from the script: these are the keys mutmut writes in its stats file.
+@pytest.mark.parametrize(
+    "bucket",
+    [
+        "killed",
+        "survived",
+        "no_tests",
+        "skipped",
+        "suspicious",
+        "timeout",
+        "segfault",
+        "check_was_interrupted_by_user",
+    ],
+)
 def test_one_recorded_mutant_in_any_bucket_is_enough(bucket: str) -> None:
     assert stats_check.summarize({**FAILED_BASELINE, bucket: 1})[1] == 0
 
