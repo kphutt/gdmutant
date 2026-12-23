@@ -1,58 +1,114 @@
-#!/usr/bin/env python3
-"""Print `real-project.yml`'s figures as Markdown, for its job summary.
+"""GM-152 measurement, never merged: how far `ScriptWalk` gets, per start file, in three ways.
 
-Usage: python scripts/real_project_summary.py REPORT SECONDS DIRECTORY [DIRECTORY ...]
-The counts come from the JSON report's `status` fields. The parse failures come from the two
-functions gdmutant uses to expand a directory, so they name the files the run skipped.
+Usage: python scripts/real_project_summary.py PROJECT_DIR ADDON_FOLDER [ADDON_FOLDER ...]
 """
 
-import argparse
-import json
+import sys
+import time
 from collections import Counter
 from pathlib import Path
-from typing import Any
 
-from gdmutant.cli import _drop_unparseable, _gd_files_under
-from gdmutant.engine.merge import _DETECTED, _UNDETECTED
+from lark import Token
+from lark.exceptions import LarkError
 
-#: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
-_CAUGHT = _DETECTED
-_SCORED = (*_DETECTED, *_UNDETECTED)
-
-
-def parse_failures(directories: list[str]) -> list[str]:
-    files = [path for directory in directories for path in _gd_files_under(Path(directory))[0]]
-    return [Path(path).as_posix() for path in _drop_unparseable(files)[1]]
+from gdmutant.adapters.gdscript import _parse
+from gdmutant.adapters.gdscript import dependencies as d
+from gdmutant.cli import _project_scripts
 
 
-def summary(report: dict[str, Any], seconds: int, failures: list[str]) -> str:
-    statuses = Counter(m["status"] for entry in report["files"].values() for m in entry["mutants"])
-    if not statuses:
-        raise ValueError("the report holds no mutants, so the run measured nothing")
-    scored = sum(statuses[status] for status in _SCORED)
-    caught = sum(statuses[status] for status in _CAUGHT)
-    rate = f"{caught / scored * 100:.1f}%" if scored else "n/a"
-    return "\n".join(
-        [
-            "| Mutants | Kill rate | Wall-clock | Parse failures |",
-            "|---|---|---|---|",
-            f"| {statuses.total()} | {rate} ({caught} of {scored} scored) | {seconds} s "
-            f"| {len(failures)} |",
-            *(f"- `{path}`" for path in failures),
-        ]
+class Walk(d.ScriptWalk):
+    """`ScriptWalk` that says where it gave up, and can leave some folders unread."""
+
+    def __init__(self, root: str, scripts: list[str], opaque: list[Path]) -> None:
+        self.opaque = opaque
+        self.stop: str | None = None
+        super().__init__(root, scripts)
+
+    def _edges(self, path: Path) -> set[Path]:
+        if any(path.is_relative_to(folder) for folder in self.opaque):
+            return set()
+        try:
+            return super()._edges(path)
+        except d._Unresolved:
+            self.stop = f"{path.relative_to(self._root).as_posix()}: {self._why(path)}"
+            raise
+
+    def _why(self, path: Path) -> str:
+        if path.suffix != ".gd":
+            return "not a .gd script"
+        if path not in self._trees:
+            return "does not parse"
+        tree = self._trees[path]
+        followed, paths = d._followed_loads(tree)
+        found = set()
+        for token in tree.scan_values(lambda value: isinstance(value, Token)):
+            if "STRING" not in token.type:
+                if id(token) not in followed:
+                    found |= {f"name {n}" for n in set(d._NAME.findall(token)) & d._RISKY}
+                continue
+            try:
+                text, escaped = d._unquote(token)
+                if id(token) in paths:
+                    if escaped or not text.endswith(".gd"):
+                        found.add(f"loads {text[-40:]!r}")
+                else:
+                    self._string_edges(text, path.parent)
+            except d._Unresolved:
+                found.add(f"string {str(token)[:60]}")
+        return ", ".join(sorted(found)[:6]) or "other"
+
+
+def parses(path: str) -> bool:
+    try:
+        _parse(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, LarkError):
+        return False
+    return True
+
+
+def main() -> None:
+    root = d._absolute(sys.argv[1])
+    addons = [root / a for a in sys.argv[2:]]
+    for a in addons:
+        assert a.is_dir(), a
+    began = time.monotonic()
+    scripts = _project_scripts(str(root))
+    broken = [s for s in scripts if s.endswith(".gd") and not parses(s)]
+    own = [s for s in scripts if not any(d._absolute(s).is_relative_to(a) for a in addons)]
+    print(
+        f"## {root.name}\n\n{len(scripts)} scripts, {len(own)} outside {sys.argv[2:]}. "
+        f"{len(broken)} do not parse ({time.monotonic() - began:.0f} s):\n"
     )
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("report", type=Path)
-    parser.add_argument("seconds", type=int)
-    parser.add_argument("directories", nargs="+")
-    args = parser.parse_args(argv)
-    report = json.loads(args.report.read_text(encoding="utf-8"))
-    print(summary(report, args.seconds, parse_failures(args.directories)))
-    return 0
+    for s in broken:
+        print(f"- `{Path(s).relative_to(root).as_posix()}`")
+    good = [s for s in scripts if s not in set(broken)]
+    walks = {
+        "today": Walk(str(root), scripts, []),
+        "unparseable left out": Walk(str(root), good, []),
+        "and addon not read": Walk(str(root), good, addons),
+    }
+    print("\n| Start file | " + " | ".join(walks) + " | first stop, addon read | not read |")
+    print("|---|" + "---|" * (len(walks) + 2))
+    totals: Counter[str] = Counter()
+    reached_sizes: list[int] = []
+    for start in own:
+        cells, stops = [], []
+        for name, walk in walks.items():
+            walk.stop = None
+            reached = walk.reached([start])
+            fell = walk._broken or walk.stop is not None
+            totals[f"{name}: {'falls back' if fell else 'narrow'}"] += 1
+            cells.append("all" if fell else str(len(reached)))
+            stops.append(walk.stop)
+            if name == "and addon not read" and not fell:
+                reached_sizes.append(len(reached))
+        rel = Path(start).relative_to(root).as_posix()
+        print(f"| `{rel}` | {' | '.join(cells)} | {stops[1] or '-'} | {stops[2] or '-'} |")
+    print()
+    for key, count in sorted(totals.items()):
+        print(f"- {key}: {count} of {len(own)}")
+    print(f"- narrow sizes, addon not read: {sorted(reached_sizes)}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
