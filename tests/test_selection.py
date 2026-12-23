@@ -1114,7 +1114,8 @@ def test_a_runner_that_ignores_the_list_past_a_failing_file_runs_everything(
     results = (_pass(C), _pass(C))
     lab = _Stubborn(baseline_tests=6, marker_results=results, **more)  # type: ignore[arg-type]
     lines = _runs_everything(lab, tmp_path)
-    assert any("does not run only the test files it is given" in line for line in lines)
+    (said,) = [line for line in lines if "does not run only the test files it is given" in line]
+    assert "will not select tests for this run. A test framework that reads" in said
 
 
 def test_no_failing_file_rule_needs_anyone_listening(tmp_path: Path) -> None:
@@ -1162,6 +1163,48 @@ def test_any_other_broken_rule_still_stops_a_run_with_a_failing_file(
     assert "not every test passed" in str(caught.value)
 
 
+@dataclass
+class _LosesHits(Lab):
+    """A run whose `lost` pass ends without its hits file, as a crash at exit leaves it."""
+
+    lost: str = "forward"
+
+    def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        result = super().run_markers(project_dir, timeout)
+        if self.lost == "forward":
+            self._lose()
+        return result
+
+    def run_markers_files(
+        self, project_dir: str, files: Sequence[str], timeout: float | None = None
+    ) -> SuiteResult:
+        result = super().run_markers_files(project_dir, files, timeout)
+        self._lose()
+        return result
+
+    def _lose(self) -> None:
+        assert self.hits_path is not None
+        self.hits_path.unlink()
+
+
+@pytest.mark.parametrize("failed", [(), (C,)], ids=["every test passed", "a test failed"])
+@pytest.mark.parametrize("lost", ["forward", "reverse"])
+def test_a_pass_that_lost_its_hits_file_stops_the_run(
+    tmp_path: Path, lost: str, failed: tuple[str, ...]
+) -> None:
+    """A failing test has a way forward, but not in a pass that recorded nothing readable."""
+    results = (_pass(*failed) if lost == "forward" else _pass(), _pass(*failed))
+    lab = _LosesHits(
+        forward={A: {0}, B: set(), C: set()}, baseline_tests=6, marker_results=results, lost=lost
+    )
+    with pytest.raises(CoverageRunFailed) as caught:
+        _run(lab, tmp_path, self_check=0)
+    assert f"not clean ({lost} pass)" in str(caught.value)
+    assert "the recorder wrote no hits file" in str(caught.value)
+    assert ("not every test passed" in str(caught.value)) == bool(failed)
+    assert lab.selections == []
+
+
 def test_a_reverse_pass_with_no_hit_still_stops_a_run_with_a_failing_file(tmp_path: Path) -> None:
     lab = _failing(_pass(C), reverse={A: set(), B: set(), C: set()})
     with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
@@ -1197,17 +1240,22 @@ def test_a_saved_map_keeps_the_failing_files_and_the_warning(tmp_path: Path) -> 
     assert result.coverage_unknown == "tests failed in the marker run"
 
 
-_NO_COUNT = {
-    "tests failed in the marker run": lambda: _failing(_pass(C), killers={}),
-    "no test reached a marked line": lambda: _failing(
-        _pass(), killers={}, forward={A: set(), B: set(), C: set()}
-    ),
-}
+_NO_HIT = "no marker recorded a hit for any of these mutants"
 
 
-@pytest.mark.parametrize("why", _NO_COUNT)
-def test_both_summaries_say_when_the_marker_run_could_not_tell(tmp_path: Path, why: str) -> None:
-    result = _run(_NO_COUNT[why](), tmp_path, self_check=0)
+@pytest.mark.parametrize(
+    ("why", "lab"),
+    [
+        ("tests failed in the marker run", _failing(_pass(C), killers={})),
+        (_NO_HIT, _failing(_pass(), killers={}, forward={A: set(), B: set(), C: set()})),
+        (_NO_HIT, _failing(_pass(), killers={}, spots={})),
+    ],
+    ids=["a test failed", "no hit", "no marker could be placed"],
+)
+def test_both_summaries_say_when_the_marker_run_could_not_tell(
+    tmp_path: Path, why: str, lab: Lab
+) -> None:
+    result = _run(lab, tmp_path, self_check=0)
     assert result.coverage_unknown == why
     assert aggregate_runs({"f.gd": result}, CoverageAnalysis.PER_FILE).coverage_unknown == why
     pointer = (
