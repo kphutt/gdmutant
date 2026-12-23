@@ -23,8 +23,9 @@ from gdmutant.engine.merge import _DETECTED, _UNDETECTED
 #: The statuses the mutation score counts as caught, and every status it scores: gdmutant's own.
 _CAUGHT = _DETECTED
 _SCORED = (*_DETECTED, *_UNDETECTED)
-#: The statuses of mutants that no test run was started for, so they cost no time.
-_NOT_RUN = ("NoCoverage", "Ignored")
+#: The statuses of mutants no test judged, the same three `MutationRun.ran` leaves out. Counting
+#: them as run would lower the time per mutant and hide a slower gdmutant.
+_NOT_RUN = ("NoCoverage", "Ignored", "CompileError")
 
 
 def parse_failures(directories: list[str]) -> list[str]:

@@ -64,12 +64,12 @@ def test_the_summary_counts_every_mutant_and_scores_like_gdmutant(rps: ModuleTyp
     assert rps.summary(report, 75, ["x/bad.gd"]).splitlines() == [
         "| Mutants | Kill rate | Wall-clock | Per mutant run | Parse failures |",
         "|---|---|---|---|---|",
-        "| 6 | 50.0% (2 of 4 scored) | 75 s | 18.75 s | 1 |",
+        "| 6 | 50.0% (2 of 4 scored) | 75 s | 25.00 s | 1 |",
         "- `x/bad.gd`",
     ]
-    assert "| n/a (0 of 0 scored) |" in rps.summary(_report("CompileError"), 1, [])
+    assert "| n/a (0 of 0 scored) |" in rps.summary(_report("RuntimeError"), 1, [])
     with pytest.raises(ValueError, match="^no mutant ran, so the run measured no time per mutant$"):
-        rps.summary(_report("Ignored", "NoCoverage"), 1, [])
+        rps.summary(_report("Ignored", "NoCoverage", "CompileError"), 1, [])
     with pytest.raises(ValueError, match="no mutants"):
         rps.summary(_report(), 1, [])
 
@@ -95,15 +95,15 @@ def test_a_run_over_the_time_limit_fails_and_says_so(
     rps: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], seconds: str, code: int
 ) -> None:
     report = tmp_path / "report.json"
-    # Two of the four ran, so 5 s is 2.5 s each: over the limit, though 1.25 s per mutant listed.
-    mutants = _report("Killed", "Survived", "NoCoverage", "Ignored")
+    # Two of the five ran, so 5 s is 2.5 s each: over the limit, though 1 s per mutant listed.
+    mutants = _report("Killed", "Survived", "NoCoverage", "Ignored", "CompileError")
     report.write_text(json.dumps(mutants), encoding="utf-8")
     argv = [str(report), seconds, str(tmp_path), "--max-seconds-per-mutant", "2"]
     assert rps.main(argv) == code
     out, err = capsys.readouterr()
     slow = "Too slow: 2.500 s per mutant, and the limit is 2.0 s."
     assert out.splitlines()[2:] == [
-        f"| 4 | 33.3% (1 of 3 scored) | {seconds} s | {int(seconds) / 2:.2f} s | 0 |",
+        f"| 5 | 33.3% (1 of 3 scored) | {seconds} s | {int(seconds) / 2:.2f} s | 0 |",
         *(["", slow] if code else []),
     ]
     assert err == ("::error::2.500 s per mutant is over 2.0 s\n" if code else "")
