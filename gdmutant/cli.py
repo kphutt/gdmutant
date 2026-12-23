@@ -82,6 +82,12 @@ _MISSING_GODOT_MACOS_HINT = (
     "  On macOS, Godot ships as an app bundle and is never on PATH. Pass the binary directly:\n"
     f"    --godot {_MACOS_GODOT_BINARY}"
 )
+#: Windows users meet the same wall another way: the download is one file named after its version.
+_MISSING_GODOT_WINDOWS_HINT = (
+    "  On Windows, the Godot download is named after its version, so `godot` doesn't find it.\n"
+    "  Pass that file directly, with forward slashes, for example:\n"
+    "    --godot C:/Godot/Godot_v4.7.2-stable_win64.exe"
+)
 #: The same fact for ``--runner command``, where the binary goes inside ``--command`` and naming
 #: ``--godot`` here would repeat the very mistake the hint above it is correcting.
 _MISSING_GODOT_MACOS_COMMAND_HINT = (
@@ -387,6 +393,8 @@ def _missing_executable_hint(filename: str, command: Sequence[str] | None = None
         lines.append("  Install it and put it on your PATH, or pass its full path with --godot.")
         if sys.platform == "darwin" and "godot" in filename.lower():
             lines.append(_MISSING_GODOT_MACOS_HINT)
+        elif sys.platform == "win32" and "godot" in filename.lower():
+            lines.append(_MISSING_GODOT_WINDOWS_HINT)
         return "\n".join(lines)
     # main() rejects an empty --command before a runner is built, so command[0] always exists — and
     # it is the authoritative name of what could not be executed, even if the OS error lost it.

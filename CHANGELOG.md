@@ -12,6 +12,11 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows, the error for a missing `godot` now says that the download is named after its version, and
+  shows how to pass that file with `--godot`.
+
 ### Fixed
 
 - A surviving comparison's explanation no longer says your tests run the line. It now says no test checks
