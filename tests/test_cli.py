@@ -818,6 +818,26 @@ def test_run_mutation_missing_godot_shows_exact_macos_hint_on_darwin(
     assert capsys.readouterr().err.endswith(_MACOS_GODOT_MISSING)
 
 
+def test_run_mutation_missing_godot_shows_exact_windows_hint_on_win32(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The Windows download is a zip holding a versioned .exe, so a plain `godot` finds nothing
+    # until it's renamed. The name is matched in any case, and another missing program gets no
+    # Godot advice.
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    path = _gd(tmp_path)
+    assert run_mutation(str(path), str(tmp_path), MissingGodotRunner(filename="Godot")) == 2
+    assert capsys.readouterr().err.endswith(
+        _GENERIC_GODOT_MISSING.replace("'godot'", "'Godot'")
+        + "  On Windows, the Godot .exe is named after its version, "
+        + "so `godot` doesn't find it.\n"
+        + "  Unzip the download and pass the .exe directly, with forward slashes, for example:\n"
+        + "    --godot C:/Godot/Godot_v4.7.2-stable_win64.exe\n"
+    )
+    assert run_mutation(str(path), str(tmp_path), MissingGodotRunner(filename="some-runner")) == 2
+    assert "On Windows" not in capsys.readouterr().err
+
+
 def test_run_mutation_missing_non_godot_binary_omits_godot_specific_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

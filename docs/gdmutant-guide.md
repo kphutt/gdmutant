@@ -1047,9 +1047,8 @@ input the two decide differently, so what this comparison decides is untested.
 Passing here is false confidence, not proof. A later refactor or merge that changes this
 comparison slips through green. If it has a right answer, no test guards it.
 
-Add a test that reaches this line with two equal operands (a value compared to itself) and assert
-the result you expect. Equal operands separate every comparison swap gdmutant makes. Only you know
-the result, gdmutant reports the gap, not it.
+Add a test where `value` equals `0`, and assert the result you expect. That input separates `<` from
+`<=`. Only you know the right result.
 
 [Explain the `comparison` operator](https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#comparison)
 ````

@@ -27,13 +27,13 @@ non-zero on failure. Say your code has this line:
 if damage > armor:
 ```
 
-gdmutant changes a copy of it to `>=`:
+gdmutant changes it to `>=`:
 
 ```gdscript
 if damage >= armor:
 ```
 
-and runs your tests again. Each changed copy is a *mutant*. If a test now fails, your tests caught
+and runs your tests again. Each change is a *mutant*. If a test now fails, your tests caught
 the change, and the mutant is *killed*. If every test still passes, the mutant *survived*: a real
 bug like it could sit on that line and your tests would not notice. Here, a survivor means no test
 checks the result when `damage` equals `armor`.
@@ -73,7 +73,8 @@ gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) s
 - [Godot](https://godotengine.org/) 4.5+ with gdUnit4 6.x or the command runner, or 4.7+ with GUT
   (see [Compatibility](#compatibility) for exact versions). gdUnit4 6.x refuses Godot older than
   4.5. Godot must be on your PATH so a plain `godot --version` works, or pass `--godot <full-path>`
-  on every gdmutant command instead.
+  on every gdmutant command instead. On Windows, unzip the download. The .exe is named after its
+  version, so pass it, with forward slashes: `--godot C:/Godot/Godot_v4.7.2-stable_win64.exe`.
 - [GUT](https://github.com/bitwes/Gut) or [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4),
   already installed and enabled in your project, if you use either. A different test runner works
   too, via `--runner command`: any headless command that exits non-zero on failure.
@@ -119,8 +120,8 @@ Output, shortened (`...` marks the cut):
   risk   Your tests can't tell 'needs both' from 'needs either.' A change
          that loosens or tightens this guard would pass every test.
 
-  start  Add a test where exactly one side is true and the other false,
-         and assert the outcome.
+  start  Add a test where exactly one of `alive` and `not stunned` is
+         true, and assert the outcome.
 
   more   https://github.com/kphutt/gdmutant/blob/main/docs/survivors/README.md#boolean
 ──────────────────────────────────────────────────────────────────────────
@@ -151,7 +152,11 @@ pip install 'gdmutant==0.1.*'   # gdmutant is 0.x: pin the minor so a new one is
 ```
 
 Pick your test runner with `--runner`. GUT and gdUnit4 are addons, so the one you pick must already
-be installed in your project. Godot must be on PATH, or point at it with `--godot <path>`.
+be installed in your project. Godot must be on PATH, or point at it with `--godot <path>`. If your
+shell can't find `gdmutant` itself, type `python -m gdmutant.cli` in its place.
+
+Commit your work first. By default gdmutant changes each file in place and puts it back afterwards,
+so a run that is killed partway could leave a change behind.
 
 ```sh
 # GUT
@@ -159,7 +164,7 @@ gdmutant run ../my-project/src/module.gd --project ../my-project --runner gut --
 ```
 
 ```sh
-# gdUnit4
+# gdUnit4 (tests outside res://test? add --tests with their folder)
 gdmutant run ../my-project/src/module.gd --project ../my-project --runner gdunit4 --json
 ```
 
@@ -227,6 +232,7 @@ jobs:
           godot-version: "4.7.0"   # the only required input
           paths: src                # what to mutate (default: the whole project)
           runner: gdunit4            # or gut, or command
+          # tests: res://test/unit   # for GUT, which skips subfolders of the default res://test
           # A PR diffs against its base commit. A merge to main diffs against the commit
           # it replaced. Either way, only the code that actually changed gets mutated.
           since: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -234,8 +240,8 @@ jobs:
 
 It sets up Godot, installs gdmutant, and writes each survivor's `gap` / `risk` / `start` explanation
 into the job summary. The step only fails on a real error, like an already-red suite, not on
-survivors. Your project's existing GUT or gdUnit4 addon, and a suite that already passes, are all
-it needs.
+survivors. It needs a suite that already passes, and your GUT or gdUnit4 addon committed to the
+repo, since the job sees only what git holds.
 
 The same `since` scoping works locally too. Adding `--since origin/main` to a run checks only your
 latest changes, for fast iteration before you commit. The Action runs it the same way in CI, so
