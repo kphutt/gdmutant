@@ -552,12 +552,19 @@ def test_a_spot_the_passes_disagree_about_runs_every_test_file(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("failures", [0, 1], ids=["clean", "tests failed in it"])
-def test_a_spot_only_the_reverse_pass_reached_is_not_reported_as_no_coverage(
-    tmp_path: Path, failures: int
+@pytest.mark.parametrize(
+    ("in_forward", "in_reverse"), [(set(), {1}), ({1}, set())], ids=["reverse only", "forward only"]
+)
+def test_a_spot_only_one_pass_reached_is_not_reported_as_no_coverage(
+    tmp_path: Path, in_forward: set[int], in_reverse: set[int], failures: int
 ) -> None:
-    """Some test ran the line, so "no test reaches it" is false, even in a pass whose failing tests
-    stop gdmutant from picking tests with it."""
-    lab = Lab(forward={A: {0}, B: set()}, reverse={B: {1}, A: {0}}, reverse_failures=failures)
+    """Some test ran the line, so "no test reaches it" is false, even when failing tests in the
+    reverse pass stop gdmutant from picking tests with it."""
+    lab = Lab(
+        forward={A: {0}, B: in_forward},
+        reverse={B: in_reverse, A: {0}},
+        reverse_failures=failures,
+    )
     result = _run(lab, tmp_path, self_check=0)
     assert result.no_coverage == 0
     assert lab.selections.count(None) >= 3  # the line-9 mutants run the whole suite
