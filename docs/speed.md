@@ -418,8 +418,8 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   took 8.7 to 9.8 min instead of 6.2 to 6.8, and each shard ran the type check again. Nothing else
   moved: every other verdict matched the baseline's, and 0 mutants timed out in all 6 runs. The one
   interrupted mutant seen in a run of each kind, `x__join_workers__mutmut_1` in
-  `gdmutant/engine/loop.py`, is the same mutant, killed in the other runs, so it is the existing
-  interrupted-mutant question (GM-68), not an effect of the setting.
+  `gdmutant/engine/loop.py`, is the same mutant, killed in the other runs, so this is not
+  an effect of the setting ([how the score counts it](mutation-testing.md#running-it)).
 
   The stack-depth limit never got to run. With it on, the baseline run of the tests stops with
   `FileNotFoundError: '<string>'`: mutmut looks up the file of every caller on the stack, and a
