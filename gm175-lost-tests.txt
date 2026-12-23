@@ -1,0 +1,8 @@
+Study run 51213380682, project=MikeSchulze/gdUnit4 part=link
+Tests that passed in the baseline and did not pass in the marker run, per bug:
+
+956bbffab8  1 of 1732 tests did not pass  GdUnitTestDiscovererTest::test_scan_test_directories
+d269323e31  1 of 1592 tests did not pass  GdUnitTestDiscovererTest::test_scan_test_directories
+43df284fdf  1 of 1595 tests did not pass  GdUnitTestDiscovererTest::test_scan_test_directories
+3eea231b96  1 of 1377 tests did not pass  GdUnitCommandHandlerTest::test_scan_test_directories
+49698786f5  1 of 1402 tests did not pass  GdUnitCommandHandlerTest::test_scan_test_directories
