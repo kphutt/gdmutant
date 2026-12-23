@@ -93,16 +93,17 @@ def test_each_part_of_the_key_matters(cr, tmp_path, capsys, change):  # type: ig
     assert sum(x.startswith("::error::only in the new report: a.gd:") for x in lines) == 1
 
 
-def test_the_end_position_is_part_of_the_key(cr, tmp_path, capsys):  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize(("part", "value", "end"), [("column", 9, "1:9"), ("line", 2, "2:3")])
+def test_the_end_position_is_part_of_the_key(cr, tmp_path, capsys, part, value, end):  # type: ignore[no-untyped-def]
     longer = _m(1, "Killed")
-    longer["location"]["end"]["column"] = 9
+    longer["location"]["end"][part] = value
     one = _write(tmp_path, "a.json", {"a.gd": [_m(1, "Killed")]})
     two = _write(tmp_path, "b.json", {"a.gd": [longer]})
     code, _, err = _run(cr, capsys, one, two)
     assert code == 1
     assert err.splitlines() == [
         "::error::only in the old report: a.gd:1:1-1:3 comparison -> != (Killed)",
-        "::error::only in the new report: a.gd:1:1-1:9 comparison -> != (Killed)",
+        f"::error::only in the new report: a.gd:1:1-{end} comparison -> != (Killed)",
     ]
 
 
