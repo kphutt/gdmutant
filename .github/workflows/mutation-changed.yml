@@ -47,17 +47,32 @@ jobs:
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
+      - name: Measure a scripts/ change
+        shell: bash
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          # Measuring only: run the check with its path filters pointed at scripts/ too, leaving
+          # the file on disk as it is, so the tests of the check still pass.
+          time uv run python -c '
+          import sys
+          from pathlib import Path
+          path = Path("scripts/check_mutation_baseline.py").resolve()
+          text = path.read_text(encoding="utf-8")
+          old = """"--", "gdmutant"]"""
+          print("filters pointed at scripts/:", text.count(old))
+          sys.path.insert(0, str(path.parent))
+          sys.argv = [str(path)]
+          names = {"__name__": "__main__", "__file__": str(path)}
+          exec(compile(text.replace(old, """"--", "gdmutant", "scripts"]"""), str(path), "exec"), names)
+          ' | tee measured.log
+          grep "Testing found" measured.log
+
       - name: Mutate every changed line
         shell: bash # with pipefail, so a failed check is not hidden by tee
         env:
           PYTHONUNBUFFERED: "1"
-        run: |
-          # Measuring only: point every "gdmutant" path filter at scripts/ too, and hide that edit
-          # from git so the one changed line is the only line mutated.
-          sed -i 's/"--", "gdmutant"\]/"--", "gdmutant", "scripts"]/' scripts/check_mutation_baseline.py
-          grep -c '"gdmutant", "scripts"' scripts/check_mutation_baseline.py
-          git update-index --assume-unchanged scripts/check_mutation_baseline.py
-          time uv run python scripts/check_mutation_baseline.py | tee mutation-changed.log
+        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100000 | tee mutation-changed.log
 
       # The check passes on a branch that changes no Python file under gdmutant/. Somebody who
       # started this run wanted a score, so a run without one fails.
