@@ -333,14 +333,14 @@ run deletes only the folders whose lock it can take, so it never touches a run t
 going. A folder with no lock file beside it, such as one left by gdmutant 0.1.9 or earlier, is
 never deleted this way. Delete those by hand once no gdmutant run is going.
 
-A sweep also leaves alone the live workers of its own run. Linux ties a `flock` lock to the open
-file, so opening the lock file again makes a second owner, and that owner is refused. The same is
-true of a data folder on NFS, where Linux has sent these locks to the server since 2.6.12. The
-client [makes each open file its own lock owner](https://github.com/torvalds/linux/blob/v6.12/fs/locks.c#L465-L475).
-It sends that owner to the server over
-[NFSv3](https://github.com/torvalds/linux/blob/v6.12/fs/lockd/clntproc.c#L100-L147) and
-[NFSv4](https://github.com/torvalds/linux/blob/v6.12/fs/nfs/nfs4state.c#L966-L979). This comes from
-reading the kernel's source. It was not measured on an NFS server.
+This cleanup also leaves alone the live workers of its own run. Linux ties a `flock` lock to the
+open file, so opening the lock file again and trying to lock it is refused. The same is true of a
+data folder on NFS. Before the NFS client asks the server for the lock, it checks the locks it
+already holds, over both
+[NFSv3](https://github.com/torvalds/linux/blob/v6.12/fs/lockd/clntproc.c#L537-L541) and
+[NFSv4](https://github.com/torvalds/linux/blob/v6.12/fs/nfs/nfs4proc.c#L7560-L7563). That check
+[compares open files](https://github.com/torvalds/linux/blob/v6.12/fs/locks.c#L939-L949). This comes
+from reading the kernel's source at v3.10, v5.10 and v6.12. It was not measured on an NFS server.
 
 The live test for this runs GdUnit4. GUT and the exit-code command runner get the same isolation
 from the same code, but no live run proves GUT's.
