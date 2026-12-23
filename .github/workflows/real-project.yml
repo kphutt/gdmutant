@@ -65,8 +65,8 @@ jobs:
 
       - name: Live self-test
         id: live
-        run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py -v --no-cov --durations=25
+        run: GDMUTANT_GODOT="$(cygpath -w "$HOME"/godot/Godot_v4.7.2-stable_win64.exe)" uv run pytest tests/test_selftest_live.py -v --no-cov --durations=25
 
       - name: Parallel determinism
         if: ${{ !cancelled() && matrix.addon == 'gdunit4' }}
-        run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_parallel_determinism.py -v --no-cov
+        run: GDMUTANT_GODOT="$(cygpath -w "$HOME"/godot/Godot_v4.7.2-stable_win64.exe)" uv run pytest tests/test_selftest_parallel_determinism.py -v --no-cov
