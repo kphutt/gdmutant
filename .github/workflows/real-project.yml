@@ -69,12 +69,16 @@ jobs:
           gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json report.json --report step-summary
           echo "WALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
+      # Eight runs from 2026-12-11 to 2026-12-23 (UTC), seven on main and one on v0.1.11, took 1.47 to
+      # 1.58 s per mutant that ran. 1.7 leaves 8% above the slowest of them for a slower runner.
       - name: Record the figures
         run: |
           echo "Project: $PROJECT_URL at $PROJECT_SHA" >> "$GITHUB_STEP_SUMMARY"
-          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS >> "$GITHUB_STEP_SUMMARY"
+          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS --max-seconds-per-mutant 1.7 >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # A run over the time limit still keeps its report.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-project-report
           path: report.json
