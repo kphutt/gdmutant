@@ -468,8 +468,8 @@ def test_a_missing_hits_file_stops_the_run(tmp_path: Path) -> None:
 
 
 def test_zero_hits_does_not_excuse_another_broken_rule(tmp_path: Path) -> None:
-    lab = Lab(hits=[], marker_result=SuiteResult(3, 1, 0))
-    _fails(lab, tmp_path, "not every test passed")
+    lab = Lab(hits=[], marker_result=SuiteResult(2, 0, 0))
+    _fails(lab, tmp_path, "ran 2 tests, but the baseline ran 3")
 
 
 def test_a_script_error_in_the_marker_run_stops_the_run(tmp_path: Path) -> None:
@@ -478,8 +478,42 @@ def test_a_script_error_in_the_marker_run_stops_the_run(tmp_path: Path) -> None:
     assert "SCRIPT ERROR: Invalid call" in message
 
 
-def test_a_failing_test_in_the_marker_run_stops_the_run(tmp_path: Path) -> None:
-    _fails(Lab(marker_result=SuiteResult(3, 1, 0)), tmp_path, "not every test passed")
+@pytest.mark.parametrize("hits", [[0], []])
+@pytest.mark.parametrize(
+    ("suites", "where"),
+    [
+        ((ReportedSuite("a", 2, 1, file="a.gd"), ReportedSuite("b", 1)), "in a.gd"),
+        ((), "in files the runner did not name"),
+    ],
+)
+def test_a_failing_test_in_the_one_marker_run_sends_every_mutant_to_the_whole_suite(
+    tmp_path: Path, hits: list[int], suites: tuple[ReportedSuite, ...], where: str
+) -> None:
+    """``all`` runs no chosen files, so it goes on whether or not the runner names the file."""
+    lab = Lab(hits=hits, marker_result=SuiteResult(3, 1, 0, suites=suites))
+    lines: list[str] = []
+    result = _run(lab, tmp_path, progress=lines.append)
+    assert Verdict.NO_COVERAGE not in _verdicts(result)
+    assert len(lab.runs) == 7  # the baseline and all six mutants
+    (said,) = [line for line in lines if "tests that pass without markers failed" in line]
+    assert said == (
+        f"coverage: tests that pass without markers failed in the marker run, {where}. A failing "
+        "test may stop before code it reaches, so gdmutant cannot tell which code no test "
+        "reaches. Every mutant runs the whole suite, and none is reported as no coverage."
+    )
+    assert not any("sit where no test reaches" in line for line in lines)
+
+
+def test_a_failing_test_does_not_excuse_another_broken_rule(tmp_path: Path) -> None:
+    for number, lab in enumerate(
+        (
+            Lab(hits=None, marker_result=SuiteResult(3, 1, 0)),
+            Lab(marker_result=SuiteResult(3, 1, 0, runtime_error="SCRIPT ERROR: x")),
+            Lab(marker_result=SuiteResult(2, 1, 0)),
+        )
+    ):
+        message = _fails(lab, tmp_path / str(number), "not every test passed")
+        assert message.count("\n  - ") == 2
 
 
 def test_a_test_count_mismatch_stops_the_run(tmp_path: Path) -> None:

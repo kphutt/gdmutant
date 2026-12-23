@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -39,12 +40,14 @@ from gdmutant.engine.loop import (
     MutationRun,
     Verdict,
     _Trust,
+    measure,
     run,
     run_paths,
 )
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.report import console_summary
 from gdmutant.engine.runner import ReportedSuite, SuiteResult, SuiteTimeout
+from gdmutant.engine.saved_baseline import load, save
 from gdmutant.engine.spans import Span
 
 A = "res://t/a.gd"
@@ -365,6 +368,8 @@ class Lab:
     reverse_errors: int = 0
     reverse_suites: tuple[ReportedSuite, ...] | None = None
     reverse_missing: set[str] = field(default_factory=set)
+    #: What the forward and the reverse pass report, when a test gives them.
+    marker_results: tuple[SuiteResult, SuiteResult] | None = None
     spots: dict[int, int] = field(default_factory=lambda: {5: 0, 9: 1})
     baseline_tests: int = 4
     target: Path | None = None
@@ -421,6 +426,8 @@ class Lab:
     def run_markers(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
         assert Path(project_dir) == self.copy, project_dir
         self._record(self.forward)
+        if self.marker_results is not None:
+            return self.marker_results[0]
         return SuiteResult(self.baseline_tests, 0, 0, suites=self._suites())
 
     def run_markers_files(
@@ -434,6 +441,8 @@ class Lab:
         self._record(
             {name: windows.get(name, set()) for name in files if name not in self.reverse_missing}
         )
+        if self.marker_results is not None:
+            return self.marker_results[1]
         suites = self.reverse_suites if self.reverse_suites is not None else self._suites()
         return SuiteResult(
             self.baseline_tests, self.reverse_failures, self.reverse_errors, suites=suites
@@ -682,7 +691,7 @@ def test_a_map_that_credits_the_wrong_test_file_is_caught_by_the_self_check(
     lab = Lab(forward={A: {1}, B: {0}})  # both spots credited to the wrong file
     with pytest.raises(CoverageSelfCheckFailed) as caught:
         _run(lab, tmp_path, self_check=None)
-    assert "against the 1 test files the marker run said reach it gave 'survived'" in str(
+    assert "against the 1 test files the marker run chose for it gave 'survived'" in str(
         caught.value
     )
     assert "running it against the whole suite gave 'killed'" in str(caught.value)
@@ -739,7 +748,7 @@ def test_the_summary_reports_the_share_of_the_suite_each_mutant_ran() -> None:
             test_files=10,
         )
     )
-    assert "  selected: 1 of 2 mutants ran only the test files that reach them" in summary
+    assert "  selected: 1 of 2 mutants ran only the test files chosen for them" in summary
     assert "(the suite has 10 test files)" in summary
     # One mutant ran 2 of 10 files and one ran all 10, so 60% of the suite per mutant.
     assert "  test files run: 60.0% of the suite per mutant, on average" in summary
@@ -913,7 +922,7 @@ def test_the_self_checks_disagreement_message_in_full(tmp_path: Path) -> None:
     with pytest.raises(CoverageSelfCheckFailed) as caught:
         _run(lab, tmp_path, self_check=None)
     assert str(caught.value).endswith(
-        " against the 1 test files the marker run said reach it gave 'survived', but running it "
+        " against the 1 test files the marker run chose for it gave 'survived', but running it "
         "against the whole suite gave 'killed'. Some test that can tell the difference is not in "
         "the map, so no selected verdict in this run can be trusted. Turn coverage analysis off "
         "(--coverage-analysis off), or use --coverage-analysis all, to run without it."
@@ -958,6 +967,217 @@ def test_which_pass_a_marker_run_failed_in_is_named(tmp_path: Path) -> None:
     assert str(third.value).startswith(
         "the coverage marker run (reverse pass) ran past its 9s time limit. "
     )
+
+
+# --- a test that fails only in the marker run ---------------------------------------------------
+
+C = "res://t/c.gd"
+
+
+def _pass(*failed: str, file: bool = True, **more: Any) -> SuiteResult:
+    """A marker pass over a.gd, b.gd and c.gd, two tests each, in which one test of each of
+    `failed` fails. With `file` off the report names no suite's file."""
+    suites = tuple(
+        ReportedSuite(name, 2, int(name in failed), file=name if file else "") for name in (A, B, C)
+    )
+    return SuiteResult(more.pop("tests", 6), len(failed), 0, suites=suites, **more)
+
+
+def _failing(first: SuiteResult, second: SuiteResult | None = None, **more: Any) -> Lab:
+    """A lab where a.gd reaches line 5, nothing reaches line 9, and c.gd is what kills line 9."""
+    more.setdefault("forward", {A: {0}, B: set(), C: set()})
+    more.setdefault("killers", {_KILL_5: A, _KILL_9: C})
+    return Lab(baseline_tests=6, marker_results=(first, second or first), **more)
+
+
+def _warning(lines: list[str]) -> str:
+    (said,) = [line for line in lines if "tests that pass without markers failed" in line]
+    return said
+
+
+_NO_VERDICT = (
+    "coverage: tests that pass without markers failed in the marker run, in {}. A failing test may "
+    "stop before code it reaches, so gdmutant cannot tell which code no test reaches. "
+)
+_WHOLE = "Every mutant runs the whole suite, and none is reported as no coverage."
+
+
+def test_a_file_that_failed_only_in_the_marker_run_runs_for_every_mutant(tmp_path: Path) -> None:
+    lines: list[str] = []
+    lab = _failing(_pass(C))
+    result = _run(lab, tmp_path, self_check=0, progress=lines.append)
+    # The reached mutants run their own file and the failing one. The unreached ones run the
+    # failing one, which is what catches the first of them: "no coverage" would have been wrong.
+    assert [o.files for o in result.outcomes] == [(A, C)] * 3 + [(C,)] * 3
+    assert _verdicts(result) == [Verdict.KILLED, Verdict.SURVIVED, Verdict.SURVIVED] * 2
+    assert _warning(lines) == _NO_VERDICT.format(C) + (
+        "Every mutant runs those files too, and none is reported as no coverage."
+    )
+    assert (
+        "coverage: of 6 mutants, 6 run only the test files that reach them and the ones that "
+        "failed, out of 3, and 0 run the whole suite (0 marked lines were reached differently in "
+        "the two passes). The self-check runs 1 of them against the whole suite anyway."
+    ) in lines
+
+
+def test_every_verdict_past_a_failing_file_matches_the_whole_suite(tmp_path: Path) -> None:
+    result = _run(_failing(_pass(C)), tmp_path, self_check=None)  # it raises on a disagreement
+    assert result.self_checked == 6
+
+
+def test_a_failing_file_that_fails_without_a_mutant_kills_nothing(tmp_path: Path) -> None:
+    """The failing files are judged in an unmarked copy like any others. When they fail there on
+    their own, with no mutant, the whole suite decides."""
+    lab = _failing(_pass(C), dirty={(C,)})
+    result = _run(lab, tmp_path, self_check=0)
+    assert _verdicts(result)[3:] == [Verdict.KILLED, Verdict.SURVIVED, Verdict.SURVIVED]
+    assert [o.order_coupled for o in result.outcomes] == [False] * 3 + [True] * 3
+
+
+@pytest.mark.parametrize(
+    "lab",
+    [
+        _failing(_pass(C), load_time={1}),
+        _failing(_pass(C), reverse={A: {0}, B: {1}, C: set()}),
+        _failing(_pass(C), spots={5: 0}),
+    ],
+    ids=["load time", "reached in one pass only", "no marker"],
+)
+def test_a_mutant_that_ran_the_whole_suite_still_does_past_a_failing_file(
+    tmp_path: Path, lab: Lab
+) -> None:
+    result = _run(lab, tmp_path, self_check=0)
+    assert [o.files for o in result.outcomes] == [(A, C)] * 3 + [None] * 3
+    assert result.no_coverage == 0
+
+
+def _runs_everything(lab: Lab, tmp_path: Path) -> list[str]:
+    """Run `lab`, check every mutant ran the whole suite, and return what the run said."""
+    lines: list[str] = []
+    result = _run(lab, tmp_path, self_check=0, progress=lines.append)
+    assert lab.selections == [None] * 6
+    assert Verdict.NO_COVERAGE not in _verdicts(result)
+    assert _warning(lines) == _NO_VERDICT.format(C) + _WHOLE
+    assert not any("sit where no test reaches" in line for line in lines)
+    assert not any("still reports the mutants no test reaches" in line for line in lines)
+    return lines
+
+
+def test_a_failing_file_in_a_marker_run_with_no_hit_runs_everything(tmp_path: Path) -> None:
+    lab = _failing(_pass(C), forward={A: set(), B: set(), C: set()})
+    lines = _runs_everything(lab, tmp_path)
+    assert any("no test reached any marked line" in line for line in lines)
+    assert lab.marker_files == []  # no second pass
+
+
+@pytest.mark.parametrize(
+    ("reverse", "named"),
+    [
+        (_pass(B), B),
+        (_pass(B, C), f"{B}, {C}"),
+        (_pass(), "no file"),
+        (_pass(C, file=False), C),
+        (SuiteResult(6, 1, 0, suites=_pass().suites), "files the runner did not name"),
+    ],
+)
+def test_a_reverse_pass_that_fails_other_files_stops_selecting(
+    tmp_path: Path, reverse: SuiteResult, named: str
+) -> None:
+    lines = _runs_everything(_failing(_pass(C), reverse), tmp_path)
+    assert (
+        f"coverage: tests failed in {C} in the first marker run, and in {named} when the same "
+        "files ran in the opposite order. The failures depend on the order the files run in, so "
+        "gdmutant will not select tests for this run."
+    ) in lines
+
+
+def test_a_runner_that_ignores_the_list_past_a_failing_file_runs_everything(
+    tmp_path: Path,
+) -> None:
+    more = {"forward": {A: {0}, B: set(), C: set()}, "killers": {_KILL_9: C}}
+    results = (_pass(C), _pass(C))
+    lab = _Stubborn(baseline_tests=6, marker_results=results, **more)  # type: ignore[arg-type]
+    lines = _runs_everything(lab, tmp_path)
+    assert any("does not run only the test files it is given" in line for line in lines)
+
+
+def test_no_failing_file_rule_needs_anyone_listening(tmp_path: Path) -> None:
+    for name, reverse in (("same", _pass(C)), ("other", _pass(B))):
+        result = _run(_failing(_pass(C), reverse), tmp_path / name, self_check=0)
+        assert result.no_coverage == 0
+
+
+@pytest.mark.parametrize(
+    "forward",
+    [
+        _pass(C, file=False),
+        SuiteResult(6, 1, 0, suites=_pass().suites),
+        # One failure with a file and one without, and a file no window opened for.
+        replace(_pass(B, C), suites=(*_pass(B).suites[:2], ReportedSuite(C, 2, 1))),
+        replace(_pass(C), suites=(*_pass().suites[:2], ReportedSuite("c", 2, 1, file="c.gd"))),
+    ],
+)
+def test_a_failure_with_no_file_to_run_still_stops_the_run(
+    tmp_path: Path, forward: SuiteResult
+) -> None:
+    lab = _failing(forward)
+    with pytest.raises(CoverageRunFailed, match="not every test passed in the marker run"):
+        _run(lab, tmp_path, self_check=0)
+    assert lab.selections == []
+
+
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        (_pass(C, runtime_error="SCRIPT ERROR: x"), "holds a runtime error"),
+        (_pass(C, tests=5), "ran 5 tests, but the baseline ran 6"),
+        (replace(_pass(C), suites=_pass(C).suites[1:]), "3 test files opened a coverage window"),
+    ],
+)
+@pytest.mark.parametrize("pass_name", ["forward", "reverse"])
+def test_any_other_broken_rule_still_stops_a_run_with_a_failing_file(
+    tmp_path: Path, broken: SuiteResult, said: str, pass_name: str
+) -> None:
+    lab = _failing(*((broken, None) if pass_name == "forward" else (_pass(C), broken)))
+    with pytest.raises(CoverageRunFailed) as caught:
+        _run(lab, tmp_path, self_check=0)
+    assert f"not clean ({pass_name} pass)" in str(caught.value)
+    assert said in str(caught.value)
+    assert "not every test passed" in str(caught.value)
+
+
+def test_a_reverse_pass_with_no_hit_still_stops_a_run_with_a_failing_file(tmp_path: Path) -> None:
+    lab = _failing(_pass(C), reverse={A: set(), B: set(), C: set()})
+    with pytest.raises(CoverageRunFailed, match="no marker recorded a single hit"):
+        _run(lab, tmp_path, self_check=0)
+
+
+def test_a_saved_map_keeps_the_failing_files_and_the_warning(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    target = project / "t.gd"
+    target.write_text(_SOURCE, encoding="utf-8")
+    sources = {str(target): _SOURCE}
+    saving: list[str] = []
+    state = measure(
+        str(project),
+        sources,
+        lab := _failing(_pass(C)),
+        ADAPTER,
+        progress=saving.append,
+        coverage=CoverageAnalysis.PER_FILE,
+        marker=lab,
+    )
+    path = tmp_path / "baseline.json"
+    save(str(path), state, str(project), sources, {}, "v", [])
+    loaded = load(str(path), str(project), sources, {}, "v", [])
+    assert loaded == state
+    lines: list[str] = []
+    result = _run(
+        _failing(_pass(C)), tmp_path / "slice", self_check=0, saved=loaded, progress=lines.append
+    )
+    assert [o.files for o in result.outcomes] == [(A, C)] * 3 + [(C,)] * 3
+    assert _warning(lines) == _warning(saving)
 
 
 # --- what a selected run is handed --------------------------------------------------------------

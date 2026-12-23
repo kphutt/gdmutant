@@ -32,7 +32,7 @@ from gdmutant.engine.journal import identity_differences, mutant_key, run_identi
 from gdmutant.engine.mutants import Mutant
 
 #: Bumped whenever the file's shape changes, so an older file is refused rather than misread.
-FORMAT = 1
+FORMAT = 2
 _KIND = "gdmutant baseline"
 
 
@@ -63,7 +63,8 @@ class SavedCoverage:
     per-file selection was refused for this suite (or not asked for), so every reached mutant runs
     the whole suite. `test_files` is how many test files the suite has, `order_dependent` the
     marked spots the two passes disagreed about, and `mutants` every mutant's entry by
-    `journal.mutant_key`.
+    `journal.mutant_key`. `failing` is the test files that failed only in the marker run, empty when
+    the runner named none, or ``None`` when no test failed there.
     """
 
     mode: str
@@ -71,6 +72,7 @@ class SavedCoverage:
     test_files: int
     order_dependent: frozenset[int]
     mutants: Mapping[str, MutantCoverage]
+    failing: tuple[str, ...] | None = None
 
     def find(self, project_dir: str, mutant: Mutant) -> MutantCoverage:
         """`mutant`'s entry. Raises `SavedBaselineRefused` when there is none: a file saved for
@@ -130,6 +132,7 @@ def _coverage_data(coverage: SavedCoverage) -> dict[str, Any]:
         "selecting": coverage.selecting,
         "test_files": coverage.test_files,
         "order_dependent": sorted(coverage.order_dependent),
+        "failing": None if coverage.failing is None else list(coverage.failing),
         "mutants": [
             {
                 "mutant": json.loads(key),
@@ -239,10 +242,12 @@ def _read_coverage(data: object) -> SavedCoverage | None:
             reached=reached,
             files=None if files is None else _names(files, "a mutant's test files"),
         )
+    failing = data["failing"]
     return SavedCoverage(
         mode=mode,
         selecting=selecting,
         test_files=_whole(data["test_files"], "the test file count"),
         order_dependent=frozenset(_whole(spot, "a spot") for spot in spots),
         mutants=mutants,
+        failing=None if failing is None else _names(failing, "its list of failing test files"),
     )

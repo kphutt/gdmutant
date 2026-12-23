@@ -1680,7 +1680,7 @@ def test_per_file_selection_gives_every_mutant_the_verdict_it_gets_without_it(
     assert not _assert_two_sided(off_report, on_report), "every line here is reached"
     killed = {key for key, status in _statuses(on_report).items() if status == "Killed"}
     assert {line for line, _, _, _ in killed} == set(_SPLIT_LINES)
-    assert "mutants ran only the test files that reach them (the suite has 3 test files)" in (
+    assert "mutants ran only the test files chosen for them (the suite has 3 test files)" in (
         on.stdout
     )
     assert "mutants that ran only some test files against the whole suite" in on.stdout

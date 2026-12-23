@@ -475,7 +475,7 @@ def _selection_lines(run: MutationRun) -> list[str]:
     files = "test file" if run.test_files == 1 else "test files"
     lines = [
         f"  selected: {run.selected} of {len(run.ran)} mutants ran only the test "
-        f"files that reach them (the suite has {run.test_files} {files})"
+        f"files chosen for them (the suite has {run.test_files} {files})"
     ]
     if share is not None:
         lines.append(f"  test files run: {share * 100:.1f}% of the suite per mutant, on average")
