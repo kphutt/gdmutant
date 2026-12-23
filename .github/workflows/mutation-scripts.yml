@@ -7,7 +7,8 @@ name: Mutation of scripts/ (manual)
 # Dispatch only:
 #   gh workflow run mutation-scripts.yml --ref <branch>
 on:
-  workflow_dispatch:
+  push:
+    branches: [measure/gm91-one]
 
 permissions:
   contents: read
@@ -22,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false # a share that fails must not cancel the others' scores
       matrix:
-        share: [1, 2, 3, 4]
+        share: [1]
     runs-on: ubuntu-24.04
     timeout-minutes: 350 # a run cut off here lists no survivors for the script it was on
     steps:
@@ -46,4 +47,5 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           SHARE: ${{ matrix.share }}
-        run: uv run python scripts/mutate_scripts.py "$SHARE" 4
+        run: |
+          uv run python -c "import sys, tempfile, pathlib; sys.path.insert(0, 'scripts'); import mutate_scripts as m; t = {p.as_posix(): p.read_text(encoding='utf-8') for p in pathlib.Path('tests').glob('test_*.py')}; sys.exit(m.mutate('install_gdunit4', m.tests_for('install_gdunit4', t), pathlib.Path(tempfile.mkdtemp())))"
