@@ -61,6 +61,7 @@ def test_a_test_that_only_mentions_the_name_is_not(line: str) -> None:
 def test_every_script_is_mutated_once_with_its_own_tests(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.delenv("PYTHONUTF8", raising=False)  # else the inherited one would do
     poodle = _Poodle({})
     monkeypatch.setattr(mutate_scripts.subprocess, "run", poodle)
     assert [mutate_scripts.main([str(share), "4"]) for share in (1, 2, 3, 4)] == [0] * 4
