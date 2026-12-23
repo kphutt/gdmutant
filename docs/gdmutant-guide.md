@@ -333,15 +333,14 @@ run deletes only the folders whose lock it can take, so it never touches a run t
 going. A folder with no lock file beside it, such as one left by gdmutant 0.1.9 or earlier, is
 never deleted this way. Delete those by hand once no gdmutant run is going.
 
-This holds inside one process too, where a sweep must not take the lock of a live worker in the same
-run. Linux ties a `flock` lock to the open file, so opening the lock file again gives a second
-owner, and its try is refused. That includes a data folder on NFS, where Linux has sent `flock`
-to the server since 2.6.12: the NFS client
-[keeps one lock owner per open file](https://github.com/torvalds/linux/blob/v6.12/fs/locks.c#L465-L475),
-not one per process, and sends that owner with the lock request, over
+A sweep also leaves alone the live workers of its own run. Linux ties a `flock` lock to the open
+file, so opening the lock file again makes a second owner, and that owner is refused. The same is
+true of a data folder on NFS, where Linux has sent these locks to the server since 2.6.12. The
+client [makes each open file its own lock owner](https://github.com/torvalds/linux/blob/v6.12/fs/locks.c#L465-L475).
+It sends that owner to the server over
 [NFSv3](https://github.com/torvalds/linux/blob/v6.12/fs/lockd/clntproc.c#L100-L147) and
-[NFSv4](https://github.com/torvalds/linux/blob/v6.12/fs/nfs/nfs4state.c#L966-L979) alike. This was
-read from the kernel's source, not measured on an NFS server.
+[NFSv4](https://github.com/torvalds/linux/blob/v6.12/fs/nfs/nfs4state.c#L966-L979). This comes from
+reading the kernel's source. It was not measured on an NFS server.
 
 The live test for this runs GdUnit4. GUT and the exit-code command runner get the same isolation
 from the same code, but no live run proves GUT's.
