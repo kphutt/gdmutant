@@ -20,6 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
 
+import check_mutation_baseline  # noqa: E402
 import warm_test_cache  # noqa: E402
 
 PYTEST = "pytest -x -q "  # how the test command in poodle.toml starts
@@ -48,8 +49,13 @@ def mutate(name: str, tests: list[str], folder: Path) -> int:
     ours.write_text(config.replace(PYTEST, f"{PYTEST}{' '.join(tests)} "), encoding="utf-8")
     print(f"=== scripts/{name}.py, tested by {' '.join(tests)}", flush=True)
     command = ["poodle", "-c", str(ours), "--only", f"scripts/{name}.py"]
-    # poodle writes the source it mutates in the platform's encoding unless this is set.
-    environment = {**os.environ, "PYTHONUTF8": "1"}
+    environment = {
+        **os.environ,
+        # Some scripts change live repository settings. No mutant may do it with the caller's login.
+        "GH_TOKEN": check_mutation_baseline.NO_GITHUB_ACCESS,
+        # Without this, poodle can crash on a Windows console when it prints a non-ASCII diff.
+        "PYTHONUTF8": "1",
+    }
     return subprocess.run(command, cwd=REPO, env=environment, check=False).returncode
 
 

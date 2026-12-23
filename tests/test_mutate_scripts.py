@@ -61,6 +61,7 @@ def test_a_test_that_only_mentions_the_name_is_not(line: str) -> None:
 def test_every_script_is_mutated_once_with_its_own_tests(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setenv("GH_TOKEN", "the caller's own")
     monkeypatch.delenv("PYTHONUTF8", raising=False)  # else the inherited one would do
     poodle = _Poodle({})
     monkeypatch.setattr(mutate_scripts.subprocess, "run", poodle)
@@ -82,6 +83,7 @@ def test_every_script_is_mutated_once_with_its_own_tests(
         assert how["cwd"] == REPO
         assert how["check"] is False
         assert how["env"].get("PYTHONUTF8") == "1"
+        assert how["env"].get("GH_TOKEN") == "no-github-access-in-a-mutation-trial"
         assert "PATH" in {name.upper() for name in how["env"]}
     assert "scripts scored. No score: []" in out
 
