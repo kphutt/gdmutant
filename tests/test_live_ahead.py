@@ -236,7 +236,6 @@ def test_here():
     result.stdout.fnmatch_lines(["*test_renamed_away*"])
 
 
-#: Eight tests that each take a second, more than two workers get through before a Ctrl-C.
 def _stopped_by(name: str, stop: str) -> str:
     """A session that `name` stops with `stop` while two of four slow tests run and two wait.
 
@@ -262,7 +261,7 @@ def _stopped_by(name: str, stop: str) -> str:
         "\n"
         "def queued():\n"
         "    return [\n"
-        "        run for nodeid, run in AHEAD.started.items()\n"
+        "        run for nodeid, run in list(AHEAD.started.items())\n"
         '        if nodeid.endswith(("::test_slow_2", "::test_slow_3"))\n'
         "    ]\n"
         "\n"
