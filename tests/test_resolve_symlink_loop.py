@@ -3,6 +3,7 @@ must not end a run with a traceback. One test builds a real loop; the ones that 
 fixture make `Path.resolve` raise for every path, so they run without symlink rights."""
 
 import ast
+import errno
 import os
 import subprocess
 from pathlib import Path
@@ -154,6 +155,44 @@ def test_the_helper_falls_back_to_the_folder_then_to_the_absolute_path(
     monkeypatch.setattr(Path, "resolve", folder_only)
     assert resolve_or_none(tmp_path / "loop.gd") is None
     assert resolved(tmp_path / "loop.gd") == real / "loop.gd"
+
+
+def _windows_loop() -> OSError:
+    failure = OSError(errno.EINVAL, "The name of the file cannot be resolved by the system")
+    failure.winerror = 1921  # type: ignore[attr-defined]
+    return failure
+
+
+@pytest.mark.parametrize("failure", [OSError(errno.ELOOP, "loop"), _windows_loop()])
+def test_a_loop_only_a_strict_resolve_reports_is_still_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: OSError
+) -> None:
+    """Python 3.13: a loose resolve returns a looping path, and only a strict one raises."""
+
+    def python_313(self: Path, strict: bool = False) -> Path:
+        if strict:
+            raise failure
+        return self
+
+    monkeypatch.setattr(Path, "resolve", python_313)
+    assert resolve_or_none(tmp_path / "loop.gd") is None
+
+
+def test_a_file_that_does_not_exist_yet_still_resolves(tmp_path: Path) -> None:
+    missing = tmp_path / "reports" / "report.xml"
+    assert resolve_or_none(missing) == tmp_path.resolve() / "reports" / "report.xml"
+
+
+def test_the_runner_leaves_a_real_looping_report_link_alone(tmp_path: Path) -> None:
+    link = tmp_path / "report.xml"
+    try:
+        link.symlink_to(link.name)
+    except OSError:
+        pytest.skip("this platform or account cannot create symlinks")
+    assert resolve_or_none(link / "under") is None
+    with pytest.raises(SourceOutsideProject):
+        GdUnit4Runner(report_path="report.xml").run(str(tmp_path))
+    assert link.is_symlink()
 
 
 def _bare_resolves(source: str) -> list[int]:
