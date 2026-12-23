@@ -236,38 +236,15 @@ def test_here():
     result.stdout.fnmatch_lines(["*test_renamed_away*"])
 
 
-#: Eight tests that each take a second, more than two workers get through before a Ctrl-C.
-_SLOW = "".join(f"@AHEAD\ndef test_slow_{n}():\n    time.sleep(1)\n\n\n" for n in range(8))
+def _stopped_by(name: str, stop: str) -> str:
+    """A session that `name` stops with `stop` while two of four slow tests run and two wait.
 
-
-def test_ctrl_c_cancels_the_queue_and_reports_no_lost_results(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """pytest sets no stop flag on Ctrl-C, so the run-ahead pool must notice it itself."""
-    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
-    result = _run(
-        pytester,
-        "import time\n\n\ndef test_interrupted():\n    raise KeyboardInterrupt\n\n\n" + _SLOW,
-    )
-    assert result.ret == pytest.ExitCode.INTERRUPTED
-    assert "never had their turn" not in result.stdout.str()
-    # Waiting for the whole queue takes four seconds; stopping waits only for the two running.
-    assert result.duration < 3, result.duration
-
-
-def test_a_stopped_session_waits_for_the_tests_already_running(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`-x` cancels the queue, but the block must not end while a test is still running: what the
-    session does after it, releasing folders and reading the counts, would race that test.
-
-    No clock stands in for "both workers are running a test". `test_fails_first` fails only once
+    No clock stands in for "both workers are running a test". `name` stops the session only once
     both have said so, and the two running tests finish only once the two still queued are
-    cancelled. So when `-x` stops the session, each worker is part-way through a test: it has taken
+    cancelled. So when the session stops, each worker is part-way through a test: it has taken
     one, and has not finished it. Each wait is bounded by a guard that ends only when the pool never
     gets there, and fails by name."""
-    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
-    body = (
+    return (
         "import time\n"
         "\n"
         "DONE = []\n"
@@ -284,15 +261,15 @@ def test_a_stopped_session_waits_for_the_tests_already_running(
         "\n"
         "def queued():\n"
         "    return [\n"
-        "        run for nodeid, run in AHEAD.started.items()\n"
+        "        run for nodeid, run in list(AHEAD.started.items())\n"
         '        if nodeid.endswith(("::test_slow_2", "::test_slow_3"))\n'
         "    ]\n"
         "\n"
         "\n"
-        "def test_fails_first():\n"
+        f"def {name}():\n"
         "    for _ in range(2):\n"
         '        assert STARTED.acquire(timeout=GUARD), "both workers never started a test"\n'
-        "    assert False\n"
+        f"    {stop}\n"
         "\n"
         "\n"
     ) + "".join(
@@ -311,13 +288,36 @@ def test_a_stopped_session_waits_for_the_tests_already_running(
         f"    DONE.append({n})\n\n\n"
         for n in range(4)
     )
-    result = _run(pytester, body, "-x", "-s")
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
+
+
+def _the_queue_was_cancelled(result: pytest.RunResult) -> None:
+    """Both running tests finished before the block ended, and the two still queued never ran."""
     out = result.stdout.str()
-    # It failed on its own `assert False`, not on its guard: both workers had started a test.
-    result.stdout.fnmatch_lines(["*_ test_fails_first _*", ">       assert False"])
     assert "the queued tests were never cancelled" not in out
-    # Each of the two workers had a test running when -x stopped the session. Both finished
-    # before the block ended, and the two still queued were cancelled.
     result.stdout.fnmatch_lines(["*done at block exit: 2*"])
     assert "never had their turn" not in out
+
+
+def test_ctrl_c_cancels_the_queue_and_reports_no_lost_results(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pytest sets no stop flag on Ctrl-C, so the run-ahead pool must notice it itself."""
+    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
+    result = _run(pytester, _stopped_by("test_interrupted", "raise KeyboardInterrupt"), "-s")
+    # Interrupted, not failed on its guard: both workers had started a test.
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    _the_queue_was_cancelled(result)
+
+
+def test_a_stopped_session_waits_for_the_tests_already_running(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`-x` cancels the queue, but the block must not end while a test is still running: what the
+    session does after it, releasing folders and reading the counts, would race that test."""
+    monkeypatch.setenv("GDMUTANT_LIVE_WORKERS", "2")
+    body = _stopped_by("test_fails_first", "assert False")
+    result = _run(pytester, body, "-x", "-s")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    # It failed on its own `assert False`, not on its guard: both workers had started a test.
+    result.stdout.fnmatch_lines(["*_ test_fails_first _*", ">       assert False"])
+    _the_queue_was_cancelled(result)

@@ -14,6 +14,10 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- A surviving comparison or boolean now names your own code in its `start` line: "Add a test where
+  `a_speed` equals `b_speed`", not "with two equal operands". The terminal, the HTML and JSON
+  reports and the job summary all show it. On a line gdmutant can't read with certainty, the
+  general advice stays.
 - A test that passes in the baseline but fails in the `--coverage-analysis` marker run no longer stops
   the run. With `per-file`, the test files that failed run for every mutant. With `all`, every mutant
   runs the whole suite. Neither reports a mutant as `no coverage` in such a run, and a line says so and
@@ -24,6 +28,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - When a marker run stops for another reason and tests failed in it too, the error now names their test
   files, up to 10. The message for a suite that depends on the order of its files names them the
   same way, so two files with the same name in different folders read apart.
+- On Windows, the error for a missing `godot` now says that the .exe in the download is named after
+  its version, and shows how to pass it with `--godot`.
 
 ### Fixed
 
