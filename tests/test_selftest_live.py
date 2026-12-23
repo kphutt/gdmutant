@@ -1561,12 +1561,6 @@ def test_a_script_error_outside_every_test_stops_the_marker_run(
     assert set(_statuses(plain_report).values()) == {"Survived"}  # both mutants ran, error and all
 
 
-# Per-file test selection (docs/decisions/0017, Plan step 3), against real Godot and both JUnit
-# frameworks. The bar is the same two-sided evidence step 2 had, with a harder question behind it: a
-# mutant no longer runs every test, so a map that drops the one test file that could kill it would
-# turn a kill into a survivor and nothing else in the run would say so. Every test below is either
-# that check or one of the ways the ADR says the map can be wrong.
-
 _CLIMB = """class_name Climb
 extends RefCounted
 
@@ -1650,6 +1644,12 @@ def test_a_timed_out_mutant_leaves_no_godot_running(tmp_path: Path) -> None:
     time.sleep(1.0)  # 20 rounds: a Godot still running would have written
     assert beats.read_text(encoding="utf-8") == written, "a timed-out Godot is still running"
 
+
+# Per-file test selection (docs/decisions/0017, Plan step 3), against real Godot and both JUnit
+# frameworks. The bar is the same two-sided evidence step 2 had, with a harder question behind it: a
+# mutant no longer runs every test, so a map that drops the one test file that could kill it would
+# turn a kill into a survivor and nothing else in the run would say so. Every test below is either
+# that check or one of the ways the ADR says the map can be wrong.
 
 #: Three functions, one per test file below, so every mutant is reached by exactly one file and
 #: killed by that file alone. A map that credited any of them to the wrong file would report a
