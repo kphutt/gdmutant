@@ -1873,10 +1873,6 @@ def _coverage_pass(
             reverse = _reverse_pass(
                 copy, hits_path, runner, hits, baseline_tests, progress, failing
             )
-    if reverse is None and failing is not None:
-        # The forward pass's "no test reaches this" rests on tests that failed, so without a map
-        # there is no verdict to keep.
-        return _whole_suite(files, failing)
     coverage_map = build_map(hits, reverse) if reverse is not None else None
     return _classify(files, rel, hits.spots, marked.placements, coverage_map, failing)
 
@@ -1911,8 +1907,8 @@ def _classify(
     test files is selected, with those files. Every other mutant runs the whole suite, which is
     also the entire answer when `coverage_map` is ``None`` (selection off, or refused).
 
-    With `failing` files, which come only with a map, each of them counts as reaching every spot. So
-    no mutant is missed, and one no pass reached is selected with the failing files alone.
+    With `failing` files, each of them counts as reaching every spot, so no mutant is missed. One no
+    pass reached is selected with the failing files alone, or runs the whole suite without a map.
     """
     missed = {
         path: uncovered(placements[rel[path]], reached) if failing is None else frozenset()
