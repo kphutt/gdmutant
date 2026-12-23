@@ -40,9 +40,9 @@ these links the guide except the `init` paragraph. The one word-for-word copy is
 `pip install 'gdmutant==0.1.*'` line and its comment, which "Point it at your own project" shares
 with the guide's "Install".
 
-"How changes are made" stays. The Docs and launch feature's Done when asks for the README to say
-how changes are made and list 4 or 5 reviewed PRs. It sits after "Compatibility", so it does not
-slow a first read.
+"How changes are made" stays, as one paragraph that says how a change is reviewed. It first listed
+five reviewed PRs too. Those were fixes to gdmutant's own test tools, which a new user does not
+need, so the list was cut, and each PR's own page still tells its story.
 
 Follow-up: the README names its stage only through the PyPI badge and the `0.1.*` pin comments,
 and links `CONTRIBUTING.md` only at the end of "Documentation". Add one line near the top that

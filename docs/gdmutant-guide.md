@@ -105,22 +105,30 @@ section is the nuance behind the flags that have edge cases, grouped by topic.
 
 #### Runner selection
 
-`--runner` is required. There is no default. `gdunit4` and `gut` are first-class peer JUnit
-adapters (per-test detail). No JUnit XML? `--runner command --command "<test cmd>"` takes any
-command that exits non-zero on failure (e.g. a hand-rolled
-`godot --headless --script res://tests/run_tests.gd`). Under `--runner command` the executable
-comes from `--command` itself. `--godot` is not read in that mode, so put the full path inside
-`--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnostic-adapter-seam.md) (the
-runner seam) and [`docs/decisions/0005`](decisions/0005-exit-code-test-runner-convention.md) (the
-exit-code fallback).
+`--runner` is required. There is no default. Godot has no built-in test runner, so
+[GUT](https://github.com/bitwes/Gut) and [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4) are
+addons, and the one you pick must already be installed in the project. `gdunit4` and `gut` are
+first-class peer JUnit adapters (per-test detail). gdUnit4's usual layout matches the default
+`--tests res://test`. GUT's does not, so a GUT run usually needs `--tests res://test/unit`. No JUnit
+XML? `--runner command --command "<test cmd>"` takes any command that exits non-zero on failure
+(e.g. a hand-rolled `godot --headless --script res://tests/run_tests.gd`). Under `--runner command`
+the executable comes from `--command` itself. `--godot` is not read in that mode, so put the full
+path inside `--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnostic-adapter-seam.md)
+(the runner seam) and [`docs/decisions/0005`](decisions/0005-exit-code-test-runner-convention.md)
+(the exit-code fallback).
 
 #### Scoping a run
 
+- The path can be a file or a folder. For a folder, gdmutant mutates every `.gd` file under it,
+  skipping `addons/`, folders whose names start with a dot, and GUT and gdUnit4 test scripts.
+- Without `--project`, gdmutant takes a lone folder you name as the project, or else the first
+  file's own folder. So pass `--project` with the project's top folder unless the path you give is
+  that folder.
 - `--since <ref>` mutates only the lines changed since a git ref (e.g. `--since origin/main`), the
-  fast per-PR mode for CI. When nothing in the given paths changed since that ref, gdmutant runs no
-  tests, exits 0, and still writes the report and job summary you asked for (an empty `mutants` list,
-  no score), so `--json -` never needs a special case for it. A PR that touches no `.gd` file hits
-  this every time.
+  fast per-PR mode for CI. A file git does not track yet counts as all new. When nothing in the
+  given paths changed since that ref, gdmutant runs no tests, exits 0, and still writes the report
+  and job summary you asked for (an empty `mutants` list, no score), so `--json -` never needs a
+  special case for it. A PR that touches no `.gd` file hits this every time.
 - `--dry-run` lists the mutants gdmutant *would* generate, without Godot and without running any
   tests: a fast, dependency-free preview, useful before wiring up `--exclude` or scoping a large
   file. Not a substitute for a real run: it can't tell you anything your tests would actually catch.
@@ -755,7 +763,8 @@ two comes back entirely CRLF.
 
 ### Output schema (`mutation-testing-elements`, v2)
 
-`--json -` emits one report object:
+`--json -` emits one report object, in the
+[`mutation-testing-elements`](https://github.com/stryker-mutator/mutation-testing-elements) schema:
 
 ```json
 {
