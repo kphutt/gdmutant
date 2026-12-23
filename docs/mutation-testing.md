@@ -147,7 +147,7 @@ queue and then count exactly. A second instance reopens the question of whether 
 
 A second, narrower mutation run happens locally: the manual pre-commit hook (`gdmutant-mutation`)
 runs [poodle](https://github.com/WiredNerd/poodle), scoped to the lines changed vs `origin/main`.
-It's local rather than a second CI job partly because mutmut can't run on the maintainer's Windows
+It runs locally by default partly because mutmut can't run on the maintainer's Windows
 machine at all (`os.fork()`), and partly because it's a targeted, on-demand check rather than a
 standing cost. See `docs/decisions/0013-windows-local-mutation-testing.md` for the full reasoning,
 and `poodle.toml` / `scripts/check_mutation_baseline.py` for the config. The two tools will not
@@ -164,6 +164,10 @@ Run it as `uv run python scripts/check_mutation_baseline.py`. Started through `p
 it fails unless the tree still shows an unstaged change, `--all-files` or not: without
 `--all-files`, pre-commit sets unstaged changes aside before a hook runs, and the hook cannot
 tell whether that happened. An unstaged change still in the tree proves nothing was set aside.
+
+`mutation-changed.yml` runs the same check on a GitHub runner, with no cap, so no changed file is
+skipped. Start it on a pushed branch with `gh workflow run mutation-changed.yml --ref <branch>`.
+Survivors do not fail it: they are listed at the end of its log.
 
 ## Current result
 
