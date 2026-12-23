@@ -201,6 +201,22 @@ def read_hits(path: Path) -> Hits:
     )
 
 
+#: How many failing test files a marker-run message names before it only counts the rest.
+_FAILED_SHOWN = 10
+
+
+def failed_files(result: SuiteResult) -> str:
+    """Which test files failed in `result`, or ``""`` when its runner reported none.
+
+    One file can be several suites (an inner class is one), so each is named once."""
+    names = sorted({suite.file or suite.name for suite in result.suites if suite.failed})
+    if not names:
+        return ""
+    rest = len(names) - _FAILED_SHOWN
+    more = f" and {rest} more" if rest > 0 else ""
+    return f"{', '.join(names[:_FAILED_SHOWN])}{more}"
+
+
 def clean_run_problems(
     result: SuiteResult, baseline_tests: int, hits: Hits | HitsUnreadable
 ) -> list[str]:
@@ -216,9 +232,12 @@ def clean_run_problems(
     problems: list[str] = []
     if result.failed:
         detail = f"\n{result.detail}" if result.detail else ""
+        failed = failed_files(result)
+        named = f". Failed in: {failed}" if failed else ""
         problems.append(
             f"not every test passed in the marker run ({result.failures} failed, "
-            f"{result.errors} errored), though the same suite passed without markers{detail}"
+            f"{result.errors} errored), though the same suite passed without markers"
+            f"{named}{detail}"
         )
     if result.runtime_error:
         problems.append(

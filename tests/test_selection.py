@@ -853,6 +853,17 @@ def test_the_refusal_names_no_files_when_the_report_named_none(tmp_path: Path) -
     )
 
 
+def test_the_refusal_tells_apart_two_files_whose_suites_share_a_name(tmp_path: Path) -> None:
+    # A GdUnit4 suite's name is only the file's stem.
+    lines: list[str] = []
+    same = tuple(ReportedSuite("t", 2, failures=1, file=file) for file in (B, A, A))
+    _run(
+        Lab(reverse_failures=3, reverse_suites=same), tmp_path, self_check=0, progress=lines.append
+    )
+    (said,) = [line for line in lines if "opposite order" in line]
+    assert f"opposite order ({A}, {B}), so" in said
+
+
 def test_the_refusal_for_an_order_dependent_suite_in_full(tmp_path: Path) -> None:
     lines: list[str] = []
     # One failure and one error, so a message that added them and one that subtracted them
