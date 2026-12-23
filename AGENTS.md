@@ -207,7 +207,9 @@ GDMUTANT_GDUNIT4_CLONE=<path-to-a-gdUnit4-checkout> uv run pytest tests/test_dog
   against a committed 368). Read the exit code and that banner, not only the short summary.
 - Keep a PR under about 150 changed lines where the work splits into separately reviewable parts.
 - When a change touches code lines, run the mutation check on them (`uv run python scripts/check_mutation_baseline.py`)
-  before the PR opens, and again after each later change to code lines.
+  before the PR opens, and again after each later change to code lines. The command covers the
+  `.py` files under `gdmutant/` and `scripts/`. Check changes under `tests/` and the workflows by
+  hand.
 - mutmut runs several pytest sessions in one process; any test cache that outlives a session
   (`functools.cache`, `lru_cache`, module globals) must reset per session, or later sessions test
   stale results. Key it on `template_cache.session_root()`, which is new for every session. Only a
