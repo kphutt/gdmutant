@@ -185,7 +185,8 @@ Nobody has checked which A6 pair is right. The review says its own reading of `<
 narrower than the one behind the table. The table may include forms such as `return x.y`.
 
 The script that made the table is not in this repo, so no row of the table can be rerun with it.
-That also covers the "110 of its 111 mutants" split in the A6 shape above.
+That also covers the "110 of its 111 mutants" split in the A6 shape above. The same review recounted
+the A1, A2, A4 and A5 rows with its own reading of the shapes, and all four matched the table.
 
 Decision 1 stands. It does not rest on how many mutants A6 has. Its first reason is about A1: "only
 A1 fits the paper's evidence, and it is under 1% of mutants in both projects above". Its second is
