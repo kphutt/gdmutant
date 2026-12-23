@@ -54,6 +54,7 @@ harden_github = _load("harden_github", register=True)
 run_gitleaks = _load("run_gitleaks")
 check_rehearsal = _load("check_rehearsal")
 check_backlog = _load("check_backlog")
+compare_runs = _load("compare_runs")
 
 
 class _Done:
@@ -513,3 +514,13 @@ def test_backlog_gate_fails_on_an_unknown_argument(tmp_path: Path) -> None:
         (tmp_path / f"gdmutant-{kind}.md").write_text("", encoding="utf-8")
     argv = ["check_backlog.py", "gdmutant", "GM", str(tmp_path), "--no-such-flag"]
     assert check_backlog.main(argv) == 2
+
+
+# --- scripts/compare_runs.py (the release check on two real-project runs) ---------------------
+
+
+def test_compare_runs_fails_on_a_missing_or_empty_report(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"files": {}}', encoding="utf-8")
+    assert compare_runs.main([str(empty), str(empty)]) == 1
+    assert compare_runs.main([str(tmp_path / "none.json"), str(empty)]) == 1
