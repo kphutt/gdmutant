@@ -293,6 +293,20 @@ def test_a_lost_tests_name_cannot_change_what_gdmutant_reads(
     assert len("\n".join(["1000 of 1000 tests did not pass", *lines])) < 2000
 
 
+def test_lost_names_share_the_room_and_a_cut_name_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two cases of one test can differ only at the end of a long name."""
+    long = [f"{n}" * 45 for n in range(10, 30)]
+    assert _lost(long, tmp_path, monkeypatch, capsys) == [f"  {name}" for name in long]
+    longer = [f"{name}!" for name in long]
+    cut = [f"  {name[:87]}..." for name in long]
+    assert _lost(longer, tmp_path, monkeypatch, capsys) == cut
+    assert _lost([*longer, "x"], tmp_path, monkeypatch, capsys) == [*cut, "  and 1 more"]
+    assert _lost(["y" * 1800], tmp_path, monkeypatch, capsys) == ["  " + "y" * 1800]
+    assert _lost(["y" * 1801], tmp_path, monkeypatch, capsys) == ["  " + "y" * 1797 + "..."]
+
+
 def test_gdmutants_command_runs_the_tests_in_the_current_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
