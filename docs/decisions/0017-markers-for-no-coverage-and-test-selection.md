@@ -626,3 +626,57 @@ Looked at and not chosen:
 
 The tests are in `tests/test_coverage.py` (the run, and the saved baseline a `--shard` slice loads) and
 `tests/test_selection.py` (the reverse pass).
+
+## Amendment: a test that fails only in the marker run
+
+2026-12-22. A marker run stops when any test fails in it, because a failing test may have ended before
+a spot it reaches. The way on is `--coverage-analysis off`, which runs every mutant against the whole
+suite. One failing test can cost a large project everything this ADR saves.
+
+Decision: with `--coverage-analysis per-file`, a run goes on when the only problem in the marker run is
+failing tests. gdmutant treats each test file that failed as if it reached every spot. The rules:
+
+- A mutant some test reached runs the files that reach it, plus the failing files.
+- A mutant no test reached runs the failing files. It is not reported as "no coverage", because a
+  failing test might have reached it.
+- A mutant that ran the whole suite before still does.
+- The reverse pass may fail the same files and no others. If it fails a different set, gdmutant stops
+  selecting, and every mutant runs the whole suite.
+- With `--coverage-analysis all`, no mutant can be called "no coverage", so every mutant runs the whole
+  suite.
+- If the report doesn't name the file a failing test is in, the run stops as it does today.
+
+Either way the run goes on, it prints a line that names the failing files and says what they cost.
+
+This is safe because a mutant always runs in an unmarked copy, where those tests pass. Adding files to
+a mutant's list can't lose a kill. The check that runs a killing set of files on unmutated code still
+applies, so a file that fails without a mutant can't add a false one. A lost or unreadable hits file, a runtime error, a
+different test count and the window rules still stop a run.
+
+Data: [study run 51213380682](https://github.com/kphutt/gdmutant/actions/runs/51213380682) tried five
+past bugs of gdUnit4, and all five stopped here. Each lost one test, `test_scan_test_directories`:
+
+| Bug | Tests lost | Test suite |
+|---|---|---|
+| 956bbffab8 | 1 of 1,732 | `GdUnitTestDiscovererTest` |
+| d269323e31 | 1 of 1,592 | `GdUnitTestDiscovererTest` |
+| 43df284fdf | 1 of 1,595 | `GdUnitTestDiscovererTest` |
+| 3eea231b96 | 1 of 1,377 | `GdUnitCommandHandlerTest` |
+| 49698786f5 | 1 of 1,402 | `GdUnitCommandHandlerTest` |
+
+With coverage analysis off, one mutant took 3 minutes there
+([run 49167070237](https://github.com/kphutt/gdmutant/actions/runs/49167070237)).
+
+Cost accepted: the failing files run for every mutant, and no mutant reads "no coverage" in such a run.
+Those mutants read "survived", which scores the same. Nobody has measured the time this saves on
+gdUnit4. Revisit: when the build measures it, or when a user reports a run made slow by this.
+
+Looked at and not chosen:
+
+- **Keep the stop.** It is safe, but the user gets nothing from coverage analysis until they find and
+  fix a test that passes without markers.
+- **Go on and trust what the failing test recorded before it failed.** It could call a line
+  "no coverage" when a test reaches it.
+- **Leave the failing test out of the run.** A mutant only that test catches would read as survived.
+
+Nothing is built yet. GM-177 builds it.
