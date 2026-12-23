@@ -14,9 +14,15 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
-- When tests that passed in the baseline fail in the `--coverage-analysis` marker run, the error now
-  names the test files that failed, up to 10. A `--runner command` run has no report to read, so its
-  message is unchanged. The message for a suite that depends on the order of its files names them the
+- A test that passes in the baseline but fails in the `--coverage-analysis` marker run no longer stops
+  the run. With `per-file`, the test files that failed run for every mutant. With `all`, every mutant
+  runs the whole suite. Neither reports a mutant as `no coverage` in such a run, and a line says so and
+  names up to 10 of the files that failed. `per-file` still stops when the report does not say which
+  file a failing test is in.
+- The summary line for `per-file` now says mutants ran only the test files chosen for them, because a
+  file that failed in the marker run is added to the ones that reach a mutant.
+- When a marker run stops for another reason and tests failed in it too, the error now names their test
+  files, up to 10. The message for a suite that depends on the order of its files names them the
   same way, so two files with the same name in different folders read apart.
 
 ### Fixed

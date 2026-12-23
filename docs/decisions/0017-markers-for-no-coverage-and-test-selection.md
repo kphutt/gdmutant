@@ -699,4 +699,5 @@ Looked at and not chosen:
   "no coverage" when a test reaches it.
 - **Leave the failing test out of the run.** A mutant only that test catches would read as survived.
 
-Nothing is built yet. GM-177 builds it.
+GM-177 built this. A failing file that opened no coverage window counts as one the report doesn't name,
+because gdmutant can't be sure the runner would run it.
