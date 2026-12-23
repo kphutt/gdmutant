@@ -5,7 +5,8 @@ Usage: python scripts/compare_runs.py OLD_REPORT NEW_REPORT
 Mutants match on file, start and end position, operator and replacement, never on id. The script
 exits 1 and names each mutant when a mutant changed result (equal totals can hide a swap), is in
 only one report, or a report is missing, unreadable, empty or lacks a field. It exits 0 and prints
-the differences when only a mutant in `CHANCE` moved, or one moved between Killed and Timeout.
+the differences when only a mutant in `CHANCE` moved (never to or from an error), or one moved
+between Killed and Timeout.
 """
 
 import argparse
@@ -18,16 +19,18 @@ _STATUSES = frozenset(
 )
 _SAME = frozenset({"Killed", "Timeout"})
 
-#: Mutants whose result depends on chance, as (file, line, operator, replacement) -> why. The key
-#: has no column because none is known for sure. The `==` to `!=` on line 23 of sequence_random.gd
-#: picks a new random seed. Caught in runs 51231767407 and 51290201672, survived in run 51273405665.
+#: The only results a mutant in `CHANCE` may move between: chance never explains an error.
+_CHANCE_MOVES = _SAME | {"Survived"}
+
+#: Mutants whose result depends on chance, as (file, line, operator, replacement) -> why, with two
+#: runs that differ on it.
 CHANCE = {
     (
         "project/addons/beehave/nodes/composites/sequence_random.gd",
         23,
         "comparison",
         "!=",
-    ): "picks a new random seed",
+    ): "it picks a new random seed; caught in run 51231767407, survived in run 51273405665",
 }
 
 Key = tuple[str, int, int, int, int, str, str]
@@ -45,7 +48,10 @@ def load(path: Path) -> dict[Key, str]:
         raise ReportError(f"{path}: cannot read the report ({error!r})") from error
     found: dict[Key, str] = {}
     for name, entry in files:
-        for mutant in entry.get("mutants", []) if isinstance(entry, dict) else []:
+        mutants = entry.get("mutants") if isinstance(entry, dict) else None
+        if not isinstance(mutants, list):
+            raise ReportError(f"{path}: {name} has no list of mutants")
+        for mutant in mutants:
             try:
                 start, end = mutant["location"]["start"], mutant["location"]["end"]
                 key = (
@@ -88,7 +94,7 @@ def compare(old: dict[Key, str], new: dict[Key, str]) -> tuple[list[str], list[s
         elif old[key] != new[key]:
             line = f"{_label(key)}: {old[key]} -> {new[key]}"
             chance = CHANCE.get((key[0], key[1], key[5], key[6]))
-            if chance:
+            if chance and {old[key], new[key]} <= _CHANCE_MOVES:
                 notes.append(f"moved, depends on chance ({chance}): {line}")
             elif {old[key], new[key]} <= _SAME:
                 notes.append(f"moved between Killed and Timeout: {line}")

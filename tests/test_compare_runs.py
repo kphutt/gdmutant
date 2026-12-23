@@ -118,8 +118,8 @@ def test_a_listed_mutant_may_move(cr, tmp_path, capsys):  # type: ignore[no-unty
     code, out, err = _run(cr, capsys, one, two)
     assert (code, err) == (0, "")
     assert out.splitlines() == [
-        f"moved, depends on chance (picks a new random seed): {SEQ}:23:17-23:19 comparison -> !=:"
-        " Killed -> Survived",
+        f"moved, depends on chance (it picks a new random seed; caught in run 51231767407, "
+        f"survived in run 51273405665): {SEQ}:23:17-23:19 comparison -> !=: Killed -> Survived",
         "The reports agree on every mutant, with 1 allowed difference(s).",
     ]
 
@@ -133,6 +133,13 @@ def test_a_listing_covers_only_its_own_mutant(cr, tmp_path, capsys, mutant):  # 
     killed = dict(mutant, status="Killed")
     one = _write(tmp_path, "a.json", {SEQ: [killed]})
     two = _write(tmp_path, "b.json", {SEQ: [mutant]})
+    assert _run(cr, capsys, one, two)[0] == 1
+
+
+@pytest.mark.parametrize("other", ["RuntimeError", "CompileError", "NoCoverage", "Ignored"])
+def test_a_listed_mutant_may_not_move_to_anything_else(cr, tmp_path, capsys, other):  # type: ignore[no-untyped-def]
+    one = _write(tmp_path, "a.json", {SEQ: [_m(23, "Killed")]})
+    two = _write(tmp_path, "b.json", {SEQ: [_m(23, other)]})
     assert _run(cr, capsys, one, two)[0] == 1
 
 
@@ -221,9 +228,12 @@ def test_a_missing_field_fails(cr, tmp_path, capsys, field):  # type: ignore[no-
     assert err.startswith(f"::error::{bad}: a mutant in a.gd lacks a field")
 
 
-def test_a_file_without_a_mutant_list_fails(cr, tmp_path, capsys):  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("entry", [{"source": "x"}, {"mutants": {}}, []], ids=str)
+def test_a_file_without_a_mutant_list_fails(cr, tmp_path, capsys, entry):  # type: ignore[no-untyped-def]
+    # Another file has mutants, so counting this one as empty would pass.
+    good = {"mutants": [_m(1, "Killed")]}
     bad = tmp_path / "bad.json"
-    bad.write_text(json.dumps({"files": {"a.gd": {"source": "x"}}}), encoding="utf-8")
+    bad.write_text(json.dumps({"files": {"a.gd": good, "b.gd": entry}}), encoding="utf-8")
     code, _, err = _run(cr, capsys, str(bad), str(bad))
     assert code == 1
-    assert err == f"::error::{bad}: the report holds no mutants\n"
+    assert err == f"::error::{bad}: b.gd has no list of mutants\n"
