@@ -125,9 +125,10 @@ ENUM_SECTION = "enum-member"
 #: and `helper.assert(`.
 _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 #: An `enum` declaration opening. Anchored at the start of the line, so a string or a comment
-#: mentioning "enum" cannot match. `assert`, `enum`, `_enclosing_func`'s `func` and the quote and
-#: comment syntax `_without_strings_and_comments` reads are the only language the explainer knows.
-#: Everything else it says is derived from the mutant alone.
+#: mentioning "enum" cannot match. The language the explainer knows is `assert`, `enum`,
+#: `_enclosing_func`'s `func`, the quote and comment syntax `_scan_line` reads, and the keywords
+#: `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything else it says is
+#: derived from the mutant alone.
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
 
 _ASSERT_EXPLAIN = (
@@ -181,11 +182,11 @@ def _without_strings_and_comments(text: str) -> str:
 
     This is the point where the module stops being language-neutral, and it says so rather than
     assuming it quietly. ``gdmutant/engine/`` holds no language specifics as a rule, but this file
-    already hardcodes ``assert``, ``enum`` and ``func``, so quote and comment syntax is one more
-    GDScript assumption in a file that carries several. The alternative is a full language parse
-    behind every reporting surface, which costs more than an explanation rule is worth. The three
-    forms read here (``"…"``, ``'…'`` and ``#``) are also Python's and Ruby's, so the reading holds
-    beyond GDScript.
+    already hardcodes ``assert``, ``enum``, ``func`` and the keywords `_operands` reads, so quote
+    and comment syntax is one more GDScript assumption in a file that carries several. The
+    alternative is a full language parse behind every reporting surface, which costs more than an
+    explanation rule is worth. The three forms read here (``"…"``, ``'…'`` and ``#``) are also
+    Python's and Ruby's, so the reading holds beyond GDScript.
 
     Two limits stay by design. A backslash hides the next character, which is GDScript's escape
     rule, so a quote written as an escape does not end the string it sits in. A triple-quoted body
@@ -194,6 +195,12 @@ def _without_strings_and_comments(text: str) -> str:
     `_closing_paren` reports as "this file does not read the way I assumed", and the caller answers
     by saying nothing at all.
     """
+    return _scan_line(text)[0]
+
+
+def _scan_line(text: str) -> tuple[str, bool]:
+    """What `_without_strings_and_comments` returns, and whether a string is still open at the end
+    of the line."""
     blanked = list(text)
     quote = ""
     escaped = False
@@ -207,11 +214,11 @@ def _without_strings_and_comments(text: str) -> str:
             elif char == quote:
                 quote = ""
         elif char == "#":
-            return "".join(blanked[:index]) + " " * (len(text) - index)
+            return "".join(blanked[:index]) + " " * (len(text) - index), False
         elif char in "\"'":
             quote = char
             blanked[index] = " "
-    return "".join(blanked)
+    return "".join(blanked), bool(quote)
 
 
 def _closing_paren(
@@ -334,7 +341,7 @@ _START_NAMED = {
 }
 #: What an operand cannot reach past, at the operator's own bracket depth: the words and marks that
 #: open or close a whole expression, a lone ``=`` among them.
-_EDGE = r"(?<![\w.])(?:if|elif|else|while|when|return)(?!\w)|[,;:]|(?<![<>=!])=(?!=)"
+_EDGE = r"(?<![\w.])(?:if|elif|else|while|return)(?!\w)|[,;:]|(?<![<>=!])=(?!=)"
 #: ``and``, ``or`` and ``not`` bind looser than a comparison, so they end its operands. In a
 #: boolean's operand ``not`` is part of the text, and a second ``and`` or ``or`` is a doubt.
 _EDGE_RE = {
@@ -342,11 +349,13 @@ _EDGE_RE = {
     "boolean": re.compile(_EDGE),
 }
 #: Text that leaves an operand's extent, or how it groups, in doubt.
-_DOUBT = r"&&|\|\||\\|(?<![\w.])(?:and|or|if|else|await|func)(?!\w)"
+_DOUBT = r"&&|\|\||\\|(?<![\w.])(?:and|or|if|else|as|when|await|func)(?!\w)"
 _DOUBT_RE = {
-    "comparison": re.compile(_DOUBT + r"|[<>=!]|(?<![\w.])(?:in|is|as)(?!\w)"),
+    "comparison": re.compile(_DOUBT + r"|[<>=!]|(?<![\w.])(?:in|is)(?!\w)"),
     "boolean": re.compile(_DOUBT),
 }
+#: ``is not`` is one operator, so its ``not`` does not end a comparison's side.
+_IS_NOT_RE = re.compile(r"(?<![\w.])is\s+not(?!\w)")
 #: The longest operand worth quoting. Past this the sentence is harder to read than the code.
 _OPERAND_MAX = 40
 
@@ -360,9 +369,12 @@ def _inside_a_longer_statement(masked_above: Sequence[str]) -> bool:
     """True when the lines above, back to the enclosing ``func``, leave a bracket open or end in a
     backslash, so the next line is only part of a statement."""
     depth = 0
-    for text in reversed(masked_above):
-        depth += _depth(text)
-        if text.strip().startswith(("func ", "static func ")):
+    code = [text.strip() for text in masked_above if text.strip()]
+    for index in reversed(range(len(code))):
+        depth += _depth(code[index])
+        # A ``func`` right after an open bracket or a comma is a lambda, not the enclosing one.
+        in_a_list = index > 0 and code[index - 1].endswith(("(", "[", "{", ","))
+        if code[index].startswith(("func ", "static func ")) and not in_a_list:
             break
     return depth != 0 or (bool(masked_above) and masked_above[-1].rstrip().endswith("\\"))
 
@@ -388,8 +400,11 @@ def _operands(mutant: Mutant, source_lines: Sequence[str] | None) -> tuple[str, 
     op, line_no, start = mutant.operator_id, mutant.span.line, mutant.span.column - 1
     if op not in _START_NAMED or source_lines is None or not 1 <= line_no <= len(source_lines):
         return None
-    *above, line = (_without_strings_and_comments(text) for text in source_lines[:line_no])
+    above = [_without_strings_and_comments(text) for text in source_lines[: line_no - 1]]
+    line, string_open = _scan_line(source_lines[line_no - 1])
     end = start + len(mutant.original)
+    if string_open or (op == "comparison" and _IS_NOT_RE.search(line)):
+        return None
     if line[start:end] != mutant.original or _depth(line) or _inside_a_longer_statement(above):
         return None
     before, after = line[:start], line[end:]
@@ -409,7 +424,9 @@ def _operands(mutant: Mutant, source_lines: Sequence[str] | None) -> tuple[str, 
     if comment and any(quote in raw for quote in "\"'"):  # that `#` may be inside a string
         return None
     texts = raw[left].strip(), code.strip()
-    return texts if all(0 < len(text) <= _OPERAND_MAX for text in texts) else None
+    # A backtick would end the code span the sentence puts each side in.
+    plain = all(0 < len(text) <= _OPERAND_MAX and "`" not in text for text in texts)
+    return texts if plain else None
 
 
 def context_section(
@@ -507,7 +524,8 @@ def _block(label: str, text: str) -> list[str]:
     """A wrapped, hanging-indented ``label   text …`` paragraph."""
     head = "  " + label.ljust(7)
     indent = " " * len(head)
-    wrapped = textwrap.wrap(text, width=_WIDTH - len(head)) or [""]
+    # A line that ends at a hyphen inside quoted code would leave the hyphen in doubt.
+    wrapped = textwrap.wrap(text, width=_WIDTH - len(head), break_on_hyphens=False) or [""]
     return [head + wrapped[0]] + [indent + line for line in wrapped[1:]]
 
 

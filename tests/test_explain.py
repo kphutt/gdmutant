@@ -550,10 +550,35 @@ def test_a_boolean_survivor_names_the_two_sides_that_must_disagree(
         ("\treturn a @>@ '#fff'",),
         ("func f():", "\treturn total(", "\t\tx if a @>@ b"),
         ("func f():", "\treturn 1 + \\", "\t\tx if a @>@ b"),
+        ("\treturn unit is not Enemy @>@ b",),  # `is not` is one operator
+        ("\treturn unit is  not Enemy @>@ b",),
+        ("\treturn a @>@ b + when",),  # `when` can be a variable's name
+        ('\treturn a @>@ """one',),  # the string runs on to the next line
+        ("\treturn a @>@ '`'",),  # a backtick would break the quoting
+        ("func f():", "\tshow(", "\t\tfunc (x): return x,", "\t\t1, a @>@ b"),
+        ("func f():", "\tshow(1,", "", "\t\tfunc g(x): return x,", "\t\t1, a @>@ b"),
     ],
 )
 def test_a_line_that_is_hard_to_read_keeps_the_general_advice(lines: tuple[str, ...]) -> None:
     assert _start_for("comparison", ">", ">=", *lines) == _EXPLAIN["comparison"][2]
+
+
+def test_a_cast_beside_a_boolean_keeps_the_general_advice() -> None:
+    # `as` binds looser than `and`: this is `(enabled and body) as Player`.
+    line = "\tif enabled @and@ body as Player:"
+    assert _start_for("boolean", "and", "or", line) == _EXPLAIN["boolean"][2]
+
+
+def test_is_not_beside_a_boolean_still_names_the_sides() -> None:
+    line = "\tif unit is not Enemy @and@ ready:"
+    assert "`unit is not Enemy` and `ready`" in _start_for("boolean", "and", "or", line)
+
+
+def test_a_quoted_side_is_not_split_at_a_hyphen() -> None:
+    line = "\treturn current_mode_of_the_unit == 'semi-automatic-x'"
+    mutant = _mutant("comparison", "==", "!=", line=1, col=line.index("==") + 1)
+    block = render_survivor(mutant, [line])
+    assert any("`'semi-automatic-x'`" in text for text in block)
 
 
 @pytest.mark.parametrize("line", ["\tif a @and@ b and c:", "\tif a or b @and@ c:"])
@@ -563,7 +588,8 @@ def test_a_second_boolean_on_the_line_keeps_the_general_advice(line: str) -> Non
 
 
 def test_an_open_bracket_in_an_earlier_function_does_not_hide_the_names() -> None:
-    lines = ("func g():", "\treturn (", "func f():", "\treturn a @>@ b")
+    # A string over several lines can hold a bracket the line-by-line reading counts.
+    lines = ("func g():", '\treturn """', "one ( two", '"""', "func f():", "\treturn a @>@ b")
     assert "`a` equals `b`" in _start_for("comparison", ">", ">=", *lines)
 
 
