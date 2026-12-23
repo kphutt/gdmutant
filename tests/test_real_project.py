@@ -95,7 +95,9 @@ def test_a_run_over_the_time_limit_fails_and_says_so(
     rps: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], seconds: str, code: int
 ) -> None:
     report = tmp_path / "report.json"
-    report.write_text(json.dumps(_report("Killed", "Survived", "NoCoverage", "Ignored")), encoding="utf-8")
+    # Two of the four ran, so 5 s is 2.5 s each: over the limit, though 1.25 s per mutant listed.
+    mutants = _report("Killed", "Survived", "NoCoverage", "Ignored")
+    report.write_text(json.dumps(mutants), encoding="utf-8")
     argv = [str(report), seconds, str(tmp_path), "--max-seconds-per-mutant", "2"]
     assert rps.main(argv) == code
     out, err = capsys.readouterr()
