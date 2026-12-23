@@ -14,8 +14,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
-- On Windows, the error for a missing `godot` now says that the download is named after its version, and
-  shows how to pass that file with `--godot`.
+- On Windows, the error for a missing `godot` now says that the .exe in the download is named after
+  its version, and shows how to pass it with `--godot`.
 
 ### Fixed
 

@@ -73,8 +73,8 @@ gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) s
 - [Godot](https://godotengine.org/) 4.5+ with gdUnit4 6.x or the command runner, or 4.7+ with GUT
   (see [Compatibility](#compatibility) for exact versions). gdUnit4 6.x refuses Godot older than
   4.5. Godot must be on your PATH so a plain `godot --version` works, or pass `--godot <full-path>`
-  on every gdmutant command instead. On Windows the download is named after its version, so pass
-  that file, with forward slashes: `--godot C:/Godot/Godot_v4.7.2-stable_win64.exe`.
+  on every gdmutant command instead. On Windows, unzip the download. The .exe is named after its
+  version, so pass it, with forward slashes: `--godot C:/Godot/Godot_v4.7.2-stable_win64.exe`.
 - [GUT](https://github.com/bitwes/Gut) or [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4),
   already installed and enabled in your project, if you use either. A different test runner works
   too, via `--runner command`: any headless command that exits non-zero on failure.

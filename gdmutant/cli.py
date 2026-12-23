@@ -82,10 +82,10 @@ _MISSING_GODOT_MACOS_HINT = (
     "  On macOS, Godot ships as an app bundle and is never on PATH. Pass the binary directly:\n"
     f"    --godot {_MACOS_GODOT_BINARY}"
 )
-#: Windows users meet the same wall another way: the download is one file named after its version.
+#: Windows users meet the same wall another way: the .exe is named after its version.
 _MISSING_GODOT_WINDOWS_HINT = (
-    "  On Windows, the Godot download is named after its version, so `godot` doesn't find it.\n"
-    "  Pass that file directly, with forward slashes, for example:\n"
+    "  On Windows, the Godot .exe is named after its version, so `godot` doesn't find it.\n"
+    "  Unzip the download and pass the .exe directly, with forward slashes, for example:\n"
     "    --godot C:/Godot/Godot_v4.7.2-stable_win64.exe"
 )
 #: The same fact for ``--runner command``, where the binary goes inside ``--command`` and naming
@@ -387,7 +387,8 @@ def _missing_executable_hint(filename: str, command: Sequence[str] | None = None
 
     Either way, a Godot-looking binary on macOS also gets the app-bundle path (the single most
     common first-run failure — most Godot users are on macOS, where Godot is never on PATH), phrased
-    for the flag that mode actually uses."""
+    for the flag that mode actually uses. On Windows, a Godot-looking binary gets a hint about the
+    versioned .exe name, but only for the JUnit runners, where ``--godot`` applies."""
     lines = [f"error: could not run the test suite: executable {filename!r} not found."]
     if command is None:
         lines.append("  Install it and put it on your PATH, or pass its full path with --godot.")
