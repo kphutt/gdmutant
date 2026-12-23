@@ -734,11 +734,17 @@ def test_local_times_uses_the_suite_timer_by_default(speed: ModuleType) -> None:
 
 def test_the_script_runs_main_and_exits_with_its_code(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run as a script, it calls `main` and exits with its code. `gh` is faked as missing, so no
-    process starts and no network is touched."""
+    process starts and no network is touched. The benchmark is faked too:
+    `test_local_sample_times_two_scenarios_three_times` runs the real one."""
 
     def no_gh(*_args: Any, **_kwargs: Any) -> Any:
         raise FileNotFoundError
 
+    fake = SimpleNamespace(
+        workloads=lambda sizes: [SimpleNamespace(name="corpus")],
+        measure=lambda scenario, workload, repeat: SimpleNamespace(times=[0.1], median=0.1),
+    )
+    monkeypatch.setitem(sys.modules, "benchmark", fake)
     monkeypatch.setattr(subprocess, "run", no_gh)
     monkeypatch.setattr(sys, "argv", ["speed.py"])
     with pytest.raises(SystemExit) as caught:
