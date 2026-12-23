@@ -1986,8 +1986,9 @@ def _plans(
     if classified.failing is not None:
         unknown = "tests failed in the marker run"
     elif not own_spots and any(mutants for _, mutants in files.values()):
-        # No mutant took a marker, or no test reached one, so nothing was learned about any.
-        unknown = "no test reached a marked line"
+        # No test reached a marker, or none of these mutants could take one. A saved map can't tell
+        # those apart, so the reason has to hold for both.
+        unknown = "no marker recorded a hit for any of these mutants"
     plans: dict[str, _FileCoverage] = {}
     for path in files:
         one: dict[int, MutantPlan] = {}

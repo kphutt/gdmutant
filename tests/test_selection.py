@@ -1185,17 +1185,22 @@ def test_a_saved_map_keeps_the_failing_files_and_the_warning(tmp_path: Path) -> 
     assert result.coverage_unknown == "tests failed in the marker run"
 
 
-_NO_COUNT = {
-    "tests failed in the marker run": lambda: _failing(_pass(C), killers={}),
-    "no test reached a marked line": lambda: _failing(
-        _pass(), killers={}, forward={A: set(), B: set(), C: set()}
-    ),
-}
+_NO_HIT = "no marker recorded a hit for any of these mutants"
 
 
-@pytest.mark.parametrize("why", _NO_COUNT)
-def test_both_summaries_say_when_the_marker_run_could_not_tell(tmp_path: Path, why: str) -> None:
-    result = _run(_NO_COUNT[why](), tmp_path, self_check=0)
+@pytest.mark.parametrize(
+    ("why", "lab"),
+    [
+        ("tests failed in the marker run", _failing(_pass(C), killers={})),
+        (_NO_HIT, _failing(_pass(), killers={}, forward={A: set(), B: set(), C: set()})),
+        (_NO_HIT, _failing(_pass(), killers={}, spots={})),
+    ],
+    ids=["a test failed", "no hit", "no marker could be placed"],
+)
+def test_both_summaries_say_when_the_marker_run_could_not_tell(
+    tmp_path: Path, why: str, lab: Lab
+) -> None:
+    result = _run(lab, tmp_path, self_check=0)
     assert result.coverage_unknown == why
     assert aggregate_runs({"f.gd": result}, CoverageAnalysis.PER_FILE).coverage_unknown == why
     pointer = (
