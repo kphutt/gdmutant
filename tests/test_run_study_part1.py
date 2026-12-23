@@ -254,6 +254,45 @@ def test_the_suite_fails_when_a_wanted_test_does_not_pass(
     assert "SCRIPT ERROR" not in capsys.readouterr().out
 
 
+def _lost(
+    names: list[str],
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> list[str]:
+    """What `run_tests` prints when each of `names` is lost and one other test passes."""
+    monkeypatch.setitem(part1.RUNNERS, DOTNET, lambda folder, paths: {"kept": "pass"})
+    wanted = folder / "wanted.json"
+    asked = {"paths": ["tests"], "passing": ["kept", *names]}
+    wanted.write_text(json.dumps(asked), encoding="utf-8")
+    assert part1.run_tests(DOTNET, wanted, folder) == 1
+    count, *lines = capsys.readouterr().out.splitlines()
+    assert count == f"{len(names)} of {len(names) + 1} tests did not pass"
+    return lines
+
+
+def test_each_lost_test_is_named_up_to_twenty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = [f"Suite::test_{n}" for n in range(21)]
+    assert _lost(names[:1], tmp_path, monkeypatch, capsys) == ["  Suite::test_0"]
+    twenty = [f"  {name}" for name in names[:20]]
+    assert _lost(names[:20], tmp_path, monkeypatch, capsys) == twenty
+    assert _lost(names, tmp_path, monkeypatch, capsys) == [*twenty, "  and 1 more"]
+
+
+def test_a_lost_tests_name_cannot_change_what_gdmutant_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """gdUnit4 puts a test's arguments in its name, so a name can hold any text."""
+    (line,) = _lost(["S::t(SCRIPT ERROR\n\u00e9)"], tmp_path, monkeypatch, capsys)
+    assert line == r"  S::t(SCRIPT_ERROR\n\xe9)"
+    # gdmutant shows the last 2,000 characters, and the count comes first.
+    long = [f"{n}" * 200 for n in range(10, 40)]
+    lines = _lost(long, tmp_path, monkeypatch, capsys)
+    assert len("\n".join(["1000 of 1000 tests did not pass", *lines])) < 2000
+
+
 def test_gdmutants_command_runs_the_tests_in_the_current_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
