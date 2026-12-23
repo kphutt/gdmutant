@@ -70,6 +70,10 @@ DEFERRED_TO_MANUAL_STAGE = {
     ),
 }
 
+#: Commands of ci.yml's verify job that check nothing, so a push that skips them misses nothing.
+#: This one fills a cache on a fresh runner. It always exits 0, which its own tests pin.
+CHECKS_NOTHING = {"uv run python scripts/warm_test_cache.py"}
+
 _spec = importlib.util.spec_from_file_location(
     "verify_local", REPO_ROOT / "scripts" / "verify_local.py"
 )
@@ -157,7 +161,8 @@ def test_verify_job_commands_match_the_pre_push_hooks() -> None:
     ci_commands = _verify_job_commands()
     hook_commands = _pre_commit_hook_entries("pre-push")
 
-    missing_from_hooks = ci_commands - hook_commands - _deferred_commands()
+    assert ci_commands >= CHECKS_NOTHING, "CHECKS_NOTHING names a command verify no longer runs"
+    missing_from_hooks = ci_commands - hook_commands - _deferred_commands() - CHECKS_NOTHING
     extra_in_hooks = hook_commands - ci_commands
     assert not missing_from_hooks, (
         f"ci.yml's verify job runs commands no pre-push hook does: {missing_from_hooks}. "

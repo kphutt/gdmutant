@@ -238,7 +238,7 @@ jobs:
         # (pwsh) does not stop on a native command's non-zero exit — only the last line's code is
         # returned, so a `ruff check` failure could be masked by a passing `ruff format --check`.
         # bash (errexit + pipefail, GitHub's Linux default) fails the step on the first error on
-        # both OSes. Every other step runs a single command, where this divergence can't occur.
+        # both OSes. `Tests + coverage` needs it too. Every other step runs a single command.
         shell: bash
         run: |
           uv run ruff check .
@@ -255,8 +255,14 @@ jobs:
       # --durations=30 prints the slowest tests, so a slow suite shows which tests own the time.
       # --numprocesses=auto runs it on every core (pytest-xdist). Most of a test's time here is
       # not a process it starts, so fewer launches alone left Windows over its budget.
+      # The first line fills pytest's cache of rewritten test files, so each worker does not redo that
+      # under coverage. It is in this step so that the suite's time counts it. bash, because the
+      # default Windows shell would hide a failure of any line but the last.
       - name: Tests + coverage
-        run: uv run pytest --durations=30 --numprocesses=auto
+        shell: bash
+        run: |
+          uv run python scripts/warm_test_cache.py
+          uv run pytest --durations=30 --numprocesses=auto
         env:
           # The commit the log history check compares against: a pull request's base, or the
           # commit main was at before this push. Empty on other events, where it reads origin/main.
