@@ -89,6 +89,13 @@ RUNS_LOG: tuple[tuple[str, int, int, str], ...] = (
         "test, one per-file run of the split fixture serves both tests that read it, and no "
         "test lost an assertion.",
     ),
+    (
+        "2026-12-23",
+        14,
+        25,
+        "GM-185: one run checks that a mutant that times out leaves no Godot running. No other "
+        "test here times a mutant out.",
+    ),
 )
 GDMUTANT_RUNS = {"gut": RUNS_LOG[-1][1], "rest": RUNS_LOG[-1][2]}
 
@@ -1559,6 +1566,84 @@ def test_a_script_error_outside_every_test_stops_the_marker_run(
 # mutant no longer runs every test, so a map that drops the one test file that could kill it would
 # turn a kill into a survivor and nothing else in the run would say so. Every test below is either
 # that check or one of the ways the ADR says the map can be wrong.
+
+_CLIMB = """class_name Climb
+extends RefCounted
+
+
+static func to(top: int) -> int:
+\tvar at := 0
+\twhile at < Beat.cap(top):
+\t\tat = Beat.after(at)
+\treturn at
+"""
+
+#: `Beat.cap` writes one line each time `Climb.to`'s loop goes round, and slows the loop down. A
+#: loop nobody stopped ends its own process after two minutes, and its last line says so.
+_BEAT = """class_name Beat
+extends RefCounted
+
+
+static func after(at: int) -> int:
+\treturn at + 1
+
+
+static func cap(top: int) -> int:
+\tvar unstopped := Time.get_ticks_msec() > 120000
+\t_write("unstopped" if unstopped else "beat")
+\tif unstopped:
+\t\tOS.kill(OS.get_process_id())
+\tOS.delay_msec(50)
+\treturn top
+
+
+static func _write(line: String) -> void:
+\tvar path := "BEATS"
+\tvar mode := FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE
+\tvar file := FileAccess.open(path, mode)
+\tfile.seek_end()
+\tfile.store_line("%d %s" % [OS.get_process_id(), line])
+"""
+
+_CLIMB_HARNESS = """extends SceneTree
+
+
+func _initialize() -> void:
+\tquit(0 if Climb.to(3) == 3 else 1)
+"""
+
+
+@_ahead
+def test_a_timed_out_mutant_leaves_no_godot_running(tmp_path: Path) -> None:
+    """Deleting the loop's only step makes it endless. gdmutant has to report that mutant as timed
+    out, and stop the Godot running it instead of waiting for it to end."""
+    beats = tmp_path / "beats.txt"
+    harness = "harness/climb.gd"
+    files = {"climb.gd": _CLIMB, "beat.gd": _BEAT, harness: _CLIMB_HARNESS}
+    project = _coverage_project(tmp_path, "climb", files, addons=False)
+    # Written after the import, so the shared template never holds this test's own path.
+    (project / "beat.gd").write_text(_BEAT.replace("BEATS", beats.as_posix()), encoding="utf-8")
+    command = f"{_GODOT_EXE} --headless --path . --script res://{harness}"
+
+    done, report = _gdmutant(
+        project,
+        "climb.gd",
+        ["--runner", "command", "--command", command, "--timeout", "20"],
+        tmp_path / "climb.json",
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert report is not None
+    statuses = {(line, new): status for (line, _, _, new), status in _statuses(report).items()}
+    assert statuses.pop((8, "pass")) == "Timeout", statuses
+    assert set(statuses.values()) == {"Killed", "Survived"}, statuses
+    written = beats.read_text(encoding="utf-8")
+    rounds = Counter(line.split()[0] for line in written.splitlines())
+    assert max(rounds.values()) > 20, f"no loop ran on until its timeout: {rounds}"
+    assert "unstopped" not in written, "a timed-out Godot ran until it ended itself"
+    time.sleep(1.0)  # 20 rounds: a Godot still running would have written
+    assert beats.read_text(encoding="utf-8") == written, "a timed-out Godot is still running"
+
 
 #: Three functions, one per test file below, so every mutant is reached by exactly one file and
 #: killed by that file alone. A map that credited any of them to the wrong file would report a
