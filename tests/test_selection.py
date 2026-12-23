@@ -1255,7 +1255,9 @@ def test_both_summaries_say_when_the_marker_run_could_not_tell(
     assert not any("no coverage: 0" in line for line in console)
     assert pointer in console
     markdown = job_summary_markdown(result).splitlines()
-    assert f"No coverage: not reported, {why}." in markdown
+    at = markdown.index(f"No coverage: not reported, {why}.")
+    assert markdown[0] == "## gdmutant: mutation report"
+    assert (markdown[at - 1], markdown[at + 1]) == ("", "")
     assert not any("0 no coverage" in line for line in markdown)
     assert pointer in markdown
 
@@ -1515,6 +1517,7 @@ def test_the_aggregate_merges_the_coupled_sets_and_keeps_the_run_level_facts() -
 
 def test_the_aggregate_of_nothing_is_empty_rather_than_an_error() -> None:
     merged = aggregate_runs({}, CoverageAnalysis.OFF)
+    assert merged.coverage_unknown == ""
     assert (merged.outcomes, merged.test_files, merged.order_coupled_sets) == ((), 0, ())
     assert merged.order_dependent == 0
     assert merged.coverage_analysis is False
