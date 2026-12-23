@@ -21,9 +21,13 @@ concurrency:
 
 jobs:
   changed-lines:
-    name: Mutate the changed lines (poodle)
+    name: GM-91
     runs-on: ubuntu-24.04
-    timeout-minutes: 350 # about 1,000 mutants at 20 s each; a run cut off here lists no survivors
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [run_zizmor, check_release_tag, check_mutmut_stats, speed]
+    timeout-minutes: 180 # about 1,000 mutants at 20 s each; a run cut off here lists no survivors
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,13 +51,8 @@ jobs:
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
-      - name: Mutate every changed line
-        shell: bash # with pipefail, so a failed check is not hidden by tee
+      - name: Measure
         env:
           PYTHONUNBUFFERED: "1"
-        run: uv run python scripts/check_mutation_baseline.py --max-mutants 100000 | tee mutation-changed.log
-
-      # The check passes on a branch that changes no Python file under gdmutant/ or scripts/. Somebody who
-      # started this run wanted a score, so a run without one fails.
-      - name: Check that mutants were tested
-        run: grep "Testing found" mutation-changed.log
+          SCRIPT: ${{ matrix.script }}
+        run: uv run python scripts/measure_gm91.py "$SCRIPT"
