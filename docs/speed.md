@@ -84,7 +84,7 @@ budget. It reads each budget from the leg table in
 [`gdmutant-notes.md`](../gdmutant-notes.md), and fails (exit 2) when that table cannot be read or
 has a budgeted leg the report has no source for.
 
-- **CI legs** (both suites, both live self-tests, the sweep) come from GitHub Actions job timings
+- **CI legs** (both suites, the live self-tests, the sweep) come from GitHub Actions job timings
   on `main`: the newest 3 passing runs in which the leg ran, timed the way
   [How the numbers were measured](#how-the-numbers-were-measured) describes. This needs `gh` and
   the network. Without them, each CI leg prints as unavailable with the reason, and the report

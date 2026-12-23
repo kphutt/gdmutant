@@ -9,10 +9,10 @@ Timing is too noisy to gate on (20 back-to-back runs on a loaded Windows machine
 
 Where each leg's time comes from:
 
-- The CI legs (the Linux and Windows suites, the two live self-tests and the full mutation sweep)
+- The CI legs (the Linux and Windows suites, the live self-tests and the full mutation sweep)
   are read from GitHub Actions job timings on `main`, through `gh api` (GET requests only): the
-  newest 3 passing runs in which the leg ran, by the same step and job names
-  `scripts/fetch_speed_history.py` collects. With no network, no `gh` or no `gh` login, each CI
+  newest 3 passing runs in which the leg ran, by the step and job names in `CI_LEGS` below (the
+  sweep is timed over its whole run). With no network, no `gh` or no `gh` login, each CI
   leg prints as unavailable with the reason, and the report goes on.
 - The local suite legs are measured on this machine, with no network: `--suite` runs the whole
   suite serially 3 times (`python -m pytest -q`, a few minutes) and takes the median. Without
@@ -97,12 +97,32 @@ class Leg:
     platform: str = ""  # for a local leg, the `sys.platform` it is measured on
 
 
+#: Each step-timed CI leg -> (workflow, job name, step name). The live Windows legs are here and not
+#: in MAIN_LEGS, because the history that script collects ended before those jobs existed.
+CI_LEGS = {
+    **MAIN_LEGS,
+    "windows-gdunit4": (
+        "CI",
+        "Self-test on Windows (GdUnit4)",
+        "Live self-test (Windows)",
+    ),
+    "windows-gut": ("CI", "Self-test on Windows (GUT)", "Live self-test (Windows)"),
+    "windows-parallel": (
+        "CI",
+        "Self-test on Windows (parallel determinism)",
+        "Live self-test (Windows)",
+    ),
+}
+
 LEGS = (
     Leg("sweep", "Full mutation sweep", "ci"),
     Leg("suite-linux", "Test suite, Linux CI", "ci"),
     Leg("suite-windows", "Test suite, Windows CI", "ci"),
     Leg("selftest-gdunit4", "Real-Godot self-test, GdUnit4", "ci"),
     Leg("selftest-gut", "Real-Godot self-test, GUT", "ci"),
+    Leg("windows-gdunit4", "Live self-test on Windows, GdUnit4", "ci"),
+    Leg("windows-gut", "Live self-test on Windows, GUT", "ci"),
+    Leg("windows-parallel", "Live self-test on Windows, parallel determinism", "ci"),
     Leg("local-linux", "Test suite, local (serial, Linux)", "local", "linux"),
     Leg("local-windows", "Test suite, local (Windows dev machine", "local", "win32"),
 )
@@ -298,12 +318,12 @@ def sweep_seconds(jobs: list[dict[str, Any]]) -> int | None:
 
 def ci_samples(get: Callable[[str], Any]) -> dict[str, list[float]]:
     """Each CI leg's times on its newest passing runs on main, newest first, at most RUNS each."""
-    samples: dict[str, list[float]] = {leg: [] for leg in (*MAIN_LEGS, "sweep")}
+    samples: dict[str, list[float]] = {leg: [] for leg in (*CI_LEGS, "sweep")}
     for run in _passing_runs(get, "ci.yml"):
-        if all(len(samples[leg]) >= RUNS for leg in MAIN_LEGS):
+        if all(len(samples[leg]) >= RUNS for leg in CI_LEGS):
             break
         jobs = _jobs(get, run)
-        for leg, (_, job_name, step) in MAIN_LEGS.items():
+        for leg, (_, job_name, step) in CI_LEGS.items():
             if len(samples[leg]) >= RUNS:
                 continue
             job = find_job(jobs, job_name)
