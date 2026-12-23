@@ -19,7 +19,11 @@ if name == "count":
 tests = sorted(
     p.as_posix()
     for p in Path("tests").glob("test_*.py")
-    if re.search(rf"\b{name}\b", p.read_text(encoding="utf-8"))
+    if re.search(
+        rf'["/]{name}(\.py)?"|^import {name}\b|^from {name} import',
+        p.read_text(encoding="utf-8"),
+        re.M,
+    )
 )
 text = Path("poodle.toml").read_text(encoding="utf-8")
 assert text.count("pytest -x -q ") == 1

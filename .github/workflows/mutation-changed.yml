@@ -26,8 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [run_zizmor, check_release_tag, check_mutmut_stats, speed]
-    timeout-minutes: 180 # about 1,000 mutants at 20 s each; a run cut off here lists no survivors
+        script: [check_backlog, mutmut_shards, harden_github, speed]
+    timeout-minutes: 350 # about 1,000 mutants at 20 s each; a run cut off here lists no survivors
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
