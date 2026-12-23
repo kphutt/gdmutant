@@ -1,85 +1,72 @@
-name: Real project run
-
-# Runs gdmutant on a pinned open-source Godot project, for a figure on code it was not built
-# against. Start it with `gh workflow run real-project.yml`. The project is third-party code, so it
-# runs only on the runner and never on a pull request. tests/test_real_project.py pins this file.
+name: Windows live tests (measurement)
+# Measurement only (GM-174), on a branch that is never merged: the live self-tests on Windows.
 on:
   workflow_dispatch:
-
-# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
-jobs:
+defaults:
   run:
-    name: Run gdmutant on a real project
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      # bitbrain/beehave, MIT, a behavior-tree addon with a GdUnit4 suite of 168 tests.
-      PROJECT_URL: https://github.com/bitbrain/beehave
-      PROJECT_SHA: fe589153fa780a3f88989578ceb5f539afffb7c2
-      # A subset of the project's own source: the composite and decorator nodes its suite covers.
-      TARGETS: project/addons/beehave/nodes/composites project/addons/beehave/nodes/decorators
+    shell: bash
+jobs:
+  live:
+    name: Live (${{ matrix.os }}, ${{ matrix.addon }}, ${{ matrix.try }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        addon: [gdunit4, gut]
+        try: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: gdmutant
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
+      # `tests/test_htmlreport_behaviour.py` drives the HTML report's real inlined JS via a real
+      # `node` subprocess. Pinned rather than trusting whatever ships pre-installed on the runner
+      # image, the same reasoning `os` above is pinned for (never `-latest`, a runner-image
+      # migration can't silently change what these tests actually exercise). Same logic already
+      # applies here: an unpinned Node was invisible while this job only ran on Linux, and started
+      # mattering the moment Windows came back.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.14.0"
+
+      # uv installs the exact locked deps (hashes) — reproducible across machines.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
-      - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Set up Godot
+        uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
         with:
           version: 4.7.2
           use-dotnet: false
           cache: true
 
-      # Fetches the one pinned commit and fails unless HEAD is that commit.
-      - name: Clone the pinned project
+      - name: Where Godot is
         run: |
-          git init --quiet project
-          git -C project fetch --quiet --depth 1 "$PROJECT_URL" "$PROJECT_SHA"
-          git -C project checkout --quiet --detach FETCH_HEAD
-          test "$(git -C project rev-parse HEAD)" = "$PROJECT_SHA"
+          type -a godot; echo "GODOT=$GODOT GODOT4=$GODOT4"; godot --version
+          python -c "import shutil, os; print(shutil.which('godot'), os.cpu_count())"
 
-      # The project's own copy of GdUnit4 is swapped for the one gdmutant pins and hash-checks.
-      - name: Install GdUnit4 and gdmutant
-        run: |
-          python gdmutant/scripts/install_gdunit4.py
-          rm -rf project/addons/gdUnit4
-          cp -r gdmutant/corpus/addons/gdUnit4 project/addons/gdUnit4
-          uv sync --frozen --no-dev --project gdmutant
-          echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install the addon
+        env:
+          ADDON: ${{ matrix.addon }}
+        run: python "scripts/install_$ADDON.py"
 
-      # TARGETS is unquoted on purpose, so each directory is its own argument.
-      - name: Run gdmutant
-        run: |
-          start=$(date +%s)
-          gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json report.json --report step-summary
-          echo "WALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Live self-test
+        id: live
+        run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py -v --no-cov --durations=25
 
-      # Eight runs from 2026-12-11 to 2026-12-23 (UTC), seven on main and one on v0.1.11, took 1.47 to
-      # 1.58 s per mutant that ran. 1.7 leaves 8% above the slowest of them for a slower runner.
-      - name: Record the figures
-        run: |
-          echo "Project: $PROJECT_URL at $PROJECT_SHA" >> "$GITHUB_STEP_SUMMARY"
-          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS --max-seconds-per-mutant 1.7 >> "$GITHUB_STEP_SUMMARY"
-
-      # A run over the time limit still keeps its report.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: real-project-report
-          path: report.json
-          if-no-files-found: error
+      - name: Parallel determinism
+        if: ${{ !cancelled() && matrix.addon == 'gdunit4' }}
+        run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_parallel_determinism.py -v --no-cov
