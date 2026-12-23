@@ -547,6 +547,18 @@ def test_a_spot_the_passes_disagree_about_runs_every_test_file(tmp_path: Path) -
     assert result.order_dependent == 1
 
 
+@pytest.mark.parametrize("failures", [0, 1], ids=["clean", "tests failed in it"])
+def test_a_spot_only_the_reverse_pass_reached_is_not_reported_as_no_coverage(
+    tmp_path: Path, failures: int
+) -> None:
+    """Some test ran the line, so "no test reaches it" is false, even in a pass whose failing tests
+    stop gdmutant from picking tests with it."""
+    lab = Lab(forward={A: {0}, B: set()}, reverse={B: {1}, A: {0}}, reverse_failures=failures)
+    result = _run(lab, tmp_path, self_check=0)
+    assert result.no_coverage == 0
+    assert lab.selections.count(None) >= 3  # the line-9 mutants run the whole suite
+
+
 def test_a_kill_from_a_set_that_fails_unmutated_is_not_reported_as_a_kill_by_that_set(
     tmp_path: Path,
 ) -> None:
@@ -611,7 +623,7 @@ def test_the_reverse_pass_failing_refuses_selection_and_keeps_no_coverage(
     lines: list[str] = []
     lab = Lab(forward={A: {0}, B: set()}, reverse_failures=2)
     result = _run(lab, tmp_path, self_check=0, progress=lines.append)
-    assert result.no_coverage == 3  # the forward pass alone decides these
+    assert result.no_coverage == 3  # neither pass reached these
     assert result.selected == 0
     assert result.test_files == 0
     assert any("depends on the order its files run in" in line for line in lines)

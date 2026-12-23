@@ -1693,8 +1693,11 @@ def _reverse_pass(
     baseline_tests: int,
     progress: Callable[[str], None] | None,
     failing: tuple[str, ...] | None,
-) -> Hits | None:
-    """The second marker pass, the same files in the opposite order, or ``None`` to stop selecting.
+) -> tuple[Hits, bool]:
+    """The second marker pass, the same files in the opposite order, and whether to select with it.
+
+    The hits count even when selection stops: a spot this pass reached is a spot some test reaches,
+    whatever else went wrong, so no mutant there may read "no coverage".
 
     Two things come out of running the suite backwards. Deferred work that fires after the test
     file that started it has ended is credited to whichever file is running then, and reversing the
@@ -1702,16 +1705,16 @@ def _reverse_pass(
     flags it. And a suite whose files only pass in one order says so by failing here.
 
     That failure is not an error. It means selection is unsound for this project, not that the run
-    is broken, so it returns ``None``: the caller keeps the forward pass's "no coverage" verdicts,
-    which need only that pass, and runs every other mutant against the whole suite as before.
+    is broken, so it answers ``False``: the caller still reports "no coverage" where neither pass
+    reached, and runs every other mutant against the whole suite as before.
     Everything else a marker pass can get wrong is still an error, exactly as in the forward pass.
 
     `failing` is the test files that failed in the forward pass, or ``None`` when it was clean. When
     given, this pass must fail the same files. Any other set means the failure depends on the order
-    the files run in, so the answer is ``None`` too, and the caller keeps no "no coverage" verdict.
+    the files run in, so the answer is ``False`` too, and the caller keeps no "no coverage" verdict.
 
     One more thing only this pass can check: that the runner ran the files it was given, and only
-    those, in the order it was given them. That is also answered with ``None``, for the same
+    those, in the order it was given them. That is also answered with ``False``, for the same
     reason.
     """
     if progress is not None:
@@ -1724,8 +1727,7 @@ def _reverse_pass(
     )
     if failing is None and result.failed and not isinstance(hits, HitsUnreadable):
         # Checked before the general rules, so the one failure with a way forward is not reported
-        # as the generic "not every test passed". Only tests failing means order dependence; a
-        # script error or a lost hits file in the same pass still stops the run below.
+        # as the generic "not every test passed". A lost hits file still stops the run below.
         failed = listed_files(failed_names(result))
         named = f" ({failed})" if failed else ""
         if progress is not None:
@@ -1735,7 +1737,7 @@ def _reverse_pass(
                 "run in. Running only some of them could change a verdict, so gdmutant will not "
                 "select tests for this run. It still reports the mutants no test reaches."
             )
-        return None
+        return hits, False
     problems = [
         *clean_run_problems(result, baseline_tests, hits),
         *(
@@ -1757,7 +1759,7 @@ def _reverse_pass(
                 f"in {now} when the same files ran in the opposite order. The failures depend on "
                 "the order the files run in, so gdmutant will not select tests for this run."
             )
-        return None
+        return hits, False
     if hits.files != asked:
         # The reverse pass is the one place gdmutant can tell whether a runner really runs the test
         # files it is given, and only those, because it is the one pass whose expected answer is
@@ -1776,8 +1778,8 @@ def _reverse_pass(
                 "A test framework that reads its own configuration file is the usual cause: check "
                 "whether it names test directories of its own there."
             )
-        return None
-    return hits
+        return hits, False
+    return hits, True
 
 
 def _coverage_pass(
@@ -1868,14 +1870,17 @@ def _coverage_pass(
                     "coverage ..."
                 )
             return _whole_suite(files, failing)
-        reverse = None
+        reached = hits.spots
+        coverage_map = None
         if per_file:
             assert isinstance(runner, FileSelecting)  # checked in `_coverage_refusals`
-            reverse = _reverse_pass(
+            reverse, select = _reverse_pass(
                 copy, hits_path, runner, hits, baseline_tests, progress, failing
             )
-    coverage_map = build_map(hits, reverse) if reverse is not None else None
-    return _classify(files, rel, hits.spots, marked.placements, coverage_map, failing)
+            reached |= reverse.spots
+            if select:
+                coverage_map = build_map(hits, reverse)
+    return _classify(files, rel, reached, marked.placements, coverage_map, failing)
 
 
 def _whole_suite(
