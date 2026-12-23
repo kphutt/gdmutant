@@ -156,27 +156,32 @@ def test_the_helper_falls_back_to_the_folder_then_to_the_absolute_path(
     assert resolved(tmp_path / "loop.gd") == real / "loop.gd"
 
 
-def _bare_resolve_calls(source: str) -> list[int]:
+def _bare_resolves(source: str) -> list[int]:
+    """The lines that name a `resolve` attribute, whether they call it or pass it on."""
     return [
         node.lineno
         for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "resolve"
+        if isinstance(node, ast.Attribute) and node.attr == "resolve"
     ]
 
 
 def test_the_scanner_finds_a_bare_resolve() -> None:
-    assert _bare_resolve_calls("x = 1\ny = Path(p).resolve()\n") == [2]
-    assert _bare_resolve_calls("y = resolved(p)\n") == []
+    assert _bare_resolves("x = 1\ny = Path(p).resolve()\n") == [2]
+    assert _bare_resolves("x = list(map(Path.resolve, ps))\n") == [1]
+    assert _bare_resolves("x = sorted(ps, key=Path.resolve)\n") == [1]
+    assert _bare_resolves("f = p.resolve\nf()\n") == [1]
+    assert _bare_resolves("y = resolved(p)\n") == []
 
 
-def test_no_module_calls_path_resolve_outside_the_helper() -> None:
+def test_no_module_uses_path_resolve_outside_the_helper() -> None:
     package = Path(__file__).resolve().parent.parent / "gdmutant"
+    helper = package / "engine" / "paths.py"
+    modules = list(package.rglob("*.py"))
+    assert helper in modules, "the scan found no package to read"
     found = {
         f"{path.relative_to(package).as_posix()}:{line}"
-        for path in package.rglob("*.py")
-        if path != package / "engine" / "paths.py"
-        for line in _bare_resolve_calls(path.read_text(encoding="utf-8"))
+        for path in modules
+        if path != helper
+        for line in _bare_resolves(path.read_text(encoding="utf-8"))
     }
     assert not found, f"use gdmutant.engine.paths.resolved or resolve_or_none instead: {found}"
