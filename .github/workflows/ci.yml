@@ -261,6 +261,11 @@ jobs:
           # The commit the log history check compares against: a pull request's base, or the
           # commit main was at before this push. Empty on other events, where it reads origin/main.
           GDMUTANT_LOG_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # The suite makes thousands of small temporary files. On the Windows runner the default
+          # temp folder is on the slow system drive, and `runner.temp` is on the fast work drive.
+          # Empty on Linux, where Python then keeps its own default.
+          TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+          TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
 
       - name: Supply-chain audit (pip-audit)
         run: uv run pip-audit

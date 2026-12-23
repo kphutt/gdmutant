@@ -42,6 +42,7 @@ import errno
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -602,6 +603,9 @@ def test_the_verify_job_and_the_hook_run_the_whole_suite() -> None:
     _unconditional(workflow, "verify", step)
     # The log history check needs a base to compare with, or on CI it fails.
     assert "GDMUTANT_LOG_BASE" in (step.get("env") or {}), "Verify no longer names the log base"
+    # The Windows runner's own temp folder is on its slow system drive.
+    fast = "${{ runner.os == 'Windows' && runner.temp || '' }}"
+    assert (step["env"].get("TEMP"), step["env"].get("TMP")) == (fast, fast)
     (checkout,) = [
         s for s in workflow["jobs"]["verify"]["steps"] if "checkout" in s.get("uses", "")
     ]
@@ -953,16 +957,21 @@ def _measured_sources(tests: Path) -> list[Path]:
 _Def = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-def _owners(tree: ast.AST) -> dict[int, _Def]:
-    """For each syntax node, the innermost function it sits in (nodes outside any are absent)."""
+def _owners(nodes: list[ast.AST]) -> dict[int, _Def]:
+    """For each syntax node, the innermost function it sits in (nodes outside any are absent).
+    `nodes` is ``ast.walk``'s order, a parent before its children, so one pass hands each function
+    down to what it holds."""
     owners: dict[int, _Def] = {}
-    for def_ in ast.walk(tree):  # outer functions first, so the innermost one wins
-        if isinstance(def_, ast.FunctionDef | ast.AsyncFunctionDef):
-            owners.update({id(inner): def_ for inner in ast.walk(def_)})
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            owners[id(node)] = node
+        owner = owners.get(id(node))
+        if owner is not None:
+            owners.update((id(child), owner) for child in ast.iter_child_nodes(node))
     return owners
 
 
-def _module_numbers(tree: ast.Module) -> dict[str, float]:
+def _module_numbers(tree: ast.Module, nodes: list[ast.AST]) -> dict[str, float]:
     """The number constants a module sets once at its top level and binds nowhere else: a name that
     is bound twice, or anywhere else in the module (augmented, in a block or ``for``, a parameter,
     an import, a ``def`` or ``class``, an ``except`` or ``match`` name, a test's local of that
@@ -980,7 +989,7 @@ def _module_numbers(tree: ast.Module) -> dict[str, float]:
             ):
                 values[target.id] = float(value.value)
     bound: Counter[str] = Counter()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             bound[node.id] += 1
         elif isinstance(node, ast.arg):
@@ -1005,9 +1014,10 @@ def _literal_waits(tests: Path) -> tuple[float, float]:
         if not _WAITS.search(source):
             continue
         tree = ast.parse(source)
-        owners = _owners(tree)
-        numbers = _module_numbers(tree)
-        for node in ast.walk(tree):
+        nodes = list(ast.walk(tree))
+        owners = _owners(nodes)
+        numbers = _module_numbers(tree, nodes)
+        for node in nodes:
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -1051,13 +1061,15 @@ _SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
 _CLOCKS = frozenset({"monotonic", "perf_counter", "time"})
 
 
-def _spellings(tree: ast.Module, module: str, functions: frozenset[str], path: Path) -> set[str]:
-    """How `tree` spells a call to one of `functions` from `module`, read off its own imports, so
+def _spellings(
+    nodes: list[ast.AST], module: str, functions: frozenset[str], path: Path
+) -> set[str]:
+    """How a file spells a call to one of `functions` from `module`, read off its own imports, so
     ``import subprocess as sp`` and ``from time import time`` are found, and a same-named function
     from elsewhere is not. A star import from `module` can bring any of them in under its own
     name, so it fails with file and line rather than count none."""
     spellings: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == module:
@@ -1132,19 +1144,16 @@ def _wait_bounds(tests: Path) -> tuple[float, Counter[tuple[str, str, str]]]:
     met: Counter[tuple[str, str, str]] = Counter()
     for path in _measured_sources(tests):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        owners = _owners(tree)
-        numbers = _module_numbers(tree)
-        spellings = _spellings(tree, "subprocess", _SUBPROCESS_WAITS, path)
-        clocks = _spellings(tree, "time", _CLOCKS, path)
+        nodes = list(ast.walk(tree))
+        owners = _owners(nodes)
+        numbers = _module_numbers(tree, nodes)
+        spellings = _spellings(nodes, "subprocess", _SUBPROCESS_WAITS, path)
+        clocks = _spellings(nodes, "time", _CLOCKS, path)
         # A sum inside a larger sum is read as part of the whole chain, never on its own.
         inner = {
-            id(side)
-            for n in ast.walk(tree)
-            if _is_sum(n)
-            for side in (n.left, n.right)
-            if _is_sum(side)
+            id(side) for n in nodes if _is_sum(n) for side in (n.left, n.right) if _is_sum(side)
         }
-        for node in ast.walk(tree):
+        for node in nodes:
             if id(node) in inner:
                 continue
             values = _bounds_of(node, spellings, clocks, path)
@@ -2240,11 +2249,14 @@ def test_a_sleep_or_timeout_constant_rebound_elsewhere_fails_too(tmp_path: Path,
         _literal_waits(tmp_path)
 
 
-def test_a_passed_on_bound_counts_nothing_and_every_entry_is_still_met() -> None:
-    total, met = _wait_bounds(TESTS)
+def test_a_passed_on_bound_counts_nothing_and_every_entry_is_still_met(tmp_path: Path) -> None:
+    # An entry names its file, so only those files can meet one. The whole suite's total is
+    # `test_the_suite_does_the_fixed_work_its_log_says`'s job, and a second scan cost seconds.
+    for name in {file for file, _, _ in _PASSED_ON_BOUNDS}:
+        shutil.copy(TESTS / name, tmp_path / name)
+    _, met = _wait_bounds(tmp_path)
     expected = {key: calls for key, (calls, _) in _PASSED_ON_BOUNDS.items()}
     assert dict(met) == expected, "a pass-through entry matches more or fewer calls than it lists"
-    assert total == WORK_LOG[-1][1][_WAIT_BOUNDS]
 
 
 def test_a_work_pin_whose_constant_vanished_fails_loudly(tmp_path: Path) -> None:
