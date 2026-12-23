@@ -61,7 +61,9 @@ def _report(*statuses: str) -> dict[str, object]:
 def test_the_summary_counts_every_mutant_and_scores_like_gdmutant(rps: ModuleType) -> None:
     report = _report("Killed", "Timeout", "Survived", "NoCoverage", "Ignored", "CompileError")
     # Caught is killed plus timeout; scored adds survived and no coverage, as the score does.
-    assert rps.summary(report, 75, ["x/bad.gd"]).splitlines()[2:] == [
+    assert rps.summary(report, 75, ["x/bad.gd"]).splitlines() == [
+        "| Mutants | Kill rate | Wall-clock | Per mutant | Parse failures |",
+        "|---|---|---|---|---|",
         "| 6 | 50.0% (2 of 4 scored) | 75 s | 12.50 s | 1 |",
         "- `x/bad.gd`",
     ]
@@ -103,10 +105,17 @@ def test_a_run_over_the_time_limit_fails_and_says_so(
     assert err == ("::error::2.500 s per mutant is over 2.0 s\n" if code else "")
 
 
-def test_a_time_or_limit_that_measures_nothing_is_refused(rps: ModuleType, tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="not measured"):
+def test_a_time_or_limit_that_measures_nothing_is_refused(
+    rps: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(ValueError, match="^a run can't take 0 s, so its time was not measured$"):
         rps.seconds_per_mutant(_report("Killed"), 0)
     assert rps.seconds_per_mutant(_report("Killed"), 1) == 1
     for limit in ("0", "-1", "nan", "inf", "fast"):
         with pytest.raises(SystemExit):
             rps.main(["r.json", "1", str(tmp_path), f"--max-seconds-per-mutant={limit}"])
+        assert "[--max-seconds-per-mutant LIMIT]" in capsys.readouterr().err
+    # A limit under one second is a real one.
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(_report("Killed", "Killed", "Killed")), encoding="utf-8")
+    assert rps.main([str(report), "1", str(tmp_path), "--max-seconds-per-mutant", "0.5"]) == 0
