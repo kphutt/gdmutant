@@ -178,6 +178,10 @@ skipped. Start it on a pushed branch with `gh workflow run mutation-changed.yml 
 Survivors do not fail it: they are listed at the end of its log. The run stops after 350 minutes,
 which is about 1,000 mutants, and a run stopped there lists no survivors.
 
+`mutation-scripts.yml` mutates every line of `scripts/`, which the sweep leaves out. It is started
+by hand with `gh workflow run mutation-scripts.yml`, and runs each script against only the test
+files that load it. Survivors are listed in the logs and do not fail it.
+
 ## Current result
 
 A score on this page would be a snapshot the moment it was written, and stale the moment `main`

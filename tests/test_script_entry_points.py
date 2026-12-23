@@ -35,6 +35,7 @@ ARGV_AFTER_NAME = {
     "check_mutmut_stats.py",
     "check_study_fixes.py",
     "list_study_fixes.py",
+    "mutate_scripts.py",
     "mutmut_shards.py",
     "record_survivors.py",
     "run_study_part1.py",
