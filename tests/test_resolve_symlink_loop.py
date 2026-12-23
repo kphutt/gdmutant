@@ -31,6 +31,17 @@ def loop(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "resolve", refuse)
 
 
+def _loop_only_at(monkeypatch: pytest.MonkeyPatch, only: Path) -> None:
+    real_resolve = Path.resolve
+
+    def refuse_one(self: Path, strict: bool = False) -> Path:
+        if self == only:
+            raise RuntimeError(f"Symlink loop from {self}")
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", refuse_one)
+
+
 def test_a_real_symlink_loop_is_an_error_when_named_and_skipped_in_a_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -78,11 +89,18 @@ def test_a_loop_file_is_shown_and_matched_by_name_in_the_loop_module(
     assert not _names((str(tmp_path / "g.gd"),), here)
 
 
-def test_a_parallel_run_refuses_a_loop_source_with_a_plain_message(
-    tmp_path: Path, loop: None
+@pytest.mark.parametrize("looping", ["script", "project"])
+def test_a_parallel_run_refuses_when_the_script_or_the_project_loops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, looping: str
 ) -> None:
-    with pytest.raises(SourceOutsideProject, match="symlink loop"):
-        _project_relative(str(tmp_path / "f.gd"), str(tmp_path))
+    script = tmp_path / "f.gd"
+    _loop_only_at(monkeypatch, script if looping == "script" else tmp_path)
+    with pytest.raises(SourceOutsideProject) as refused:
+        _project_relative(str(script), str(tmp_path), why="WHY", fix="FIX")
+    assert str(refused.value) == (
+        f"{script.as_posix()} or the project directory {tmp_path} cannot be resolved "
+        "(a symlink loop), so WHY. Fix the link, or FIX."
+    )
 
 
 def test_the_html_report_shows_a_loop_file_relative_to_the_project(
@@ -96,15 +114,7 @@ def test_the_runner_refuses_to_delete_a_report_it_cannot_locate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, looping: str
 ) -> None:
     project, report = tmp_path / "game", tmp_path / "game" / "report.xml"
-    only = project if looping == "project" else report
-    real_resolve = Path.resolve
-
-    def refuse_one(self: Path, strict: bool = False) -> Path:
-        if self == only:
-            raise RuntimeError(f"Symlink loop from {self}")
-        return real_resolve(self, strict)
-
-    monkeypatch.setattr(Path, "resolve", refuse_one)
+    _loop_only_at(monkeypatch, project if looping == "project" else report)
     with pytest.raises(SourceOutsideProject) as refused:
         GdUnit4Runner(report_path=str(report)).run(str(project))
     assert str(refused.value) == (
