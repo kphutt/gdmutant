@@ -12,6 +12,9 @@ builds the kill witnesses, and the backlog step files the rest as its own rows. 
 brings the evidence listed under
 [Evidence an implementing PR must bring](#evidence-an-implementing-pr-must-bring).
 
+Building it is deferred since 2026-12-23, because it would save little today: see
+[Whether to build reuse now](#whether-to-build-reuse-now).
+
 This is about `gdmutant run` on a user's GDScript project. The same question for gdmutant's own
 mutmut sweep is [ADR-0024](0024-kill-witnesses-for-the-self-sweep.md) (kill witnesses, measured and
 stopped) and the affected-set design draft in
@@ -297,3 +300,88 @@ These can change a verdict, and the key does not see them:
 - On the corpus, a run with `--reuse` after an edit gives every mutant the same verdict as a fresh
   run, with killed and timeout counted as one answer.
 - `--fresh` and a deleted file each give a full run, and `--resume` behaves as before.
+
+## Amendment: the walk, the framework addon and unparseable scripts
+
+2026-12-23. Part 4 of the key walks from a mutated file and its covering test files to the scripts they
+can load. The walk gives up, and takes every script in the project, whenever it meets something it
+can't follow. Measured on the corpus and on one real project, today it always gives up. This section
+says how to fix that, and why the fix alone doesn't make reuse worth building.
+
+### What was measured
+[Run 51280392213](https://github.com/kphutt/gdmutant/actions/runs/51280392213) walked from each script
+outside the test framework's folder: 6 in the corpus, and 95 in beehave at `fe589153`. It used GdUnit4
+v6.2.3, and in the corpus GUT 9.7.1 too. It started no Godot. The command was
+`gh workflow run real-project.yml --ref measure/gm152-script-walk`, on a branch that isn't merged.
+
+One script in each project doesn't parse: GdUnit4's own `GdUnitClassDoubler.gd`. GUT has none.
+
+Each row of this table keeps the change in the row above it:
+
+| Walk | Corpus: GdUnit4 tests that fall back | Corpus: GUT tests that fall back | Beehave: scripts that fall back |
+|---|---|---|---|
+| Today | 2 of 2 | 2 of 2 | 95 of 95 |
+| Leave out the script that doesn't parse | 2 of 2 | 2 of 2 | 95 of 95 |
+| Don't walk into the framework's folder | 0 of 2 | 0 of 2 | 95 of 95 |
+| Look up a `uid://` autoload | 0 of 2 | 0 of 2 | 79 of 95 |
+
+The 16 beehave scripts that no longer fall back are not test files. All 29 of its test files still do.
+Most of them call `load` on a constant, which the walk doesn't follow. Following it would not be enough:
+beehave's `leaf.gd` uses `Expression`, which can run code from text, and 38 other walks already stop
+there.
+
+### Decisions
+**The framework's folder is hashed as a whole and not walked.** 2026-12-23. Decision: `addons/gdUnit4`
+or `addons/gut` adds one hash of all its scripts to the key. Data: the table's third row. Cost accepted:
+updating the framework runs every mutant again. Some calls that load a path also take an object, such
+as GUT's `stub(my_double, ...)` and GdUnit4's `spy(my_instance)`. A test that passes one an object takes
+every script too, because the walk can't tell it from a path. The table doesn't show that cost for these
+two calls, because neither project makes them. Revisit: when a framework loads project code in a way the
+three rules below miss.
+
+- A walk that starts inside that folder, because the folder is being mutated, takes every script.
+- The framework can load a project script that no test names. GdUnit4 does so for its `session_hooks`
+  setting. GUT does so for four keys in `.gutconfig.json`: `pre_run_script`, `post_run_script`, `tests`
+  and `dirs`. The walk starts from those scripts too, and takes every script when it can't read the
+  setting.
+- A test can hand the framework a path to load, as in GdUnit4's `scene_runner(path)`, `mock(path)` and
+  `assert_file(path).is_script()`, or GUT's `stub(path, ...)`. The walk reads the framework's code
+  today, so it falls back there. Once it stops reading it, such a call must fall back by itself. The
+  exception is an argument that is a project class name, or a literal path the walk can follow. GUT's
+  `double` isn't such a call, because it refuses a path. These are examples, and a missed call would
+  leave a script out of the key without a sign. So GM-149 finds the full list first. It
+  searches the framework's folder for every name in the walk's `_RISKY` list, except a `load` of a
+  literal. Then it traces each one back to the calls a test can make.
+
+**A script that doesn't parse affects only the walks that reach it.** 2026-12-23. Decision: a walk that
+reaches such a script takes every script, and other walks don't. The walk finds its `class_name` by
+searching its text, so a script that uses that name still reaches it. A script that can't be read at
+all still makes every walk fall back. Data: one such script, in the framework, makes all 101 walks fall
+back today. Cost accepted: a second, simpler way to read `class_name`. Revisit: when the parser reads
+every script in both projects.
+
+**A `uid://` autoload is looked up in the project's `.gd.uid` files.** 2026-12-23. Decision: an ID found
+in exactly one file names that script, and any other ID takes every script. Data: the table's last row.
+Cost accepted: the walk reads one more kind of file. Revisit: when Godot stores these IDs elsewhere.
+
+### Whether to build reuse now
+A mutant's walk includes each test file that covers it. So on beehave, each mutant a test covers would
+still depend on every script, and an edit to any script would run it again. This is the case the
+section "When to revisit" names. When most walks fall back, reuse saves little.
+
+2026-12-23. Deferred: building `--reuse` (GM-149 and GM-150). Reopens: a real project where most test
+files don't fall back under the three decisions above, or a user who asks for reuse. Collect: this
+section's counts, on the next real project gdmutant is run on.
+
+### What changes in GM-149's tests
+If GM-149 is built, it makes these changes in `tests/test_reuse_key.py`:
+
+- `test_a_script_that_does_not_parse_takes_every_script` splits in two. A walk that reaches the script
+  by path or by `class_name` takes every script. A walk that doesn't reach it stays narrow.
+- `test_an_autoload_the_walk_cannot_follow_takes_every_script` keeps its `uid://` case, where no file
+  holds the ID. New cases cover an ID in one file, which is followed, and an ID in two, which isn't.
+- New tests cover the framework's folder. A changed script there changes the key. A start inside it
+  takes every script. Each script named by a setting above is reached, and a setting that can't be
+  read takes every script. A computed path handed to the framework takes every script.
+- A new test covers a script that can't be read at all, which takes every script even when no walk
+  reaches it. No test covers that today.
