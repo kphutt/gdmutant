@@ -9,10 +9,13 @@ runbook, and that a step which did not run can never add up to a pass.
 
 from __future__ import annotations
 
+import dataclasses
+import datetime
 import importlib.util
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import typing
@@ -745,3 +748,263 @@ def test_a_child_whose_output_is_not_utf8_is_read_rather_than_raising(tmp_path: 
     )
     result = rehearse_release.run([sys.executable, str(script)], tmp_path)
     assert "before" in result.stdout and "after" in result.stdout
+
+
+# --- The whole walk, with every command stood in for --------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class _Response:
+    final_url: str
+
+
+class _FakeWalk:
+    """Stands in for git, uv and the image checker, and records what the rehearsal asked of them.
+
+    A real rehearsal runs on every merge and shows a step that breaks. It can't show a step that
+    went quiet, so these tests pin what every step runs and what each bad answer turns into."""
+
+    UNVERIFIED, OK = 3, 0
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.scratch = tmp_path / "scratch"
+        self.work = self.scratch / "work"
+        self.commands: list[str] = []
+        self.answers: dict[str, tuple[int, str]] = {
+            "diff": (1, ""),
+            "show": (0, " a | 1 +\n b | 1 +\n 2 files changed\n"),
+            "pytest": (0, "5 passed\n"),
+            "scripts/check_release_tag.py": (0, "tag ok\n"),
+            "scripts/verify_local.py": (0, "All 6 steps of jobs.verify passed on Linux.\n"),
+        }
+        self.built = ["g-0.1.4.tar.gz", "g-0.1.4-py3-none-any.whl", ".gitignore"]
+        self.image_code = self.OK
+        self.edited: dict[str, str] = {}
+        self.asked_images: list[str] = []
+        plan = rehearse_release.Plan(source_sha=SHA_A, version="0.1.4", last="0.1.3")
+        monkeypatch.setattr(rehearse_release, "plan_rehearsal", lambda: plan)
+        monkeypatch.setattr(rehearse_release.tempfile, "mkdtemp", self._mkdtemp)
+        monkeypatch.setattr(rehearse_release, "run", self._run)
+        monkeypatch.setattr(rehearse_release, "load", self._load)
+
+    def _mkdtemp(self, prefix: str) -> str:
+        self.scratch.mkdir()
+        return str(self.scratch)
+
+    def _run(
+        self, args: list[str], cwd: Path, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        where = "checkout" if cwd == REPO else cwd.name
+        line = " ".join(args).replace(str(self.scratch) + os.sep, "<scratch>/")
+        self.commands.append(f"{where}: {line}" + ("" if check else "  (may fail)"))
+        if args[:2] == ["git", "clone"] and args[-1] == str(self.work):
+            self.work.mkdir()
+            (self.work / "pyproject.toml").write_text('version = "0.1.3"\n', encoding="utf-8")
+            (self.work / "CHANGELOG.md").write_text("## [0.1.3] - x\n", encoding="utf-8")
+            (self.work / "dist").mkdir()
+            (self.work / "dist" / "stale.whl").touch()
+        if "commit" in args:
+            for name in ("pyproject.toml", "CHANGELOG.md"):
+                self.edited[name] = (self.work / name).read_text(encoding="utf-8")
+        if args[:2] == ["uv", "build"]:
+            (self.work / "dist").mkdir()
+            for name in self.built:
+                (self.work / "dist" / name).touch()
+        code, out = next((self.answers[a] for a in args if a in self.answers), (0, ""))
+        if check and code != 0:
+            raise StepFailed(f"exited {code}")
+        return subprocess.CompletedProcess(args, code, out, "")
+
+    def _load(self, path: Path, name: str) -> typing.Any:
+        assert path == self.work / "scripts" / "check_readme_images.py"
+        return self
+
+    def urllib_fetcher(self) -> typing.Callable[[str], _Response]:
+        def fetch(url: str) -> _Response:
+            self.asked_images.append(url)
+            return _Response("https://elsewhere.invalid/" if "moved" in url else url)
+
+        return fetch
+
+    def main(self, argv: list[str], fetch: typing.Callable[[str], _Response]) -> int:
+        assert argv == ["check_readme_images.py", "--dist-dir", str(self.work / "dist")]
+        tagged = rehearse_release.TAGGED_RAW.format(version="0.1.4")
+        assert fetch(tagged + "banner.png").final_url == tagged + "banner.png"
+        assert fetch(tagged + "moved.png").final_url == "https://elsewhere.invalid/"
+        return self.image_code
+
+
+@pytest.fixture
+def walk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _FakeWalk:
+    return _FakeWalk(tmp_path, monkeypatch)
+
+
+STEPS = [
+    "preconditions",
+    "throwaway origin + clone",
+    "runbook steps 1-2 for v0.1.4",
+    "version-bump commit: test suite",
+    "tag v0.1.4: check_release_tag.py",
+    "tag v0.1.4: test suite",
+    "tag v0.1.4: uv build + twine check",
+    "tag v0.1.4: long-description images",
+    "license compliance (ci.yml's license-check job)",
+]
+
+
+def _states(rehearsal: typing.Any) -> list[str]:
+    assert [step.name for step in rehearsal.steps] == STEPS
+    return [step.state for step in rehearsal.steps]
+
+
+def test_a_rehearsal_runs_every_command_of_the_release_path_in_order(walk: _FakeWalk) -> None:
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False)
+    commit = "git -c user.name=a release dry run -c user.email=rehearsal@invalid commit --quiet"
+    assert walk.commands == [
+        f"scratch: git clone --quiet --bare --no-local {REPO} <scratch>/origin.git",
+        f"origin.git: git update-ref refs/heads/main {SHA_A}",
+        "origin.git: git symbolic-ref HEAD refs/heads/main",
+        "scratch: git clone --quiet <scratch>/origin.git <scratch>/work",
+        "work: git config --local --get user.name  (may fail)",
+        "work: uv lock --quiet",
+        "work: uv run --frozen python scripts/bump_action_pins.py --version 0.1.4",
+        "work: git diff --quiet HEAD  (may fail)",
+        f"work: {commit} --all -m release: v0.1.4 (rehearsal)",
+        "work: git push --quiet origin HEAD:main",
+        "work: git show --stat --format= HEAD",
+        "work: uv sync --frozen --quiet",
+        "work: uv run --frozen pytest -q -rfEw -p no:cacheprovider",
+        "work: git tag v0.1.4",
+        "work: git push --quiet origin v0.1.4",
+        "work: uv run --frozen python scripts/check_release_tag.py v0.1.4",
+        "work: uv sync --frozen --quiet",
+        "work: uv run --frozen python scripts/verify_local.py",
+        "work: uv build --quiet",
+        "work: uv run --frozen --with twine twine check "
+        "<scratch>/work/dist/g-0.1.4-py3-none-any.whl <scratch>/work/dist/g-0.1.4.tar.gz".replace(
+            "work/dist/", f"work{os.sep}dist{os.sep}"
+        ),
+        f"checkout: git merge-base --is-ancestor {SHA_A} origin/main  (may fail)",
+        "work: uv run --frozen python scripts/verify_local.py --job license-check",
+    ]
+    assert _states(rehearsal) == ["PASS"] * 9
+    assert [step.detail for step in rehearsal.steps] == [
+        f"{'a' * 12}, rehearsing v0.1.4 (the next after v0.1.3)",
+        f"{'a' * 12} in {walk.scratch}",
+        "2 files changed, committed and pushed to main",
+        "5 passed",
+        "tag ok",
+        "All 6 steps of jobs.verify passed on Linux.",
+        "g-0.1.4-py3-none-any.whl, g-0.1.4.tar.gz, twine check passed",
+        "every image resolves (the banner checked at the rehearsed commit)",
+        "All 6 steps of jobs.verify passed on Linux.",
+    ]
+    today = datetime.date.today().isoformat()
+    assert walk.edited == {
+        "pyproject.toml": 'version = "0.1.4"\n',
+        "CHANGELOG.md": f"## [0.1.4] - {today}\n\n## [0.1.3] - x\n",
+    }
+    assert walk.asked_images[0] == rehearse_release.COMMIT_RAW.format(sha=SHA_A) + "banner.png"
+    assert not walk.scratch.exists()
+
+
+@pytest.mark.parametrize(
+    ("command", "failed"),
+    [("pytest", 3), ("scripts/check_release_tag.py", 4), ("twine", 6)],
+)
+def test_a_failing_command_stops_the_walk_there(walk: _FakeWalk, command: str, failed: int) -> None:
+    walk.answers[command] = (1, "")
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False)
+    assert _states(rehearsal) == ["PASS"] * failed + ["FAIL"] + ["NOTRUN"] * (8 - failed)
+    assert rehearsal.steps[-1].detail == f"an earlier step failed ({STEPS[failed]})"
+    assert not walk.scratch.exists()
+
+
+def test_a_clone_with_a_stored_identity_or_an_unmoved_tree_fails(walk: _FakeWalk) -> None:
+    walk.answers["diff"] = (0, "")
+    rehearsal = rehearse_release.rehearse(quick=False, keep=True)
+    assert _states(rehearsal)[2] == "FAIL" and "changed nothing" in rehearsal.steps[2].detail
+    shutil.rmtree(walk.scratch)
+    walk.answers["user.name"] = (0, "somebody\n")
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False)
+    assert _states(rehearsal)[1] == "FAIL" and "'somebody'" in rehearsal.steps[1].detail
+
+
+def test_a_release_in_progress_with_nothing_left_to_edit_goes_on(
+    walk: _FakeWalk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = rehearse_release.Plan(source_sha=SHA_A, version="0.1.4", last=None)
+    monkeypatch.setattr(rehearse_release, "plan_rehearsal", lambda: plan)
+    walk.answers["diff"] = (0, "")
+    monkeypatch.setattr(rehearse_release, "date_changelog", lambda text, *rest: text)
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False)
+    assert _states(rehearsal) == ["PASS"] * 9
+    assert rehearsal.steps[0].detail.endswith("(already in progress)")
+    assert rehearsal.steps[2].detail.startswith("nothing left to edit")
+    assert any(" --allow-empty " in command for command in walk.commands)
+
+
+@pytest.mark.parametrize("built", [["g.whl"], ["g.whl", "h.whl", "g.tar.gz"], []])
+def test_a_build_that_is_not_one_wheel_and_one_sdist_fails(
+    walk: _FakeWalk, built: list[str]
+) -> None:
+    walk.built = built
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False)
+    assert _states(rehearsal)[6] == "FAIL"
+    assert rehearsal.steps[6].detail == f"expected one wheel and one sdist, found {sorted(built)}"
+
+
+@pytest.mark.parametrize(
+    ("offline", "ancestor", "image_code", "state", "said"),
+    [
+        (True, 0, 0, "NOTRUN", "--offline: no image was fetched"),
+        (False, 1, 0, "NOTRUN", f"{'a' * 12} is not on origin/main"),
+        (False, 128, 0, "NOTRUN", f"{'a' * 12} is not on origin/main"),
+        (False, 0, 3, "NOTRUN", "the network could not answer"),
+        (False, 0, 1, "FAIL", "check_readme_images.py exited 1"),
+    ],
+)
+def test_images_nobody_could_check_are_never_a_pass(
+    walk: _FakeWalk, offline: bool, ancestor: int, image_code: int, state: str, said: str
+) -> None:
+    walk.answers["merge-base"] = (ancestor, "")
+    walk.image_code = image_code
+    rehearsal = rehearse_release.rehearse(quick=False, keep=False, offline=offline)
+    assert _states(rehearsal)[7] == state
+    assert rehearsal.steps[7].detail.startswith(said)
+    assert rehearsal.exit_code() != rehearse_release.OK
+
+
+def test_the_command_line_reaches_the_walk_and_its_verdict_is_the_exit_code(
+    walk: _FakeWalk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = rehearse_release.main(["rehearse_release.py", "--quick", "--offline", "--keep"])
+    assert code == rehearse_release.NOT_RUN
+    assert sum(" --no-cov " in command for command in walk.commands) == 2
+    assert not any("merge-base" in command for command in walk.commands)
+    out, err = capsys.readouterr()
+    assert "rehearsal: at least one step did not run, so this is not a pass" in out
+    assert err == f"kept the throwaway copy at {walk.scratch}\n" and walk.scratch.exists()
+    shutil.rmtree(walk.scratch)
+    walk.answers["pytest"] = (1, "")
+    assert rehearse_release.main(["rehearse_release.py"]) == rehearse_release.FAILED
+
+
+def test_a_command_that_fails_raises_unless_its_caller_said_it_may(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, typing.Any] = {}
+
+    def fake(args: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(args, 3, "why it failed\n", "")
+
+    monkeypatch.setattr(rehearse_release.subprocess, "run", fake)
+    monkeypatch.setenv("VIRTUAL_ENV", "the checkout's own")
+    monkeypatch.setenv("GDMUTANT_KEPT", "yes")
+    with pytest.raises(StepFailed, match=r"^`git tag` exited 3:\nwhy it failed$"):
+        rehearse_release.run(["git", "tag"], tmp_path)
+    assert rehearse_release.run(["git", "tag"], tmp_path, False).returncode == 3
+    assert "VIRTUAL_ENV" not in seen["env"] and seen["env"]["GDMUTANT_KEPT"] == "yes"
+    assert seen["env"]["PYTHONUTF8"] == "1" and seen["cwd"] == tmp_path
+    assert seen["text"] is True and seen["capture_output"] is True
