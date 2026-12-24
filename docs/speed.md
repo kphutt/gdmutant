@@ -51,6 +51,10 @@ and a slow run only warns.
 
 Notes on this table:
 
+- Three budgets went up on 2026-12-24: the Linux suite to 80 s, the Windows suite to 120 s and the
+  GdUnit4 self-test on Linux to 160 s. Slow runs turned out to follow the processor GitHub hands
+  out, so each budget now sits just above the slowest common one. This table and the charts keep
+  the budgets that applied when their runs were measured.
 - Since the GdUnit4 self-test became a matrix over two Godot versions (the latest and 4.5.2), its
   leg times the latest version's cell, which is the job this table measured before the matrix.
   The 4.5.2 cell runs in parallel on its own runner and has no budget of its own.
