@@ -1826,3 +1826,472 @@ def test_check_tree_removes_bytecode_another_python_compiled(
     (plan / "tree.json").write_text(json.dumps(record))
     assert shards.main(["check-tree", str(plan), str(root)]) == 0
     assert "::warning::" not in capsys.readouterr().out
+
+
+# --- what each command is given, and what a refusal says -----------------------------------------
+
+
+def _record_command(monkeypatch: pytest.MonkeyPatch, function: str) -> list[tuple[Any, ...]]:
+    calls: list[tuple[Any, ...]] = []
+
+    def record(*args: Any) -> int:
+        calls.append(args)
+        return 7
+
+    monkeypatch.setattr(shards, function, record)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("command", "count"),
+    [
+        ("last-commit", 1),
+        ("plan", 5),
+        ("check-run", 2),
+        ("drift", 3),
+        ("drift-verify", 3),
+        ("check-stats", 2),
+        ("drift-prepare", 2),
+        ("tree", 2),
+        ("check-tree", 2),
+        ("summary", 2),
+    ],
+)
+def test_main_hands_each_command_its_paths_in_order_and_refuses_another_count(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, count: int
+) -> None:
+    # Swapped paths would check the wrong directory, and could pass.
+    calls = _record_command(monkeypatch, "cmd_" + command.replace("-", "_"))
+    names = [f"p{i}" for i in range(count)]
+    assert shards.main([command, *names]) == 7
+    assert calls == [tuple(Path(n) for n in names)]
+    for wrong in (names[:-1], [*names, "extra"]):
+        capsys.readouterr()
+        assert shards.main([command, *wrong]) == 2
+        assert shards.__doc__ in capsys.readouterr().err
+    assert len(calls) == 1
+
+
+def test_main_gives_stamp_its_shard_as_a_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_command(monkeypatch, "cmd_stamp")
+    assert shards.main(["stamp", "plan", "3", "out"]) == 7
+    assert calls == [(Path("plan"), 3, Path("out"))]
+    assert shards.main(["stamp", "plan", "3"]) == 2
+    assert shards.main(["stamp", "plan", "3", "out", "extra"]) == 2
+
+
+@pytest.mark.parametrize("command", ["merge", "guard"])
+def test_main_gives_merge_and_guard_every_shard_directory(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    calls = _record_command(monkeypatch, f"cmd_{command}")
+    assert shards.main([command, "a", "b", "s0", "s1"]) == 7
+    assert shards.main([command, "a", "b"]) == 7
+    a, b = Path("a"), Path("b")
+    assert calls == [(a, b, [Path("s0"), Path("s1")]), (a, b, [])]
+    assert shards.main([command, "a"]) == 2
+
+
+def test_the_guard_step_fails_when_it_timed_nothing_though_every_kill_named_its_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, shard = _guard_root(tmp_path, {"a": 1}), tmp_path / "s1"
+    failed = {"test": "tests/test_a.py::a", "when": "call", "secs": 0.1}
+    _guard_log(shard, [{"mutant": "a", "stopped": None, "closest": None, "failed": failed}])
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 1
+    assert "timed no call in any of them" in capsys.readouterr().out
+
+
+def test_main_gives_costs_its_two_optional_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_command(monkeypatch, "cmd_costs")
+    names = ["root", "out", "unconfirmed", "log"]
+    for count in (2, 3, 4):
+        assert shards.main(["costs", *names[:count]]) == 7
+    assert calls == [tuple(Path(n) for n in names[:count]) for count in (2, 3, 4)]
+    assert shards.main(["costs", "root"]) == 2
+    assert shards.main(["costs", *names, "extra"]) == 2
+
+
+def test_the_merge_says_what_it_merged_and_ignored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = NAMES[0]
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN, (held,)))
+    dirs = _stamped_dirs(tmp_path, plan_dir, _shard_results(ASSIGN, skip=(held,)))
+    # The stale one comes first, so the shards after it still have to be read.
+    stale = tmp_path / "mutmut-shard-7"
+    stale.mkdir()
+    (stale / shards.STAMP_NAME).write_text(json.dumps({"plan_sha256": "0" * 64, "shard": 7}))
+    assert shards.cmd_merge(plan_dir, tmp_path / "out", [stale, *dirs]) == 0
+    # Every result file is written, not only the first.
+    assert shards._codes(tmp_path / "out") == {n: None if n == held else 1 for n in NAMES}
+    assert capsys.readouterr().out.splitlines() == [
+        "Ignoring mutmut-shard-7: results from another plan (an earlier attempt).",
+        "Merged 6 mutants from 2 shards; 1 pending.",
+    ]
+
+
+def test_the_merge_names_every_shard_it_cannot_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
+    dirs = _stamped_dirs(tmp_path, plan_dir, _shard_results(ASSIGN))
+    out = tmp_path / "out"
+    unstamped = [tmp_path / "no-stamp-a", tmp_path / "no-stamp-b"]
+    assert shards.cmd_merge(plan_dir, out, [*unstamped, dirs[0], dirs[0], dirs[1], dirs[1]]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "::error::no-stamp-a: no readable shard-stamp.json, so its plan is unknown",
+        "::error::no-stamp-b: no readable shard-stamp.json, so its plan is unknown",
+        "::error::mutmut-shard-0: a second result for shard 0",
+        "::error::mutmut-shard-1: a second result for shard 1",
+        "::error::4 problem(s) merging 6 shard result(s)",
+    ]
+    assert shards.cmd_merge(plan_dir, out, dirs[1:]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "::error::the plan has shards 0 to 1 but these came back: [1]",
+        "::error::1 problem(s) merging 1 shard result(s)",
+    ]
+    assert shards.cmd_merge(tmp_path / "gone", out, dirs) == 1
+    assert capsys.readouterr().out == f"::error::no readable plan under {tmp_path / 'gone'}\n"
+    assert not out.exists()
+
+
+def test_the_merge_prints_fifty_problems_and_counts_them_all(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
+    missing = [tmp_path / f"s{i}" for i in range(60)]
+    assert shards.cmd_merge(plan_dir, tmp_path / "out", missing) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 51
+    assert lines[-1] == "::error::60 problem(s) merging 60 shard result(s)"
+
+
+def test_merge_reports_every_bad_mutant_and_names_the_first_missing_and_unplanned() -> None:
+    skipped = tuple(sorted(NAMES)[:2])
+    _, problems = shards.merge(_plan(ASSIGN), _shard_results(ASSIGN, skip=skipped))
+    assert problems == [f"{n}: 0 shards gave it a verdict, not exactly one" for n in skipped]
+    gone = {f"gdmutant.gone.x_q__mutmut_{i}": 0 for i in (1, 2)}
+    _, problems = shards.merge(_plan(ASSIGN | gone), _shard_results(ASSIGN))
+    assert problems == [
+        "2 planned mutant(s) are in no result file, e.g. gdmutant.gone.x_q__mutmut_1"
+    ]
+    smaller = {n: k for n, k in ASSIGN.items() if n not in skipped}
+    _, problems = shards.merge(_plan(smaller), _shard_results(ASSIGN))
+    assert problems[-1] == f"2 mutant(s) were never planned, e.g. {skipped[0]}"
+
+
+def test_merge_compares_with_shard_0_and_drops_a_time_without_a_verdict() -> None:
+    results = _shard_results(ASSIGN)
+    del results[0]["gdmutant/n.py.meta"]
+    assert (
+        "shard 1 has different result files than shard 0" in shards.merge(_plan(ASSIGN), results)[1]
+    )
+    # A judged mutant keeps both of its shard's times.
+    results = _shard_results(ASSIGN)
+    judged = NAMES[1]
+    results[ASSIGN[judged]]["gdmutant/m.py.meta"]["estimated_durations_by_key"][judged] = 7.0
+    meta = shards.merge(_plan(ASSIGN), results)[0]["gdmutant/m.py.meta"]
+    assert meta["durations_by_key"][judged] == 0.5
+    assert meta["estimated_durations_by_key"][judged] == 7.0
+    # A held-back mutant keeps no time from an earlier run, whichever field it is in.
+    held = NAMES[0]
+    results = _shard_results(ASSIGN, skip=(held,))
+    for metas in results:
+        meta = metas["gdmutant/m.py.meta"]
+        meta["durations_by_key"][held] = meta["estimated_durations_by_key"][held] = 9.0
+    merged, problems = shards.merge(_plan(ASSIGN, (held,)), results)
+    assert problems == []
+    assert held not in merged["gdmutant/m.py.meta"]["durations_by_key"]
+    assert held not in merged["gdmutant/m.py.meta"]["estimated_durations_by_key"]
+
+
+@pytest.mark.parametrize("change", [{"format": 0}, {"mutants": {}}])
+def test_a_plan_of_another_format_or_with_no_mutant_is_no_plan(
+    tmp_path: Path, change: dict[str, Any]
+) -> None:
+    assert shards._load_plan(_plan_dir(tmp_path, _plan(ASSIGN))) == _plan(ASSIGN)
+    assert shards._load_plan(_plan_dir(tmp_path, _plan(ASSIGN) | change)) is None
+
+
+def test_a_stamp_names_its_plan_and_makes_its_directory(tmp_path: Path) -> None:
+    plan_dir = _plan_dir(tmp_path, _plan(ASSIGN))
+    out = tmp_path / "new" / "shard"
+    assert shards.cmd_stamp(plan_dir, 1, out) == 0
+    want = shards.hashlib.sha256((plan_dir / "plan.json").read_bytes()).hexdigest()
+    assert json.loads((out / "shard-stamp.json").read_text()) == {"plan_sha256": want, "shard": 1}
+
+
+def test_check_stats_says_which_file_is_wrong_and_needs_a_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stats = tmp_path / "stats.json"
+    stats.write_text("{}")
+    plan = _plan(ASSIGN) | {"stats_sha256": shards.hashlib.sha256(b"{}").hexdigest()}
+    plan_dir = _plan_dir(tmp_path, plan)
+    assert shards.cmd_check_stats(plan_dir, stats) == 0
+    assert capsys.readouterr().out == f"{stats} matches the plan's stats.\n"
+    refusal = f"::error::{stats} is not the stats file this shard's plan was made from\n"
+    assert shards.cmd_check_stats(tmp_path / "no-plan", stats) == 1
+    assert capsys.readouterr().out == refusal
+    stats.write_text("{ }")
+    assert shards.cmd_check_stats(plan_dir, stats) == 1
+    assert capsys.readouterr().out == refusal
+    stats.unlink()
+    assert shards.cmd_check_stats(plan_dir, stats) == 1
+    assert capsys.readouterr().out.startswith(f"::error::cannot read {stats}: ")
+
+
+def test_check_run_says_what_it_found(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    log, plan = tmp_path / "run.log", _tree_plan(tmp_path)
+    assert shards.cmd_check_run(log, plan) == 1
+    assert capsys.readouterr().out.startswith(f"::error::cannot read the mutmut log {log}: ")
+    log.write_text(DONE, encoding="utf-8")
+    assert shards.cmd_check_run(log, plan) == 0
+    assert capsys.readouterr().out == (
+        f"{log}: mutmut kept the plan's 2 mutated files, got through its baseline, kept the "
+        "plan's stats, and finished.\n"
+    )
+    log.write_text(DONE.replace("0 files mutated", "4 files mutated"), encoding="utf-8")
+    assert shards.cmd_check_run(log, plan) == 1
+    assert "it generated 4 file(s) and kept 2, where it should have kept all 2" in (
+        capsys.readouterr().out
+    )
+    for text, problem in (
+        ("nothing useful\n", "mutmut's log does not say how it got its mutated tree"),
+        (KEPT + "failed to collect stats\n", "mutmut never reached its mutation phase"),
+        (KEPT + "Running mutation testing\n", "mutmut started testing mutants but did not finish"),
+    ):
+        log.write_text(text, encoding="utf-8")
+        assert shards.cmd_check_run(log, plan) == 1
+        assert problem in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("settings", ["", "source_paths = []\n", 'source_paths = "pkg"\n'])
+def test_the_tree_record_needs_source_paths(tmp_path: Path, settings: str) -> None:
+    root = _tree_root(tmp_path)
+    (root / "pyproject.toml").write_text("[tool.mutmut]\n" + settings)
+    with pytest.raises(ValueError, match="names no .tool.mutmut. source_paths"):
+        shards.cmd_tree(tmp_path / "plan", root)
+
+
+def test_last_commit_sets_the_step_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    costs, output = tmp_path / "costs.json", tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    costs.write_text(json.dumps(_costs_file({}, commit="abc123")))
+    assert shards.cmd_last_commit(costs) == 0
+    assert output.read_text().split() == ["commit=abc123"]
+
+
+def test_check_tree_says_what_it_kept_and_why_a_record_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _tree_root(tmp_path)
+    plan = tmp_path / "new" / "plan"  # the record makes its own directories
+    for base in (root, root / "mutants"):
+        (base / "pkg" / "n.py").write_text("N = 1\n")
+    for name in ("m.py", "n.py"):
+        _timestamp_pyc(root / "mutants" / "pkg" / name)
+    assert shards.cmd_tree(plan, root) == 0
+    assert capsys.readouterr().out == (
+        "Recorded 3 mutated files; 2 of them keep hash-checked bytecode for the shards.\n"
+    )
+    strays = [root / "mutants" / "pkg" / f"stray{i}.pyc" for i in range(2)]
+    for stray in strays:
+        stray.write_bytes(b"not recorded")
+    copies = [root / "mutants" / "pkg" / name for name in ("m.py", "n.py", "py.typed")]
+    for copy in copies:
+        shards.os.utime(copy, (1, 1))
+    assert shards.cmd_check_tree(plan, root) == 0
+    assert all(copy.stat().st_mtime > 1 for copy in copies)  # an old copy is generated again
+    out = capsys.readouterr().out
+    assert "::warning::removed 2 bytecode file(s) the plan did not record" in out
+    assert "Kept the plan's 3 mutated files" in out and "Kept 2 bytecode file(s)" in out
+    assert shards.cmd_tree(plan, root) == 0  # a second record replaces the first
+    capsys.readouterr()
+    record = plan / "tree.json"
+    for text in ("[]", '{"format": 1, "files": []}'):
+        record.write_text(text)
+        assert shards.cmd_check_tree(plan, root) == 1
+        want = f"::error::{record} is not a tree record this version wrote\n"
+        assert capsys.readouterr().out == want
+    for change, reason in (
+        ({"format": 99}, "is not one this version wrote"),
+        ({"files": {}}, "lists no file"),
+    ):
+        assert shards.cmd_tree(plan, root) == 0
+        record.write_text(json.dumps(json.loads(record.read_text()) | change))
+        capsys.readouterr()
+        assert shards.cmd_check_tree(plan, root) == 1
+        assert capsys.readouterr().out == f"::error::the plan's tree record {reason}\n"
+    record.unlink()
+    assert shards.cmd_check_tree(plan, root) == 1
+    assert capsys.readouterr().out.startswith(
+        f"::error::cannot read the plan's tree record in {plan}: "
+    )
+
+
+def test_a_plan_a_tree_and_a_cost_file_need_something_to_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results, out = tmp_path / "results.txt", tmp_path / "out"
+    unread = tmp_path / "unread"  # the refusal comes before any other file is opened
+    results.write_text("")
+    assert shards.cmd_plan(results, unread, unread, tmp_path, out) == 1
+    assert capsys.readouterr().out == (
+        "::error::`mutmut results` listed no mutants, so there is nothing to shard\n"
+    )
+    results.write_text(f"    {NAMES[1]}: killed\n    {NAMES[0]}: survived\n")
+    assert shards.cmd_plan(results, unread, unread, tmp_path, out) == 1
+    assert capsys.readouterr().out == (
+        f"::error::2 mutant(s) already have a verdict before any shard ran (e.g. {NAMES[0]}); "
+        "a plan must start from nothing\n"
+    )
+    root = _tree_root(tmp_path)
+    (root / "mutants" / "pkg" / "m.py").unlink()
+    assert shards.cmd_tree(out, root) == 1
+    assert capsys.readouterr().out == (
+        f"::error::pkg/m.py has no mutated copy under {root / 'mutants'}\n"
+    )
+    for name in ("m.py", "py.typed"):
+        (root / "pkg" / name).unlink()
+    assert shards.cmd_tree(out, root) == 1
+    assert capsys.readouterr().out == (
+        "::error::no source file under ['pkg'], so there is no mutated tree to record\n"
+    )
+    assert shards.cmd_costs(tmp_path / "gone", out) == 1
+    assert capsys.readouterr().out == "::error::no measured mutant to record a cost for\n"
+    assert not out.exists()
+
+
+def test_check_tree_names_every_file_the_plan_does_not_know(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, plan = _tree_root(tmp_path), tmp_path / "plan"
+    assert shards.cmd_tree(plan, root) == 0
+    capsys.readouterr()
+    for name in ("a", "b"):
+        (root / "pkg" / f"{name}.txt").write_text("")
+        (root / "mutants" / "pkg" / f"{name}.py").write_text("")
+    assert shards.cmd_check_tree(plan, root) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "::error::pkg/a.txt is in this checkout but not in the plan's tree",
+        "::error::pkg/b.txt is in this checkout but not in the plan's tree",
+        "::error::pkg/a.py is in the mutated tree but is no source file the plan recorded",
+        "::error::pkg/b.py is in the mutated tree but is no source file the plan recorded",
+    ]
+
+
+def test_drift_prepare_counts_across_files_and_says_what_it_could_not_clear(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    f, g = NAMES[0], NAMES[-1]
+    listing = tmp_path / "lost.txt"
+    assert shards.cmd_drift_prepare(tmp_path, listing) == 1
+    assert capsys.readouterr().out == f"::error::{listing} lists no mutant to re-test\n"
+    metas = {"gdmutant/m.py.meta": _meta({f: 1}), "gdmutant/n.py.meta": _meta({g: 1})}
+    # A listed mutant with a verdict and no time is cleared too.
+    metas["gdmutant/n.py.meta"]["durations_by_key"] = {}
+    metas["gdmutant/m.py.meta"]["estimated_durations_by_key"][f] = 0.5
+    _write_tree(tmp_path, metas)
+    listing.write_text(f"{f}\n{g}\n")
+    assert shards.cmd_drift_prepare(tmp_path, listing) == 0
+    assert capsys.readouterr().out == "Cleared 2 verdict(s) for the re-test to decide.\n"
+    assert shards._codes(tmp_path) == {f: None, g: None}
+    left = json.loads((tmp_path / "mutants" / "gdmutant" / "m.py.meta").read_text())
+    assert left["durations_by_key"] == left["estimated_durations_by_key"] == {}
+    listing.write_text(f"{f}\ngdmutant.gone.x_q__mutmut_1\n")
+    assert shards.cmd_drift_prepare(tmp_path, listing) == 1
+    assert capsys.readouterr().out == (
+        "::error::cleared 1 of 2 listed mutants; the rest are in no result\n"
+    )
+
+
+def test_drift_verify_counts_each_outcome_and_names_the_first_with_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    real, false_a, false_b, late_a, late_b, none_a, none_b = (f"{F}__mutmut_{i}" for i in range(7))
+    timeouts = {late_a: "timeout", late_b: "timeout"}
+    swept = dict.fromkeys((real, false_a, false_b, none_a, none_b), "killed") | timeouts
+    retest = {real: 1, none_a: None, none_b: None}
+    retest |= dict.fromkeys((false_a, false_b, late_a, late_b), 0)
+    assert _verify(tmp_path, swept, retest) == 1
+    out = capsys.readouterr().out
+    # Two of each, so a loop that stops after the first shows.
+    for name in (false_a, false_b):
+        assert f"::error::{name}: the sweep reported it killed, a fresh re-test says it s" in out
+    for name in (late_a, late_b):
+        assert f"sweep said timeout, fresh re-test survives: `{name}`" in out
+        assert _merged_codes(tmp_path)[name] == 0
+    assert json.loads((tmp_path / "lost.unconfirmed.json").read_text()) == timeouts
+    assert out.count("- re-tested `") == 7
+    assert f"::error::2 lost survivor(s) got no verdict in the re-test, e.g. {none_a}\n" in out
+    assert (
+        "7 re-tested; 1 still do not survive (real changes); 2 killed but survive (GM-10); "
+        "2 unconfirmed timeout(s) or other verdicts scored as survived; 2 without a verdict."
+    ) in out
+    assert "::error::2 mutant(s) the sweep called killed survive in a fresh process: " in out
+    absent = tmp_path / "absent.txt"
+    assert shards.cmd_drift_verify(tmp_path, absent, tmp_path) == 1
+    assert capsys.readouterr().out == (
+        f"::error::{absent} lists no mutant, so the re-test judged nothing\n"
+    )
+
+
+def test_drift_verify_rescores_an_unconfirmed_timeout_in_every_result_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    f, g = NAMES[0], NAMES[-1]
+    for tree, code in (("recheck", 0), ("merged", 36)):
+        metas = {"gdmutant/m.py.meta": _meta({f: code}), "gdmutant/n.py.meta": _meta({g: code})}
+        _write_tree(tmp_path / tree, metas)
+    listing = tmp_path / "lost.txt"
+    listing.write_text(f"{f}\n{g}\n")
+    listing.with_suffix(".json").write_text(json.dumps({f: "timeout", g: "timeout"}))
+    assert shards.cmd_drift_verify(tmp_path / "recheck", listing, tmp_path / "merged") == 0
+    # Each file keeps only its own mutant: one written to both would be counted twice.
+    for name, module in ((f, "m"), (g, "n")):
+        meta = tmp_path / "merged" / "mutants" / "gdmutant" / f"{module}.py.meta"
+        assert json.loads(meta.read_text())["exit_code_by_key"] == {name: 0}
+
+
+def test_drift_lists_every_lost_survivor_and_counts_the_new_kills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    names = [f"{F}__mutmut_{i}" for i in range(7)]
+    old = ["survived", "killed", "new", "new", "new", "survived", "survived"]
+    classes = dict(zip(names, old, strict=True))
+    codes = dict(zip(names, [0, 0, 1, 1, 0, 1, 36], strict=True))
+    plan_dir = _drift_tree(tmp_path, _drift_plan(classes), codes)
+    assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    # Every lost survivor is listed, not only the first: the re-test reads this file.
+    assert (tmp_path / "lost.txt").read_text() == f"{names[5]}\n{names[6]}\n"
+    swept = json.loads((tmp_path / "lost.json").read_text())
+    assert swept == {names[5]: "killed", names[6]: "timeout"}
+    assert (tmp_path / "out").read_text() == "lost=2\n"
+    assert "2 mutants with no last verdict were killed" in capsys.readouterr().out
+    assert shards.cmd_drift(tmp_path / "gone", tmp_path, tmp_path / "lost.txt") == 1
+    assert capsys.readouterr().out == "::error::no readable plan to check\n"
+
+
+def test_the_summary_adds_up_the_planned_cost_of_each_class(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = _plan(ASSIGN)
+    for i, entry in enumerate(plan["mutants"].values()):
+        entry["class"], entry["cost"] = ("killed", 6000.0) if i < 2 else ("new", 1500.0)
+    plan_dir = _plan_dir(tmp_path, plan)
+    _write_tree(tmp_path, shards.merge(plan, _shard_results(ASSIGN))[0])
+    assert shards.cmd_summary(plan_dir, tmp_path) == 0
+    assert capsys.readouterr().out == (
+        "### Sweep plan\n\n"
+        "- **2 shard(s)**, stage `cold`; costs from test.\n"
+        "- Planned cost by last verdict: killed 2 (200 core-min), new 4 (100 core-min).\n"
+        "- **Pending: 0** mutant(s) have no verdict from this run, and none is shown "
+        "from an earlier one.\n\n"
+    )
+    assert shards.cmd_summary(tmp_path / "gone", tmp_path) == 1
+    assert capsys.readouterr().out == "::error::no readable plan to summarize\n"
