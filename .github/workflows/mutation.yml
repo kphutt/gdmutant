@@ -89,11 +89,11 @@ env:
   # The cap on normal shards. Timeout-only shards are capped apart (below), so one sweep can use up
   # to MUTATION_MAX_SHARDS + MUTATION_MAX_TIMEOUT_SHARDS runners. GitHub runs a limited number of
   # an account's jobs at once (20 on the Free plan, 40 on Pro) and queues the rest.
-  MUTATION_MAX_SHARDS: "10"
+  MUTATION_MAX_SHARDS: "14"
   # The whole sweep's wall time, from its start to the merged score. Set below the 15 minutes the
   # sweep aims for (GM-51's budget is 20), so with free runner minutes the plan picks the cap.
   MUTATION_TARGET_MINUTES: "12"
-  MUTATION_PLAN_MINUTES: "6" # the plan job, measured: run 46387726905 took 6.1 min
+  MUTATION_PLAN_MINUTES: "8" # the plan job, measured: run 46387726905 took 6.1 min
   MUTATION_MERGE_MINUTES: "2" # the merge job with a drift re-test, measured: 1.9 min in the same run
   # What a shard spends before its first mutant, now that it keeps the plan's mutated tree and
   # bytecode (setup, checking the tree, listing tests, the clean run): 1.2 to 1.4 minutes measured
