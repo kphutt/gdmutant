@@ -1,6 +1,7 @@
 """A stop signal ends a run the clean way: the source restored, one line printed, 128 + signal."""
 
 import signal
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -22,6 +23,11 @@ def _default_handlers() -> Iterator[None]:
     yield
     for each, handler in before.items():
         signal.signal(each, handler)
+
+
+def test_every_stop_signal_the_system_has_is_handled() -> None:
+    expected = ["SIGTERM", "SIGBREAK"] if sys.platform == "win32" else ["SIGTERM", "SIGHUP"]
+    assert [signal.Signals(each).name for each in stopping._STOP_SIGNALS] == expected
 
 
 @dataclass
