@@ -664,6 +664,7 @@ command = "godot --headless --script res://tests/run_tests.gd"
 # godot = "/Applications/Godot.app/Contents/MacOS/Godot"
 # exclude = ["*_generated.gd", "*/vendor/*"]
 # exclude-tests = ["slow_test"]  # --runner gdunit4 only
+# allow-failing-tests = true  # --runner gdunit4 or gut only
 ```
 
 `gdmutant init` writes a starter version of that file for you, so the first one you ever see

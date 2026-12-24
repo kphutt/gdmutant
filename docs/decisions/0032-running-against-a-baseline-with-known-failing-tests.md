@@ -7,8 +7,9 @@ created: 2026-12-11
 # Running against a baseline with known failing tests
 
 ## Status
-Accepted, and built with the changes in the [2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning). It amends FG-3.3 for the two JUnit runners, behind an
-opt-in. Without the opt-in nothing changes.
+Accepted, and built with the changes in the
+[2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning). It amends FG-3.3 for
+the two JUnit runners, behind an opt-in. Without the opt-in nothing changes.
 
 ## Context
 
