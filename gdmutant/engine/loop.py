@@ -273,8 +273,9 @@ class MutantOutcome:
 
     `over_budget` marks a mutant that ran past its first time budget and was re-run under the
     larger confirmation budget (`TimeBudget.confirmation`). Paired with `verdict` it says which of
-    two very different things happened. A `TIMEOUT` that is `over_budget` is a hang gdmutant
-    **checked**, not one it assumed. Anything else that is `over_budget` is a mutant the first
+    three very different things happened. A `TIMEOUT` that is `over_budget` and has no `error` is a
+    hang gdmutant **checked**, not one it assumed. With an `error`, the second run was stopped for
+    its memory, which confirms nothing. Anything else that is `over_budget` is a mutant the first
     budget would have called a hang and which turned out to be merely slow — the count that says
     out loud how often the tight budget was about to be wrong.
 
