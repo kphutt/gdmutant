@@ -2507,8 +2507,10 @@ class _Evaluation:
             files,
             known,
         )
-        if verdict is not Verdict.TIMEOUT or error is not None:  # a stop for memory: no re-run
+        if verdict is not Verdict.TIMEOUT:
             return _Ran(verdict, error=error)
+        if error is not None:  # a stop for memory: no re-run
+            return _timeout_ran(known, False, error)
         confirmation = self.budget.confirmation(files)
         if confirmation is None:
             return _timeout_ran(known, False)
@@ -2523,7 +2525,7 @@ class _Evaluation:
             known,
         )
         if verdict is Verdict.TIMEOUT:
-            return _timeout_ran(known, True)
+            return _timeout_ran(known, True, error)
         return _Ran(verdict, over_budget=True, error=error)
 
 
@@ -2531,12 +2533,16 @@ class _Evaluation:
 _TIMEOUT_WITH_KNOWN_FAILING = "timed out, and a known-failing test may be the one that hung"
 
 
-def _timeout_ran(known: KnownTests | None, over_budget: bool) -> _Ran:
+def _timeout_ran(known: KnownTests | None, over_budget: bool, stopped: str | None = None) -> _Ran:
     """A hang's `_Ran`: a timeout as ever, or `ERROR` when the baseline had known-failing tests,
-    since the run wrote no report and cannot say a baseline-passing test was the one that hung."""
+    since the run wrote no report and cannot say a baseline-passing test was the one that hung.
+    `stopped` is why the run was stopped for its memory, if it was: the same doubt holds there."""
     if known is None:
-        return _Ran(Verdict.TIMEOUT, over_budget=over_budget)
-    return _Ran(Verdict.ERROR, over_budget=over_budget, error=_TIMEOUT_WITH_KNOWN_FAILING)
+        return _Ran(Verdict.TIMEOUT, over_budget=over_budget, error=stopped)
+    why = _TIMEOUT_WITH_KNOWN_FAILING
+    if stopped is not None:
+        why = f"{stopped} A known-failing test may be the one that used it."
+    return _Ran(Verdict.ERROR, over_budget=over_budget, error=why)
 
 
 def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) -> MutantOutcome:
