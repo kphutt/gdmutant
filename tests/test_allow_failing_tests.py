@@ -5,7 +5,7 @@ Fake runners read made-up JUnit XML through the real parser, so no Godot is need
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,14 @@ from gdmutant import cli
 from gdmutant.adapters.gdscript import ADAPTER
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner
 from gdmutant.cli import main
-from gdmutant.engine.loop import BaselineFailed, SuiteTimeout, TimeBudget, Verdict
+from gdmutant.engine.loop import (
+    BaselineFailed,
+    MutationRun,
+    SuiteTimeout,
+    TimeBudget,
+    Verdict,
+    _run_baseline,
+)
 from gdmutant.engine.loop import run as _run
 from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
 
@@ -240,3 +247,128 @@ def test_the_config_key_turns_it_on_and_the_negative_flag_turns_it_off(
     base = ["run", str(path), "--project", str(tmp_path), "--runner", "gdunit4"]
     assert main(base) == 0
     assert main([*base, "--no-allow-failing-tests"]) == 1
+
+
+@dataclass
+class Sequenced:
+    """Answers the unmutated suite with `baselines` in order (the last one again after that), and
+    every mutant with `mutant`. An exception in `baselines` is raised."""
+
+    target: str
+    baselines: list[str | Exception]
+    mutant: str = ""
+    runs: int = 0
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        if Path(self.target).read_text(encoding="utf-8") != SRC:
+            return parsed(self.mutant or str(self.baselines[0]))
+        answer = self.baselines[min(self.runs, len(self.baselines) - 1)]
+        self.runs += 1
+        if isinstance(answer, Exception):
+            raise answer
+        return parsed(answer)
+
+
+def sequenced(
+    tmp_path: Path, *baselines: str | Exception, mutant: str = "", allow: bool = True
+) -> tuple[Sequenced, MutationRun]:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    runner = Sequenced(str(path), list(baselines), mutant)
+    result = _run(str(tmp_path), str(path), SRC, runner, ADAPTER, allow_failing_tests=allow)
+    return runner, result
+
+
+def names(result: MutationRun) -> list[str]:
+    return [triple[2] for triple in result.known_failing]
+
+
+GREEN = xml(("a", "pass"), ("b", "pass"))
+B_FAILS = xml(("a", "pass"), ("b", "fail"))
+
+
+@pytest.mark.parametrize("order", [(GREEN, B_FAILS), (B_FAILS, GREEN)])
+def test_a_test_that_fails_in_either_run_is_left_out(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    # Only b fails on the mutants, so they survive: b proves nothing.
+    runner, result = sequenced(tmp_path, *order, mutant=B_FAILS)
+    assert runner.runs == 2
+    assert names(result) == ["b"]
+    assert {o.verdict for o in result.outcomes} == {Verdict.SURVIVED}
+
+
+@pytest.mark.parametrize("second", [xml(("a", "pass")), xml(("a", "pass"), ("c", "skip"))])
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_test_absent_or_skipped_in_one_run_is_in_neither_set(
+    tmp_path: Path, second: str, swap: bool
+) -> None:
+    first = xml(("a", "pass"), ("c", "pass"), ("k", "fail"))
+    second = second.replace("</testsuite>", '<testcase name="k"><failure/></testcase></testsuite>')
+    order = (second, first) if swap else (first, second)
+    # A mutant run without c is judged: were c baseline-passing, this would be an error.
+    _, result = sequenced(tmp_path, *order, mutant=xml(("a", "pass"), ("k", "fail")))
+    assert names(result) == ["k"]
+    assert {o.verdict for o in result.outcomes} == {Verdict.SURVIVED}
+
+
+def test_without_the_flag_the_unmutated_suite_runs_once(tmp_path: Path) -> None:
+    runner, _ = sequenced(tmp_path, GREEN, B_FAILS, mutant=GREEN, allow=False)
+    assert runner.runs == 1
+
+
+def test_a_green_baseline_runs_twice_under_the_flag(tmp_path: Path) -> None:
+    runner, result = sequenced(tmp_path, GREEN, mutant=B_FAILS)
+    assert runner.runs == 2
+    assert result.known_failing == ()
+    assert {o.verdict for o in result.outcomes} == {Verdict.KILLED}
+
+
+@pytest.mark.parametrize(
+    ("second", "why"),
+    [
+        (SuiteTimeout("hung", 7.0), "ran past its 7s time limit"),
+        (RuntimeError("boom"), "could not run the unmutated suite.*boom"),
+        (xml(), "reported 0 tests"),
+        (xml(("a", "pass"), ("a", "pass")).replace('failures="0"', 'failures="1"'), "cannot tell"),
+        (xml(("a", "pass")).replace('failures="0"', 'failures="1"'), "no test in its report"),
+        (xml(("a", "fail"), ("b", "fail")), "no test passed"),
+    ],
+)
+def test_a_second_run_that_cannot_be_used_is_refused(
+    tmp_path: Path, second: str | Exception, why: str
+) -> None:
+    with pytest.raises(BaselineFailed, match=why):
+        sequenced(tmp_path, B_FAILS, second)
+
+
+@pytest.mark.parametrize("error", [SuiteTimeout("hung", 7.0), RuntimeError("boom")])
+def test_a_refusal_from_the_second_run_says_so(tmp_path: Path, error: Exception) -> None:
+    with pytest.raises(BaselineFailed, match="second run"):
+        sequenced(tmp_path, GREEN, error)
+
+
+def test_the_time_budget_and_test_count_come_from_the_first_run(tmp_path: Path) -> None:
+    first = parsed(xml(("a", "pass")))
+    second = parsed(xml(("a", "pass"), ("b", "pass")))
+
+    @dataclass
+    class Twice:
+        answers: list[SuiteResult]
+
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            return self.answers.pop(0)
+
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    measured = _run_baseline(
+        str(tmp_path),
+        (str(path),),
+        Twice([replace(first, peak_memory=5), replace(second, peak_memory=9)]),
+        None,
+        ADAPTER,
+        isolated=False,
+        allow_failing=True,
+    )
+    assert measured.tests == 1
+    assert measured.peak_memory == 9

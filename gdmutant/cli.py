@@ -2143,9 +2143,9 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
     run_parser.add_argument(
         "--allow-failing-tests",
         action="store_true",
-        help="run even when the unmutated suite has failing tests. A mutant counts as caught only "
-        "when a test that passed in the baseline now fails; the failing tests are left out and "
-        "listed in the summary (gdunit4 and gut only; default: refuse a red suite)",
+        help="run even when the unmutated suite has failing tests. It runs that suite twice, and a "
+        "mutant counts as caught only when a test that passed both times now fails; "
+        "the failing tests are left out and listed (gdunit4 and gut only; default: refuse)",
     )
     run_parser.add_argument(
         "--no-allow-failing-tests",

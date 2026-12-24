@@ -1232,27 +1232,24 @@ def _run_baseline(
         # Inside the context and after the copy, so copying the project never lands in the
         # wall-clock that derives every per-mutant timeout — the same rule `prepare` follows above.
         started = time.monotonic()
-        try:
-            baseline = runner.run(suite_dir)
-        except SuiteTimeout as error:
-            # `--timeout` sets the runner's own limit, which is the one that was hit here.
-            raise BaselineFailed(
-                f"the unmutated suite for {project_dir!r} ran past its {error.seconds:g}s time "
-                "limit. Raise --timeout (or the timeout key in .gdmutant.toml), which also sets "
-                f"the limit for every mutant, then run gdmutant again.{where}"
-            ) from error
-        except Exception as error:  # a runner that can't run the unmutated suite is a setup error
-            raise BaselineFailed(
-                f"could not run the unmutated suite for {project_dir!r}: {error}{where}"
-            ) from error
+        baseline = _unmutated_run(runner, suite_dir, project_dir, where)
         baseline_secs = time.monotonic() - started
-        # Relative: `suite_dir` may be a copy, gone once this block ends.
-        uncompiled = [_relative_to(file, suite_dir) for file in baseline.uncompiled]
-    known: KnownTests | None = None
-    if baseline.failed:
+        runs = [baseline]
         if allow_failing:
-            # Raises BaselineFailed when the red report cannot be split per test (ADR-0032).
-            known = _known_tests(baseline, project_dir, where)
+            # A test may fail only sometimes, so a green first run proves too little (ADR-0032).
+            if progress is not None:
+                progress("running the unmutated (baseline) suite a second time ...")
+            again = f" This was the second run that --allow-failing-tests makes.{where}"
+            runs.append(_unmutated_run(runner, suite_dir, project_dir, again))
+        # Relative: `suite_dir` may be a copy, gone once this block ends.
+        uncompiled = list(
+            dict.fromkeys(_relative_to(f, suite_dir) for run in runs for f in run.uncompiled)
+        )
+    known: KnownTests | None = None
+    if any(run.failed for run in runs):
+        if allow_failing:
+            # Raises BaselineFailed when the red reports cannot be split per test (ADR-0032).
+            known = _known_tests(runs, project_dir, where)
         else:
             detail = ""
             if baseline.detail:
@@ -1291,7 +1288,7 @@ def _run_baseline(
     # adapter that raises first simply wins with the better message, and this stays the backstop for
     # every runner that has nothing framework-specific to say (the exit-code `CommandRunner`, and
     # any runner added later).
-    if baseline.tests == 0:
+    if any(run.tests == 0 for run in runs):
         raise BaselineFailed(
             f"the unmutated (baseline) test suite for {project_dir!r} reported 0 tests. Nothing "
             "ran, so nothing can be detected: every mutant would come back SURVIVED and the whole "
@@ -1306,22 +1303,50 @@ def _run_baseline(
         reported_time=baseline.reported_time,
         file_times=baseline.file_times,
         known=known,
-        peak_memory=baseline.peak_memory,
+        peak_memory=max(run.peak_memory for run in runs),
     )
 
 
-def _known_tests(baseline: SuiteResult, project_dir: str, where: str) -> KnownTests:
-    """Split a red baseline into its failing and passing tests, or refuse it (docs/decisions/0032),
-    checking in the ADR's order: unreadable per test, nothing failing by name, nothing passing."""
-    if baseline.cases_unreadable:
+def _unmutated_run(runner: Runner, suite_dir: str, project_dir: str, where: str) -> SuiteResult:
+    """One run of the unmutated suite in `suite_dir`. Raises `BaselineFailed` if it hangs or
+    cannot run; `where` ends the message."""
+    try:
+        return runner.run(suite_dir)
+    except SuiteTimeout as error:
+        # `--timeout` sets the runner's own limit, which is the one that was hit here.
+        raise BaselineFailed(
+            f"the unmutated suite for {project_dir!r} ran past its {error.seconds:g}s time "
+            "limit. Raise --timeout (or the timeout key in .gdmutant.toml), which also sets "
+            f"the limit for every mutant, then run gdmutant again.{where}"
+        ) from error
+    except Exception as error:  # a runner that can't run the unmutated suite is a setup error
+        raise BaselineFailed(
+            f"could not run the unmutated suite for {project_dir!r}: {error}{where}"
+        ) from error
+
+
+def _known_tests(runs: Sequence[SuiteResult], project_dir: str, where: str) -> KnownTests:
+    """Split a red baseline's runs into failing and passing tests, or refuse it
+    (docs/decisions/0032), checking in the ADR's order: unreadable per test, nothing failing by
+    name, nothing passing. A test that failed in any run is failing, and one is passing only if it
+    passed in every run. One skipped or missing in a run, and failing in none, is in neither."""
+    if any(run.tests == 0 for run in runs):
+        raise BaselineFailed(
+            f"the unmutated test suite for {project_dir!r} failed, and one of its two runs "
+            f"reported 0 tests.{where}"
+        )
+    if any(run.cases_unreadable for run in runs):
         raise BaselineFailed(
             f"the unmutated test suite for {project_dir!r} failed, and --allow-failing-tests "
             "cannot tell its tests apart: its report has a test with no file, suite or name, or "
             f"two tests with the same file, suite and name.{where}"
         )
-    failing = frozenset(triple for triple, outcome in baseline.cases if outcome == FAILING)
-    passing = frozenset(triple for triple, outcome in baseline.cases if outcome == PASSING)
-    if not failing:
+    failed = [frozenset(t for t, outcome in run.cases if outcome == FAILING) for run in runs]
+    passed = [frozenset(t for t, outcome in run.cases if outcome == PASSING) for run in runs]
+    failing = frozenset().union(*failed)
+    passing = passed[0].intersection(*passed[1:])
+    # A red run that names no failing test failed in a way no list of tests can leave out.
+    if any(run.failed and not names for run, names in zip(runs, failed, strict=True)):
         raise BaselineFailed(
             f"the unmutated test suite for {project_dir!r} failed, but no test in its report "
             f"failed, so --allow-failing-tests cannot name what to leave out.{where}"
