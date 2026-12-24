@@ -60,7 +60,13 @@ from gdmutant.engine.loop import run as _run
 from gdmutant.engine.loop import run_paths as _run_paths
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.operators import CATALOG, TableOperator
-from gdmutant.engine.runner import CompileFailed, ReportedSuite, SuiteResult, SuiteTimeout
+from gdmutant.engine.runner import (
+    CompileFailed,
+    ReportedSuite,
+    SuiteOverMemory,
+    SuiteResult,
+    SuiteTimeout,
+)
 from gdmutant.engine.spans import Span
 
 
@@ -286,6 +292,32 @@ def test_baseline_failure_message_includes_suite_detail(tmp_path: Path) -> None:
 
     with pytest.raises(BaselineFailed, match=r"boom"):
         run(str(tmp_path), path, src, DetailRunner())
+
+
+@pytest.mark.parametrize("detail", ["", "boom"])
+def test_baseline_failure_names_the_failing_test_files(tmp_path: Path, detail: str) -> None:
+    # A runner with a report knows which files failed, so the message says so: each file once, the
+    # passing ones left out, and a long list cut short. A runner's own words come instead of it.
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    suites = [ReportedSuite("ok", tests=1, file="res://test/ok.gd")]
+    for number in range(12):
+        file = f"res://test/t{number:02}.gd"
+        suites += [ReportedSuite(f"t{number}", tests=1, failures=1, file=file)] * 2
+
+    @dataclass
+    class ReportingRunner:
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            return SuiteResult(tests=25, failures=24, errors=0, suites=tuple(suites), detail=detail)
+
+    with pytest.raises(BaselineFailed) as caught:
+        run(str(tmp_path), path, src, ReportingRunner())
+    shown = ", ".join(f"res://test/t{number:02}.gd" for number in range(10))
+    named = f". Failing test files in its report: {shown} and 2 more."
+    assert str(caught.value) == (
+        f"the unmutated test suite failed for {str(tmp_path)!r}"
+        f"{':' + chr(10) + detail if detail else named}"
+    )
 
 
 def test_a_zero_test_baseline_is_refused(tmp_path: Path) -> None:
@@ -3785,3 +3817,45 @@ def test_ctrl_c_while_releasing_the_copies_still_lets_commands_run_again(
             jobs=2,
         )
     assert allowed == [True], "every later run would refuse to start any command"
+
+
+@dataclass
+class MemoryRunner:
+    """A runner that can hold a run to a memory limit. Records the limit each run was given; the
+    unmutated suite uses `peak` bytes, and every mutant is stopped for its memory."""
+
+    peak: int
+    memory_limit: int | None = 1  # left over from an earlier run
+    limits: list[int | None] = field(default_factory=list)
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        self.limits.append(self.memory_limit)
+        if len(self.limits) == 1:
+            return SuiteResult(tests=1, failures=0, errors=0, peak_memory=self.peak)
+        raise SuiteOverMemory(3 << 30, self.memory_limit or 0, timeout or 0.0)
+
+
+@pytest.mark.parametrize(
+    ("peak", "limit"),
+    [(0, 2 << 30), (512 << 20, 2 << 30), ((512 << 20) + 1, (2 << 30) + 4), (1 << 30, 4 << 30)],
+)
+@pytest.mark.parametrize("whole_paths", [False, True])
+def test_a_mutant_may_use_four_times_the_baseline_s_memory_and_at_least_2_gib(
+    tmp_path: Path, peak: int, limit: int, whole_paths: bool
+) -> None:
+    src, path = _one_mutant(tmp_path)
+    runner = MemoryRunner(peak)
+    if whole_paths:
+        run_paths(str(tmp_path), {path: src}, runner)
+    else:
+        run(str(tmp_path), path, src, runner)
+    assert runner.limits == [None, limit]  # and the one mutant ran once: no second, longer run
+
+
+def test_a_mutant_stopped_for_its_memory_is_a_timeout_that_says_so(tmp_path: Path) -> None:
+    src, path = _one_mutant(tmp_path)
+    [outcome] = run(str(tmp_path), path, src, MemoryRunner(0)).outcomes
+    assert outcome.verdict is Verdict.TIMEOUT
+    assert not outcome.over_budget
+    assert outcome.error is not None
+    assert outcome.error.startswith("Stopped at 3.0 GiB of memory.")

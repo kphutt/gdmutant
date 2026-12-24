@@ -2,6 +2,7 @@
 
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -374,6 +375,7 @@ def test_the_import_warm_up_ignores_its_exit_code_and_goes_through_run_bounded(
     # routinely exits non-zero on benign chatter, so that exit code must not abort the run.
     report = _report(tmp_path)
     bounded: list[list[str]] = []
+    limits: list[int | None] = []
 
     def fake_bounded(
         command: list[str],
@@ -381,21 +383,25 @@ def test_the_import_warm_up_ignores_its_exit_code_and_goes_through_run_bounded(
         timeout: float,
         watch: Sequence[str] = (),
         lines: LineReaders | None = None,
+        memory_limit: int | None = None,
     ) -> BoundedOutput:
         bounded.append(command)
+        limits.append(memory_limit)
         if "--import" in command:
             return bounded_output(1, "import chatter", "", watch, lines)
         report.write_text('<testsuite tests="1" failures="0"/>', encoding="utf-8")
-        return bounded_output(0, "", "", watch, lines)
+        return replace(bounded_output(0, "", "", watch, lines), peak_memory=7)
 
     def no_run(*args: object, **kwargs: object) -> None:
         raise AssertionError("Godot was started without run_bounded")
 
     monkeypatch.setattr(runner_mod.subprocess, "run", no_run)
     monkeypatch.setattr(runner_mod, "run_bounded", fake_bounded)
-    result = GdUnit4Runner(godot="godot4").run(str(tmp_path))
+    result = GdUnit4Runner(godot="godot4", memory_limit=99).run(str(tmp_path))
     assert "--import" in bounded[0]
     assert (result.tests, result.failed) == (1, False)
+    assert limits == [None, 99]  # the import is the project's own work, so it has no limit
+    assert result.peak_memory == 7
 
 
 def test_run_survives_a_slow_import_warm_up(
