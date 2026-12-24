@@ -1469,7 +1469,7 @@ def test_a_dry_run_prints_each_write_a_real_run_would_send(
 
 
 @pytest.mark.parametrize(
-    ("code", "expected"), [(0, (True, "answer")), (1, (False, "answer")), (-1, (False, "answer"))]
+    ("code", "expected"), [(0, (True, "answer")), (1, (False, "noise")), (-1, (False, "noise"))]
 )
 def test_gh_reports_success_only_for_exit_code_zero(
     monkeypatch: pytest.MonkeyPatch, code: int, expected: tuple[bool, str]
@@ -1484,10 +1484,25 @@ def test_gh_reports_success_only_for_exit_code_zero(
     assert harden_github._gh(["api", "x"], stdin="body") == expected
 
 
-def test_gh_falls_back_to_the_error_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    failed = subprocess.CompletedProcess(["gh"], 1, "", "HTTP 403\n")
-    monkeypatch.setattr(harden_github.subprocess, "run", lambda *_a, **_k: failed)
-    assert harden_github._gh(["api", "x"]) == (False, "HTTP 403")
+@pytest.mark.parametrize(
+    ("code", "stdout", "stderr", "expected"),
+    [
+        (0, "", "text\n", (True, "text")),
+        (1, "", "gh: HTTP 403\n", (False, "gh: HTTP 403")),
+        (1, "text\n", "", (False, "text")),
+        (1, "<html>\n<h1>502</h1>\n", "gh: HTTP 502\n", (False, "gh: HTTP 502")),
+    ],
+)
+def test_gh_returns_the_reason_of_a_failure_and_falls_back_to_the_other_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    stdout: str,
+    stderr: str,
+    expected: tuple[bool, str],
+) -> None:
+    done = subprocess.CompletedProcess(["gh"], code, stdout, stderr)
+    monkeypatch.setattr(harden_github.subprocess, "run", lambda *_a, **_k: done)
+    assert harden_github._gh(["api", "x"]) == expected
 
 
 @pytest.mark.parametrize("unread", ["/environments/pypi", "/pypi/deployment-branch-policies"])
@@ -1589,7 +1604,7 @@ def test_a_run_that_cannot_read_an_environment_says_why(
 
 
 @pytest.mark.parametrize(
-    ("answer", "shown"), [("HTTP 403\nmore", "         gh: HTTP 403\n"), ("", "")]
+    ("answer", "shown"), [("gh: HTTP 403\nmore", "         gh: HTTP 403\n"), ("", "")]
 )
 def test_a_refused_write_says_what_github_answered(
     monkeypatch: pytest.MonkeyPatch,

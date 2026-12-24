@@ -146,7 +146,7 @@ def _log(msg: str) -> None:
 
 
 def _gh(args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
-    """Run ``gh <args>``; return (succeeded, combined output).
+    """Run ``gh <args>``; return (succeeded, the answer or the reason it failed).
 
     Never raises: a failed setting is reported (a warn), not fatal — matching the old script's
     ``set -uo pipefail`` (no ``-e``), which applied each setting independently.
@@ -154,7 +154,10 @@ def _gh(args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
     result = subprocess.run(
         ["gh", *args], input=stdin, capture_output=True, encoding="utf-8", errors="replace"
     )
-    return result.returncode == 0, (result.stdout or result.stderr).strip()
+    if result.returncode == 0:
+        return True, (result.stdout or result.stderr).strip()
+    # On a failure `gh` puts the response body on stdout and its own one-line reason on stderr.
+    return False, (result.stderr or result.stdout).strip()
 
 
 def _first_line(out: str) -> str:
@@ -943,7 +946,7 @@ def _apply(
     else:
         _warn(on_fail)
         if out:
-            print(f"         gh: {_first_line(out)}")
+            print(f"         {_first_line(out)}")
     return succeeded
 
 
