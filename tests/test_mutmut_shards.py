@@ -2134,17 +2134,27 @@ def test_drift_verify_counts_each_outcome_and_names_the_first_with_no_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    real, false, late, none_a, none_b = (f"{F}__mutmut_{i}" for i in range(5))
-    swept = dict.fromkeys((real, false, none_a, none_b), "killed") | {late: "timeout"}
-    retest = {real: 1, false: 0, late: 0, none_a: None, none_b: None}
+    real, false_a, false_b, late_a, late_b, none_a, none_b = (f"{F}__mutmut_{i}" for i in range(7))
+    timeouts = {late_a: "timeout", late_b: "timeout"}
+    swept = dict.fromkeys((real, false_a, false_b, none_a, none_b), "killed") | timeouts
+    retest = {real: 1, none_a: None, none_b: None}
+    retest |= dict.fromkeys((false_a, false_b, late_a, late_b), 0)
     assert _verify(tmp_path, swept, retest) == 1
     out = capsys.readouterr().out
+    # Two of each, so a loop that stops after the first shows.
+    for name in (false_a, false_b):
+        assert f"::error::{name}: the sweep reported it killed, a fresh re-test says it s" in out
+    for name in (late_a, late_b):
+        assert f"sweep said timeout, fresh re-test survives: `{name}`" in out
+        assert _merged_codes(tmp_path)[name] == 0
+    assert json.loads((tmp_path / "lost.unconfirmed.json").read_text()) == timeouts
+    assert out.count("- re-tested `") == 7
     assert f"::error::2 lost survivor(s) got no verdict in the re-test, e.g. {none_a}\n" in out
     assert (
-        "5 re-tested; 1 still do not survive (real changes); 1 killed but survive (GM-10); "
-        "1 unconfirmed timeout(s) or other verdicts scored as survived; 2 without a verdict."
+        "7 re-tested; 1 still do not survive (real changes); 2 killed but survive (GM-10); "
+        "2 unconfirmed timeout(s) or other verdicts scored as survived; 2 without a verdict."
     ) in out
-    assert "::error::1 mutant(s) the sweep called killed survive in a fresh process: " in out
+    assert "::error::2 mutant(s) the sweep called killed survive in a fresh process: " in out
     absent = tmp_path / "absent.txt"
     assert shards.cmd_drift_verify(tmp_path, absent, tmp_path) == 1
     assert capsys.readouterr().out == (
@@ -2152,15 +2162,21 @@ def test_drift_verify_counts_each_outcome_and_names_the_first_with_no_verdict(
     )
 
 
-def test_drift_counts_only_kills_of_new_mutants_as_uncompared(
+def test_drift_lists_every_lost_survivor_and_counts_the_new_kills(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    names = [f"{F}__mutmut_{i}" for i in range(5)]
-    classes = dict(zip(names, ["survived", "killed", "new", "new", "new"], strict=True))
-    codes = dict(zip(names, [0, 1, 1, 1, 0], strict=True))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    names = [f"{F}__mutmut_{i}" for i in range(7)]
+    old = ["survived", "killed", "new", "new", "new", "survived", "survived"]
+    classes = dict(zip(names, old, strict=True))
+    codes = dict(zip(names, [0, 1, 1, 1, 0, 1, 36], strict=True))
     plan_dir = _drift_tree(tmp_path, _drift_plan(classes), codes)
     assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
+    # Every lost survivor is listed, not only the first: the re-test reads this file.
+    assert (tmp_path / "lost.txt").read_text() == f"{names[5]}\n{names[6]}\n"
+    swept = json.loads((tmp_path / "lost.json").read_text())
+    assert swept == {names[5]: "killed", names[6]: "timeout"}
+    assert (tmp_path / "out").read_text() == "lost=2\n"
     assert "2 mutants with no last verdict were killed" in capsys.readouterr().out
     assert shards.cmd_drift(tmp_path / "gone", tmp_path, tmp_path / "lost.txt") == 1
     assert capsys.readouterr().out == "::error::no readable plan to check\n"
