@@ -525,7 +525,7 @@ def _cold_import_notice(project_dir: str) -> str | None:
 
 
 def _report_baseline_failure(
-    error: BaselineFailed, project_dir: str, runner: Runner, offer_allow_failing: bool = False
+    error: BaselineFailed, project_dir: str, runner: Runner, offer_allow_failing: bool
 ) -> int:
     """Print the most actionable message for a `BaselineFailed` and return the exit code: 2 for a
     *setup* error (missing runner binary, or a GdUnit4 project with no addon), else 1 for a
@@ -1264,7 +1264,7 @@ def save_baseline(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, False)
     try:
         write_saved_baseline(
             path,

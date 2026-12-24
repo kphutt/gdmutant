@@ -180,6 +180,12 @@ def test_part_5_each_setting(tmp_path: Path, setting: str, value: object) -> Non
     assert _key(root, settings=_settings(root, **{setting: value})) != _key(root)
 
 
+def test_part_5_failing_tests_is_recorded_as_true_or_false(tmp_path: Path) -> None:
+    name = "allow-failing-tests"
+    assert _settings(tmp_path)[name] == "false"
+    assert _settings(tmp_path, allow_failing_tests=True)[name] == "true"
+
+
 def test_part_5_excluded_tests(tmp_path: Path) -> None:
     root = _project(tmp_path)
     settings = {**_settings(root), "exclude-tests": '["tests/test_other.gd"]'}

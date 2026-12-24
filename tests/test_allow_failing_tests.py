@@ -236,7 +236,10 @@ def test_cli_without_the_flag_refuses_a_red_baseline(
     ],
 )
 def test_cli_refuses_the_flag_with_what_the_adr_names(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: list[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
 ) -> None:
     path = tmp_path / "f.gd"
     path.write_text(SRC, encoding="utf-8")
@@ -245,6 +248,12 @@ def test_cli_refuses_the_flag_with_what_the_adr_names(
     if extra[0] == "--runner":
         base = ["run", str(path), "--project", str(tmp_path)]
     assert main([*base, *extra, "--allow-failing-tests"]) == 2
+    named = {
+        "--runner": "--runner command (an exit code has no per-test names)",
+        "--coverage-analysis": "--coverage-analysis other than off",
+    }.get(extra[0], extra[0])
+    said = f"error: --allow-failing-tests cannot be combined with {named}\n"
+    assert said in capsys.readouterr().err.splitlines(keepends=True)
 
 
 def test_the_config_key_turns_it_on_and_the_negative_flag_turns_it_off(
@@ -406,7 +415,7 @@ def test_the_warning_for_many_files_is_in_their_one_summary(tmp_path: Path) -> N
     assert "using 1 of 3 tests" in console_summary(both)
 
 
-HINT = "pass --allow-failing-tests."
+HINT = "To run anyway and leave the failing tests out, pass --allow-failing-tests.\n"
 
 
 @pytest.mark.parametrize("runner", ["gdunit4", "gut"])
@@ -424,7 +433,7 @@ def test_a_refused_red_baseline_names_the_flag(
     other.write_text(SRC, encoding="utf-8")
     for sources in ([str(path)], [str(path), str(other)]):
         assert main(["run", *sources, "--project", str(tmp_path), "--runner", runner]) == 1
-        assert HINT in capsys.readouterr().err
+        assert HINT in capsys.readouterr().err.splitlines(keepends=True)
 
 
 @pytest.mark.parametrize(
@@ -471,16 +480,20 @@ def test_the_reports_list_the_left_out_tests(tmp_path: Path) -> None:
     report = stryker_report(result, "f.gd", SRC, "gdscript")
     where = ["res://test/a/SuiteA.gd", "SuiteA"]
     assert report["config"] == {"knownFailingTests": [[*where, "b"], [*where, "z<"]]}
+    file = "res://test/a/SuiteA.gd :: SuiteA"
+    section = (
+        "<details><summary>Known failing tests (2): left out of every verdict</summary>"
+        f"<ul><li>{file} :: b</li><li>{file} :: z&lt;</li></ul></details>"
+    )
     page = html_report(report)
-    assert "Known failing tests (2)" in page
-    assert "<li>res://test/a/SuiteA.gd :: SuiteA :: z&lt;</li>" in page
+    assert f'  </div>\n  {section}\n  <div class="head" id="head">' in page
 
 
 def test_a_green_baseline_adds_nothing_to_the_reports(tmp_path: Path) -> None:
     _, result = sequenced(tmp_path, GREEN)
     report = stryker_report(result, "f.gd", SRC, "gdscript")
     assert "config" not in report
-    assert "Known failing tests (" not in html_report(report)
+    assert '  </div>\n  \n  <div class="head" id="head">' in html_report(report)
 
 
 def resumed(tmp_path: Path, baseline: str, allow: bool = True) -> MutationRun:
@@ -601,7 +614,9 @@ def test_a_config_value_that_is_not_true_or_false_is_refused(
     monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(tmp_path / ".gdmutant.toml"))
     (tmp_path / ".gdmutant.toml").write_text('allow-failing-tests = "yes"\n', encoding="utf-8")
     assert main(["run", "f.gd"]) == 2
-    assert "'allow-failing-tests' must be true or false" in capsys.readouterr().err
+    where = tmp_path / ".gdmutant.toml"
+    said = f"error: {where}: 'allow-failing-tests' must be true or false\n"
+    assert capsys.readouterr().err == said
 
 
 def test_a_second_unmutated_run_with_no_tests_is_refused(tmp_path: Path) -> None:
@@ -652,3 +667,224 @@ def test_a_run_names_the_left_out_tests_before_any_mutant(
         f"left out, because they already fail (2): {where} :: a, {where} :: b.\n"
         in capsys.readouterr().err
     )
+
+
+def errors(tmp_path: Path, on_mutant: str, baseline: str = BASELINE) -> str | None:
+    """Why the ``>=`` mutant's run failed, for a runner that answers it with `on_mutant`."""
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    runner = ScriptedRunner(str(path), baseline, {GREATER_EQUAL: on_mutant})
+    result = _run(str(tmp_path), str(path), SRC, runner, ADAPTER, allow_failing_tests=True)
+    return next(o.error for o in result.outcomes if o.mutant.replacement == GREATER_EQUAL)
+
+
+T_PASS = "res://test/a/SuiteA.gd :: SuiteA :: t_pass"
+
+
+@pytest.mark.parametrize(
+    ("on_mutant", "why"),
+    [
+        (xml(("t_pass", "fail"), ("t_known", "fail")), None),
+        (BASELINE, None),
+        (one_run("t_known"), "the report cannot be read per test"),
+        (
+            xml(("t_known", "fail")),
+            f"a test that passed in the baseline is missing or skipped: {T_PASS}",
+        ),
+        ("timeout", "timed out, and a known-failing test may be the one that hung"),
+    ],
+)
+def test_each_verdict_gives_its_reason(tmp_path: Path, on_mutant: str, why: str | None) -> None:
+    assert errors(tmp_path, on_mutant) == why
+
+
+def test_a_stop_for_memory_names_the_known_failing_tests_only_when_there_are_some(
+    tmp_path: Path,
+) -> None:
+    alone = errors(tmp_path, "memory", xml(("t_pass", "pass")))
+    assert alone is not None and "of memory" in alone
+    doubt = " A known-failing test may be the one that used it."
+    assert errors(tmp_path, "memory") == alone + doubt
+
+
+def test_a_hang_with_a_green_baseline_gives_no_reason(tmp_path: Path) -> None:
+    assert errors(tmp_path, "timeout", xml(("t_pass", "pass"))) is None
+
+
+RED = "the unmutated test suite for {project!r} failed, "
+
+
+@pytest.mark.parametrize(
+    ("report", "message"),
+    [
+        (
+            xml(("a", "pass"), ("a", "fail")),
+            RED + "and --allow-failing-tests cannot tell its tests apart: its report has a test "
+            "with no file, suite or name, or two tests with the same file, suite and name.",
+        ),
+        (
+            xml(("a", "pass")).replace('failures="0"', 'failures="1"'),
+            RED + "but no test in its report failed, so --allow-failing-tests cannot name what "
+            "to leave out.",
+        ),
+        (
+            xml(("a", "fail")),
+            "in the unmutated test suite for {project!r} no test passed, so nothing could catch "
+            "a mutant even with --allow-failing-tests.",
+        ),
+    ],
+)
+def test_a_refusal_says_exactly_why(tmp_path: Path, report: str, message: str) -> None:
+    with pytest.raises(BaselineFailed) as refused:
+        verdicts(tmp_path, {}, report)
+    assert str(refused.value) == message.format(project=str(tmp_path))
+
+
+def test_a_red_first_run_and_an_empty_second_are_refused_in_so_many_words(tmp_path: Path) -> None:
+    with pytest.raises(BaselineFailed) as refused:
+        sequenced(tmp_path, B_FAILS, xml())
+    assert str(refused.value) == (
+        RED.format(project=str(tmp_path)) + "and one of its two runs reported 0 tests."
+    )
+
+
+@pytest.mark.parametrize(
+    ("baselines", "end"),
+    [
+        ((GREEN, xml()), "runs on its own. This was the second run."),
+        ((xml(), GREEN), "runs on its own."),
+        ((GREEN, RuntimeError("x")), "x This was the second run that --allow-failing-tests makes."),
+    ],
+)
+def test_a_refusal_names_the_second_run_only_when_it_was_the_one(
+    tmp_path: Path, baselines: tuple[str | Exception, ...], end: str
+) -> None:
+    with pytest.raises(BaselineFailed) as refused:
+        sequenced(tmp_path, *baselines)
+    assert str(refused.value).endswith(end)
+
+
+def test_the_second_unmutated_run_is_announced(tmp_path: Path) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    said: list[str] = []
+    runner = Sequenced(str(path), [GREEN])
+    _run(
+        str(tmp_path),
+        str(path),
+        SRC,
+        runner,
+        ADAPTER,
+        progress=said.append,
+        allow_failing_tests=True,
+    )
+    first = said.index("running the unmutated (baseline) suite ...")
+    assert said[first + 1] == "running the unmutated (baseline) suite a second time ..."
+
+
+def test_nothing_is_printed_where_there_is_nothing_to_warn_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sequenced(tmp_path, B_FAILS)
+    where = "res://test/a/SuiteA.gd :: SuiteA :: b"
+    assert capsys.readouterr().err == f"left out, because they already fail (1): {where}.\n"
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_the_flag_is_offered_only_when_the_caller_asks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], many: bool
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    runner = ScriptedRunner(str(path), BASELINE)
+    if many:
+        assert cli.run_mutation_paths([str(path)], str(tmp_path), runner) == 1
+    else:
+        assert cli.run_mutation(str(path), str(tmp_path), runner) == 1
+    err = capsys.readouterr().err
+    assert "suite failed" in err
+    assert HINT not in err
+
+
+def test_the_help_says_what_the_two_flags_do(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    shown = " ".join(capsys.readouterr().out.split())
+    assert (
+        " --allow-failing-tests run even when the unmutated suite has failing tests. It runs that "
+        "suite twice, and a mutant counts as caught only when a test that passed both times now "
+        "fails; the failing tests are left out and listed (gdunit4 and gut only; default: refuse) "
+        "--no-allow-failing-tests refuse a red unmutated suite, even if .gdmutant.toml sets "
+        "allow-failing-tests --trust-config "
+    ) in shown
+
+
+def test_the_summary_opens_with_the_left_out_tests_then_the_survivors() -> None:
+    run = replace(_left_out(2), known_passing=1)
+    assert console_summary(run).startswith(
+        "Known failing tests (2): these failed before any mutation and were left out of every "
+        "verdict. They might catch some of the survivors.\n\n"
+        "  res://a.gd :: A :: t00\n  res://a.gd :: A :: t01\n\n"
+        "warning: more than half of the tests are left out because they failed: using 1 of 3 "
+        "tests.\n\nSurvivors (2):\n"
+    )
+
+
+def test_the_summary_counts_a_single_test_past_the_tenth() -> None:
+    assert "\n  and 1 more. A --json or --html report lists them all.\n" in console_summary(
+        _left_out(11)
+    )
+
+
+def test_a_run_with_no_left_out_tests_counts_no_passing_ones(tmp_path: Path) -> None:
+    _, result = sequenced(tmp_path, GREEN)
+    assert result.known_passing == 0
+    assert cli.aggregate_runs({}, CoverageAnalysis.OFF).known_passing == 0
+
+
+@pytest.mark.parametrize(
+    ("count", "blamed"),
+    [
+        (1, "1 failing test was left out. It may be the one that checks f.gd. Fix it"),
+        (3, "3 failing tests were left out. They may be the ones that check f.gd. Fix them"),
+    ],
+)
+def test_the_all_survived_warning_word_for_word(count: int, blamed: str) -> None:
+    assert all_survived_warning(_left_out(count)) == (
+        f"warning: all 2 evaluated mutants survived, and {blamed}, or pick a script that your "
+        "passing tests cover. The mutation score and exit code are unchanged."
+    )
+
+
+def test_the_parser_records_each_case_and_leaves_them_out_of_equality() -> None:
+    result = parsed(xml(("a", "pass"), ("b", "fail"), ("c", "skip")))
+    where = ("res://test/a/SuiteA.gd", "SuiteA")
+    assert result.cases == (
+        ((*where, "a"), "passed"),
+        ((*where, "b"), "failed"),
+        ((*where, "c"), "skipped"),
+    )
+    assert replace(result, cases=()) == result
+    assert SuiteResult(tests=1, failures=0, errors=0, skipped=0).cases == ()
+
+
+def test_a_test_with_no_name_at_all_cannot_be_told_apart() -> None:
+    nameless = parsed(xml(("a", "pass")).replace('testcase name="a"', "testcase"))
+    assert [case[0][2] for case in nameless.cases] == [""]
+    assert nameless.cases_unreadable
+
+
+def test_a_journal_opened_once_holds_the_baseline_line_once(tmp_path: Path) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    journal = Journal.open(str(tmp_path / "j.jsonl"), str(tmp_path), {str(path): SRC}, {}, "1")
+    failing, passing = [("f", "S", "b")], [("f", "S", "a")]
+    try:
+        for _ in range(2):
+            journal.match_baseline_tests(failing, passing)
+    finally:
+        journal.close()
+    assert sum("baseline-tests" in line for line in journal_lines(tmp_path)) == 1

@@ -1147,7 +1147,7 @@ def _baseline(
     saved: SavedBaseline | None,
     *,
     isolated: bool,
-    allow_failing: bool = False,
+    allow_failing: bool,
 ) -> tuple[TimeBudget, Baseline]:
     """Run the unmutated suite, and return the run's per-mutant time budget and its `Baseline`.
 
@@ -1398,7 +1398,7 @@ class Baseline:
     wall: float
     reported_time: float
     file_times: Mapping[str, float]
-    known: KnownTests | None = None
+    known: KnownTests | None
     peak_memory: int = 0
 
 
@@ -2357,7 +2357,7 @@ def _file_run(
     test_files: int,
     order_dependent: int,
     file_times: Mapping[str, float],
-    known: KnownTests | None = None,
+    known: KnownTests | None,
 ) -> MutationRun:
     """One file's `MutationRun` from its outcomes in generation order, after the self-check."""
     if coverage is not None:
@@ -3525,8 +3525,8 @@ def _run_one(
     mutated: str,
     runner: Runner,
     timeout: float,
-    files: tuple[str, ...] | None = None,
-    known: KnownTests | None = None,
+    files: tuple[str, ...] | None,
+    known: KnownTests | None,
 ) -> tuple[Verdict, str | None]:
     """One mutant's verdict, and why the run failed if it is `ERROR`, why it never ran if it is
     `INVALID`, or that it was stopped for its memory if it was: write it, run the suite, read the
