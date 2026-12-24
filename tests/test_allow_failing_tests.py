@@ -36,7 +36,7 @@ from gdmutant.engine.report import (
     job_summary_markdown,
     stryker_report,
 )
-from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
+from gdmutant.engine.runner import ReportedSuite, SuiteOverMemory, SuiteResult, parse_junit_xml
 
 SRC = "func f(a, b) -> bool:\n\treturn a > b and a < b\n"
 # The three mutants of SRC, told apart by what their source holds.
@@ -944,6 +944,12 @@ def test_the_parser_counts_the_failures_no_test_case_shows() -> None:
     )
     assert [one.unnamed for one in result.suites] == [2, 0, 0, 1]
     assert result.unnamed == {("p/Both.gd", "Both"): 3}
+
+
+def test_a_suite_reports_no_unnamed_failures_unless_told_and_equality_ignores_them() -> None:
+    suite = ReportedSuite(name="A", tests=1, failures=0, errors=0)
+    assert suite.unnamed == 0
+    assert replace(suite, unnamed=2) == suite
 
 
 def test_a_resume_with_other_failures_that_name_no_test_is_refused(tmp_path: Path) -> None:
