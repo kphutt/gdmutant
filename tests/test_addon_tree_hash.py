@@ -7,6 +7,7 @@ here is built from the written-out rule, not from the installer.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib
 import io
 import sys
@@ -96,8 +97,13 @@ def test_a_download_is_tried_five_times_then_says_so(
     def urlopen(request: Any) -> _Response:
         asked.append(request.full_url)
         if len(asked) <= failures:
-            kinds = (ConnectionError, TimeoutError, shared.urllib.error.URLError)
-            raise kinds[(len(asked) - 1) % 3](f"failure {len(asked)}")
+            kinds = (
+                ConnectionError,
+                TimeoutError,
+                shared.urllib.error.URLError,
+                http.client.HTTPException,
+            )
+            raise kinds[(len(asked) - 1) % 4](f"failure {len(asked)}")
         return _Response()
 
     monkeypatch.setattr(shared.urllib.request, "urlopen", urlopen)
@@ -170,6 +176,49 @@ def test_only_the_addon_is_unpacked_and_only_a_matching_one_is_installed(
         f"The archive came through the cache at {cache / 'abc.tar.gz'}: a poisoned cache fails "
         "here exactly as a tampered download does.",
     ]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
+def test_an_archive_holding_a_link_is_refused_before_it_is_unpacked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: bytes,
+    cached: bool,
+) -> None:
+    shared = _installer("_addon_install", monkeypatch)
+    archive = tmp_path / "abc.tar.gz"
+    monkeypatch.setattr(
+        shared, "_download", lambda url, dest: dest.write_bytes(archive.read_bytes())
+    )
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(_tree(tmp_path / "source"), arcname="Repo-abc/x")
+        for name in ("Repo-abc/x/one", "Repo-abc/x/two", "Repo-abc/elsewhere"):
+            entry = tarfile.TarInfo(name)
+            entry.type, entry.linkname = kind, "a.gd"
+            tar.addfile(entry)
+    code = shared.install_addon(
+        name="X",
+        version="v1",
+        sha="abc",
+        repo="o/r",
+        archive_member="Repo-abc/x",
+        dest_relpath="x",
+        tree_hash_pin="",
+        tree_hash=lambda root: pytest.fail("it was unpacked"),
+        cache_dir=tmp_path if cached else None,
+        repo_root=tmp_path / "repo",
+    )
+    assert (code, (tmp_path / "repo").exists()) == (1, False)
+    assert capsys.readouterr().err == (
+        "ERROR: the X archive holds something other than files and folders, "
+        "so it was not installed: Repo-abc/x/one, Repo-abc/x/two\n"
+    ) + (
+        f"The archive came through the cache at {archive}. Delete it to download it again.\n"
+        if cached
+        else ""
+    )
 
 
 def test_without_a_cache_a_mismatch_does_not_mention_one(
