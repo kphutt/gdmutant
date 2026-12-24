@@ -1,85 +1,108 @@
 name: Real project run
 
-# Runs gdmutant on a pinned open-source Godot project, for a figure on code it was not built
-# against. Start it with `gh workflow run real-project.yml`. The project is third-party code, so it
-# runs only on the runner and never on a pull request. tests/test_real_project.py pins this file.
+# MEASURE BRANCH ONLY, never merged. Runs the published gdmutant on one public game, the way the
+# README tells a user to. The game is third-party code: no secret, no checkout token, read-only.
+# The game's name is masked before anything else is printed.
 on:
   workflow_dispatch:
+    inputs:
+      repo: {required: true, type: string}
+      sha: {required: true, type: string}
+      dir: {required: true, type: string}
+      godot: {required: true, type: string}
+      runner: {required: true, type: string}
+      tests: {required: true, type: string}
 
-# Least privilege: contents:read lets the checkout fetch the repo. No secret is used.
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   run:
     name: Run gdmutant on a real project
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      # bitbrain/beehave, MIT, a behavior-tree addon with a GdUnit4 suite of 168 tests.
-      PROJECT_URL: https://github.com/bitbrain/beehave
-      PROJECT_SHA: fe589153fa780a3f88989578ceb5f539afffb7c2
-      # A subset of the project's own source: the composite and decorator nodes its suite covers.
-      TARGETS: project/addons/beehave/nodes/composites project/addons/beehave/nodes/decorators
+    timeout-minutes: 180
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: gdmutant
-          persist-credentials: false
+      - name: Fetch the pinned game with its name masked
+        shell: python
+        run: |
+          import json, os, re, subprocess
+          i = json.load(open(os.environ["GITHUB_EVENT_PATH"]))["inputs"]
+          owner, name = i["repo"].split("/")
+          for word in {i["repo"], owner, name, name.lower(), name.capitalize()}:
+              print(f"::add-mask::{word}", flush=True)
+          assert re.fullmatch(r"[\w.-]+/[\w.-]+", i["repo"]) and re.fullmatch(r"[0-9a-f]{40}", i["sha"])
+          git = lambda *a: subprocess.run(["git", "-C", "game", *a], check=True, capture_output=True, text=True).stdout
+          os.mkdir("game")
+          git("init", "--quiet")
+          git("fetch", "--quiet", "--depth", "1", f"https://github.com/{i['repo']}", i["sha"])
+          git("checkout", "--quiet", "--detach", "FETCH_HEAD")
+          assert git("rev-parse", "HEAD").strip() == i["sha"]
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              for k in ("runner", "tests"):
+                  assert re.fullmatch(r"[\w:/.-]+", i[k])
+                  f.write(f"{k.upper()}={i[k]}\n")
+              assert re.fullmatch(r"[\w./-]+", i["dir"]) and ".." not in i["dir"]
+              f.write(f"PROJECT={os.path.normpath('game/' + i['dir'])}\n")
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.11.28"
-
       - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
         with:
-          version: 4.7.2
+          version: ${{ inputs.godot }}
           use-dotnet: false
-          cache: true
+          cache: false
 
-      # Fetches the one pinned commit and fails unless HEAD is that commit.
-      - name: Clone the pinned project
+      - name: Install the published gdmutant
         run: |
-          git init --quiet project
-          git -C project fetch --quiet --depth 1 "$PROJECT_URL" "$PROJECT_SHA"
-          git -C project checkout --quiet --detach FETCH_HEAD
-          test "$(git -C project rev-parse HEAD)" = "$PROJECT_SHA"
+          pip install --quiet 'gdmutant==0.1.*'
+          gdmutant --version
 
-      # The project's own copy of GdUnit4 is swapped for the one gdmutant pins and hash-checks.
-      - name: Install GdUnit4 and gdmutant
+      # The rule: of the game's own scripts that a test file names (by path or class name), the one
+      # with the most mutants up to 60, else the smallest.
+      - name: Pick the script
+        shell: python
         run: |
-          python gdmutant/scripts/install_gdunit4.py
-          rm -rf project/addons/gdUnit4
-          cp -r gdmutant/corpus/addons/gdUnit4 project/addons/gdUnit4
-          uv sync --frozen --no-dev --project gdmutant
-          echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
+          import os, re, subprocess
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          root = Path(os.environ["PROJECT"])
+          tests = root / os.environ["TESTS"].removeprefix("res://")
+          text = "\n".join(p.read_text("utf-8", "replace") for p in sorted(tests.rglob("*.gd")))
+          words, paths = set(re.findall(r"\w+", text)), set(re.findall(r"res://[^\"']+\.gd", text))
+          named = []
+          for p in sorted(root.rglob("*.gd")):
+              rel = p.relative_to(root)
+              if rel.parts[0] in ("addons", "test", "tests") or any(x.startswith(".") for x in rel.parts):
+                  continue
+              m = re.search(r"^class_name\s+(\w+)", p.read_text("utf-8", "replace"), re.M)
+              if f"res://{rel.as_posix()}" in paths or (m and m[1] in words):
+                  named.append(p)
+          def count(p):
+              r = subprocess.run(["gdmutant", "run", str(p), "--dry-run"], capture_output=True, text=True)
+              m = re.search(r"(\d+) mutants?\b", r.stdout + r.stderr)
+              return (int(m[1]) if m and r.returncode == 0 else 0, p.as_posix())
+          with ThreadPoolExecutor(4) as pool:
+              counts = sorted(c for c in pool.map(count, named) if c[0])
+          fit = [c for c in counts if c[0] <= 60]
+          pick = max(fit, key=lambda c: c[0]) if fit else counts[0]
+          print(len(named), "scripts named by a test,", len(counts), "with mutants; picked", pick)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SCRIPT={pick[1]}\n")
 
-      # TARGETS is unquoted on purpose, so each directory is its own argument.
-      - name: Run gdmutant
+      # The README's command. Nothing is set up first, so the first thing that goes wrong shows here.
+      - name: Run gdmutant as the README says
         run: |
           start=$(date +%s)
-          gdmutant run $TARGETS --project project --runner gdunit4 --jobs auto --coverage-analysis per-file --json report.json --report step-summary
-          echo "WALL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          code=0
+          timeout 9000 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --json report.json || code=$?
+          echo "RESULT exit $code after $(( $(date +%s) - start )) s"
+          python -c "import json,collections as c; r=json.load(open('report.json')); print('STATUS', dict(c.Counter(m['status'] for f in r['files'].values() for m in f['mutants'])))" || true
+          exit "$code"
 
-      # Eight runs from 2026-12-11 to 2026-12-23 (UTC), seven on main and one on v0.1.11, took 1.47 to
-      # 1.58 s per mutant that ran. 1.7 leaves 8% above the slowest of them for a slower runner.
-      - name: Record the figures
+      # Only for naming the cause of a stop.
+      - name: Does Godot import it on its own?
+        if: ${{ failure() }}
         run: |
-          echo "Project: $PROJECT_URL at $PROJECT_SHA" >> "$GITHUB_STEP_SUMMARY"
-          python gdmutant/scripts/real_project_summary.py report.json "$WALL_SECONDS" $TARGETS --max-seconds-per-mutant 1.7 >> "$GITHUB_STEP_SUMMARY"
-
-      # A run over the time limit still keeps its report.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: real-project-report
-          path: report.json
-          if-no-files-found: error
+          timeout 900 godot --headless --path "$PROJECT" --import > import.log 2>&1 || echo "IMPORT exit $?"
+          tail -n 60 import.log
