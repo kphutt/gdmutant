@@ -1,0 +1,120 @@
+name: Real project run
+
+# MEASURE BRANCH ONLY, never merged. Runs one unreleased commit of gdmutant on one public game,
+# with --allow-failing-tests. The game is third-party code: no secret, no checkout token, read-only.
+# The game's name is masked before anything else is printed.
+on:
+  workflow_dispatch:
+    inputs:
+      repo: {required: true, type: string}
+      sha: {required: true, type: string}
+      dir: {required: true, type: string}
+      godot: {required: true, type: string}
+      runner: {required: true, type: string}
+      tests: {required: true, type: string}
+
+permissions: {}
+
+jobs:
+  run:
+    name: Run gdmutant on a real project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Fetch the pinned game with its name masked
+        shell: python
+        run: |
+          import json, os, re, subprocess
+          i = json.load(open(os.environ["GITHUB_EVENT_PATH"]))["inputs"]
+          owner, name = i["repo"].split("/")
+          for word in {i["repo"], owner, name, name.lower(), name.capitalize()}:
+              print(f"::add-mask::{word}", flush=True)
+          assert re.fullmatch(r"[\w.-]+/[\w.-]+", i["repo"]) and re.fullmatch(r"[0-9a-f]{40}", i["sha"])
+          git = lambda *a: subprocess.run(["git", "-C", "game", *a], check=True, capture_output=True, text=True).stdout
+          os.mkdir("game")
+          git("init", "--quiet")
+          git("fetch", "--quiet", "--depth", "1", f"https://github.com/{i['repo']}", i["sha"])
+          git("checkout", "--quiet", "--detach", "FETCH_HEAD")
+          assert git("rev-parse", "HEAD").strip() == i["sha"]
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              for k in ("runner", "tests"):
+                  assert re.fullmatch(r"[\w:/.-]+", i[k])
+                  f.write(f"{k.upper()}={i[k]}\n")
+              assert re.fullmatch(r"[\w./-]+", i["dir"]) and ".." not in i["dir"]
+              f.write(f"PROJECT={os.path.normpath('game/' + i['dir'])}\n")
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: ${{ inputs.godot }}
+          use-dotnet: false
+          cache: false
+
+      - name: Install the unreleased gdmutant
+        run: |
+          pip install --quiet 'git+https://github.com/kphutt/gdmutant@fae1e2bc40a59f359f84b66ba63066701ee9f5ae'
+          gdmutant --version
+
+      # The rule: of the game's own scripts that a test file names (by path or class name), the one
+      # with the most mutants up to 60, else the smallest.
+      - name: Pick the script
+        shell: python
+        run: |
+          import os, re, subprocess
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          root = Path(os.environ["PROJECT"])
+          tests = root / os.environ["TESTS"].removeprefix("res://")
+          text = "\n".join(p.read_text("utf-8", "replace") for p in sorted(tests.rglob("*.gd")))
+          words, paths = set(re.findall(r"\w+", text)), set(re.findall(r"res://[^\"']+\.gd", text))
+          named = []
+          for p in sorted(root.rglob("*.gd")):
+              rel = p.relative_to(root)
+              if rel.parts[0] in ("addons", "test", "tests") or any(x.startswith(".") for x in rel.parts):
+                  continue
+              m = re.search(r"^class_name\s+(\w+)", p.read_text("utf-8", "replace"), re.M)
+              if f"res://{rel.as_posix()}" in paths or (m and m[1] in words):
+                  named.append(p)
+          def count(p):
+              r = subprocess.run(["gdmutant", "run", str(p), "--dry-run"], capture_output=True, text=True)
+              m = re.search(r"(\d+) mutants?\b", r.stdout + r.stderr)
+              return (int(m[1]) if m and r.returncode == 0 else 0, p.as_posix())
+          with ThreadPoolExecutor(4) as pool:
+              counts = sorted(c for c in pool.map(count, named) if c[0])
+          fit = [c for c in counts if c[0] <= 60]
+          pick = max(fit, key=lambda c: c[0]) if fit else counts[0]
+          print(len(named), "scripts named by a test,", len(counts), "with mutants; picked", pick)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SCRIPT={pick[1]}\n")
+
+      # The README's command. Nothing is set up first, so the first thing that goes wrong shows here.
+      - name: Run gdmutant with the option
+        run: |
+          start=$(date +%s)
+          code=0
+          timeout 18000 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --allow-failing-tests --json report.json || code=$?
+          echo "RESULT exit $code after $(( $(date +%s) - start )) s"
+          python -c "import json,collections as c; r=json.load(open('report.json')); print('STATUS', dict(c.Counter(m['status'] for f in r['files'].values() for m in f['mutants']))); k=r.get('config',{}).get('knownFailingTests',[]); print('LEFT OUT', len(k)); [print('LEFT', t) for t in k]" || true
+          exit "$code"
+
+      # Only for naming the cause of a stop.
+      - name: Does Godot import it on its own?
+        if: ${{ failure() }}
+        run: |
+          timeout 900 godot --headless --path "$PROJECT" --import > import.log 2>&1 || echo "IMPORT exit $?"
+          tail -n 60 import.log
+
+      - name: Do the game's tests pass on their own?
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$RUNNER" = gut ]; then
+            timeout 1800 godot --headless --path "$PROJECT" -s res://addons/gut/gut_cmdln.gd -gdir="$TESTS" -ginclude_subdirs -gexit > tests.log 2>&1 || echo "TESTS exit $?"
+          else
+            timeout 1800 godot --headless --path "$PROJECT" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a "$TESTS" > tests.log 2>&1 || echo "TESTS exit $?"
+          fi
+          sed -i 's/\x1b\[[0-9;]*m//g' tests.log
+          echo "--- failures"; grep -nE "\[Failed\]|\[Risky\]|FAILED|SCRIPT ERROR|Parse Error|ERROR: Failed" tests.log | head -n 120 || true
+          echo "--- end"; tail -n 60 tests.log
