@@ -231,7 +231,12 @@ jobs:
   # Generates every mutant and collects mutmut's stats (which tests reach which function, and how
   # long each takes) once, so no shard pays for that again, then lists the mutants and splits them.
   plan:
-    name: Mutation sweep — plan the shards
+    name: Mutation sweep — plan the shards ${{ matrix.kind }} ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [plain, sample, nowatch]
+        n: [1, 2, 3, 4]
     needs: mutation
     if: needs.mutation.outputs.run_full == 'true'
     runs-on: ubuntu-24.04
@@ -273,7 +278,7 @@ jobs:
         # stats, and then stops with "Filtered for specific mutants, but nothing matches" before it
         # tests anything. That stop is expected here; anything else is not.
         run: |
-          export PEAK_LOG="$PWD/peaks.txt"
+          export PEAK_LOG="$PWD/peaks.txt" PEAK_KIND="${{ matrix.kind }}"
           uv run mutmut run "gdmutant.__no_such_mutant__" 2>&1 | tee mutmut-plan.log || true
           cat peaks.txt
           exit 1

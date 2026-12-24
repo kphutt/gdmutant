@@ -794,7 +794,7 @@ def _wait_bounded(
     readers: list[threading.Thread] = []
     deadline = time.monotonic() + timeout
     try:
-        if os.environ.get("PEAK_KIND") != "off":
+        if os.environ.get("PEAK_KIND") != "nowatch":
             memory.start()
         for stream, pipe in zip(streams, (process.stdout, process.stderr), strict=True):
             reader = threading.Thread(target=stream.drain, args=(pipe,), daemon=True)

@@ -614,36 +614,47 @@ def peak_traced_bytes[T](run: Callable[[], T]) -> tuple[T, int]:
     while (tracer := coverage.Coverage.current()) is not None:
         tracer.stop()
         tracers.append(tracer)
+    import gc
     import threading
     import time
 
+    kind = os.environ.get("PEAK_KIND", "plain")
     done = threading.Event()
-    before = [t.name for t in threading.enumerate()]
-    lines = []
+    lines: list[str] = []
+    collections: list[str] = []
 
-    def sample():
-        while not done.is_set():
-            if tracemalloc.get_traced_memory()[0] > 2_500_000:
-                snap = tracemalloc.take_snapshot()
-                lines.append(f"threads {before}")
-                for stat in snap.statistics("traceback")[:8]:
-                    lines.append(f"  {stat.size} bytes in {stat.count}")
-                    lines.extend("      " + row for row in stat.traceback.format()[-12:])
+    def sample() -> None:
+        while not done.wait(0.005):
+            if tracemalloc.get_traced_memory()[0] > 2_000_000:
+                for stat in tracemalloc.take_snapshot().statistics("lineno")[:10]:
+                    lines.append(f"  {stat}")
                 return
-            time.sleep(0.0005)
 
+    def collected(phase: str, info: dict[str, int]) -> None:
+        if phase == "stop":
+            size = tracemalloc.get_traced_memory()[0]
+            collections.append(f"g{info['generation']}:{info['collected']}@{size}")
+
+    before = [t.name for t in threading.enumerate()]
     sampler = threading.Thread(target=sample, daemon=True)
-    tracemalloc.start(6)
-    sampler.start()
+    gc.callbacks.append(collected)
+    began = time.monotonic()
+    tracemalloc.start()
     try:
+        if kind == "sample":
+            sampler.start()
         result = run()
-        peak = tracemalloc.get_traced_memory()[1]
+        size, peak = tracemalloc.get_traced_memory()
         done.set()
-        sampler.join()
+        gc.callbacks.remove(collected)
+        took = time.monotonic() - began
         log = os.environ.get("PEAK_LOG")
         if log:
+            after = [t.name for t in threading.enumerate()]
+            head = f"PEAK {peak} end {size} {kind} {took:.2f}s gc {gc.isenabled()} {gc.get_count()}"
+            rows = [head, f"  before {before}", f"  after {after}", f"  {collections[:40]}", *lines]
             with open(log, "a", encoding="utf-8") as out:
-                out.write("\n".join([f"PEAK {peak} {os.environ.get('PEAK_KIND')}", *lines]) + "\n")
+                out.write("\n".join(rows) + "\n")
         return result, peak
     finally:
         tracemalloc.stop()

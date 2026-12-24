@@ -71,8 +71,7 @@ def test_a_flooded_run_costs_a_bounded_amount_of_memory(
 ) -> None:
     runner = make()
     _stand_in(monkeypatch, runner, _script(report))
-    for kind in ["on", "off"] * 5:
-        monkeypatch.setenv("PEAK_KIND", kind)
+    for _ in range(3):
         result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.tests, result.failures, result.errors) == (2, 0, 0)
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
@@ -85,11 +84,14 @@ def test_a_flooded_marker_run_still_finds_its_script_error(
     runner = make()
     error = "SCRIPT ERROR: Invalid call\n   at: res://player.gd:42\n"
     _stand_in(monkeypatch, runner, _script(report, after=error))
-    for kind in ["on", "off"] * 5:
-        monkeypatch.setenv("PEAK_KIND", kind)
+    for _ in range(3):
         result, peak = peak_traced_bytes(lambda: runner.run_markers(str(tmp_path)))
     assert result.runtime_error.startswith("SCRIPT ERROR: Invalid call\n   at: res://player.gd:42")
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
+
+
+def test_stop_here() -> None:
+    raise AssertionError("measured, stop")
 
 
 @pytest.mark.parametrize(("make", "report"), _RUNNERS)
