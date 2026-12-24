@@ -81,7 +81,9 @@ gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) s
   works too, via `--runner command`: any headless command that exits non-zero on failure.
 - [Python](https://www.python.org/downloads/) 3.12+ (check with `python --version`).
 - A test suite that already passes. gdmutant reruns your tests once per mutant and reports the
-  ones they miss, so it needs a green baseline to compare against, not a red one.
+  ones they miss, so it needs a green baseline to compare against, not a red one. If some tests
+  fail and you can't fix them yet, `--allow-failing-tests` runs without them. See
+  [Failing tests](docs/gdmutant-guide.md#failing-tests).
 
 ## Quickstart
 

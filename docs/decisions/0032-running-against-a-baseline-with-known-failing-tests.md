@@ -7,7 +7,7 @@ created: 2026-12-11
 # Running against a baseline with known failing tests
 
 ## Status
-Accepted, not built yet. GM-45 builds it. It amends FG-3.3 for the two JUnit runners, behind an
+Accepted, and built with the changes in the [2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning). It amends FG-3.3 for the two JUnit runners, behind an
 opt-in. Without the opt-in nothing changes.
 
 ## Context
@@ -172,3 +172,7 @@ against the old ones. So is a journal with mutant verdicts and no such line, or 
   and in the summary: "using X of Y tests".
 - A mutant stopped for its memory (ADR-0033) is `ERROR` while a known-failing test exists, for the
   same reason as a timeout: that test may be the one that used it.
+- The start of the run names the left-out tests too. There and in the summary, gdmutant names ten and
+  counts the rest, because one public game had 339. The JSON and HTML reports list them all.
+- When every mutant survives, the warning says the left-out tests may be the ones that check the
+  script.

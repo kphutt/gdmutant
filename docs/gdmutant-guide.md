@@ -19,6 +19,7 @@ gdmutant's own source, not how to run it.
   - [Invoke](#invoke)
     - [Runner selection](#runner-selection)
     - [Scoping a run](#scoping-a-run)
+    - [Failing tests](#failing-tests)
     - [Splitting a run across machines](#splitting-a-run-across-machines)
     - [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices)
     - [Merging the slices' reports](#merging-the-slices-reports)
@@ -87,6 +88,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--load-baseline <file>` | off | Take the coverage map from a file `--save-baseline` wrote, instead of running the marker runs. The baseline still runs and must pass. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
 | `--exclude <glob>` | *(none)* | Skip matching files when expanding a directory (repeatable). |
 | `--exclude-tests <entry>` | *(none)* | Leave a test out of every run, as gdUnit4's `-i` takes it: a suite name, any part of a suite's `res://` path, or `suite:test` for one test (repeatable; `--runner gdunit4` only). |
+| `--allow-failing-tests` / `--no-allow-failing-tests` | refuse | Run even when some of your tests already fail. Those tests are left out and listed. See [Failing tests](#failing-tests). |
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
@@ -138,6 +140,35 @@ path inside `--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnos
   `gdmutant example` (a separate subcommand that writes a small bundled demo file,
   `gdmutant-hello-world.gd`, to try things on without a project of your own) followed by
   `gdmutant run gdmutant-hello-world.gd --dry-run` shows the shape on that file.
+
+#### Failing tests
+
+gdmutant refuses to run when your unmutated suite fails. A test that already fails would seem to
+catch every mutant. If you can't fix the tests yet, pass `--allow-failing-tests`. In the project
+config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT.
+
+- gdmutant runs the unmutated suite twice. A test that fails either time is left out of every
+  verdict. A mutant counts as caught only when a test that passed both times now fails.
+- The start of the run and the summary name up to ten of the left-out tests. A `--json` or `--html`
+  report lists them all.
+- A mutant ends as `error`, not caught, when a test that passed before is now skipped or missing.
+- While some tests are left out, a mutant that hangs or uses too much memory also ends as `error`.
+  A left-out test may be the one that hung.
+- When more than half of your tests are left out, gdmutant warns you. The left-out tests may be the
+  ones that check your script, so a survivor may not be a gap in your tests.
+- gdUnit4 normally stops at the first failure. With this option it runs every test, so a run is
+  slower.
+
+It can't be combined with these:
+
+- `--runner command`
+- `--coverage-analysis`, unless it is `off`
+- `--shard`
+- `--save-baseline`
+- `--load-baseline`
+
+The reasons are in
+[`docs/decisions/0032`](decisions/0032-running-against-a-baseline-with-known-failing-tests.md).
 
 #### Splitting a run across machines
 
@@ -682,9 +713,9 @@ leads anywhere else. `command` and `godot` always need it.
   `--save-baseline` runs no mutant and refuses the report flags; its exit `0` means its file was
   written.
   `gdmutant merge-reports` exits `0` once the merged report is written.
-- `1`: the unmutated *baseline* suite failed. Fix your tests first. Mutation-testing a red
-  suite is meaningless. With `--coverage-analysis all` or `per-file`, also: a marker run was not
-  clean, or the self-check found a mutant a real run does not agree with.
+- `1`: the unmutated *baseline* suite failed. Fix your tests first, or leave the failing ones out
+  with [`--allow-failing-tests`](#failing-tests). With `--coverage-analysis all` or `per-file`,
+  also: a marker run was not clean, or the self-check found a mutant a real run does not agree with.
 - `2`: a setup or input error. The stderr message says which one. The causes:
   - the source is unreadable or not valid GDScript, or no given path holds a parseable `.gd` file
   - `--project` does not name an existing directory
@@ -706,6 +737,8 @@ leads anywhere else. `command` and `godot` always need it.
   - `--jobs` above 1, or `--coverage-analysis all`, with a source file that does not sit inside
     `--project`
   - `--jobs` below 1
+  - `--allow-failing-tests` with an option it can't be combined with (see
+    [Failing tests](#failing-tests))
   - `--coverage-analysis per-file` with `--runner command`
   - `--json -` and `--report step-summary` together with `$GITHUB_STEP_SUMMARY` unset: two
     documents, one stdout
