@@ -640,3 +640,14 @@ def test_an_all_survived_run_blames_the_left_out_tests() -> None:
     assert "and 1 failing test was left out. It may be the one that checks" in str(
         all_survived_warning(_left_out(1))
     )
+
+
+def test_a_run_names_the_left_out_tests_before_any_mutant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sequenced(tmp_path, xml(("p", "pass"), ("b", "fail"), ("a", "fail")))
+    where = "res://test/a/SuiteA.gd :: SuiteA"
+    assert (
+        f"left out, because they already fail (2): {where} :: a, {where} :: b.\n"
+        in capsys.readouterr().err
+    )
