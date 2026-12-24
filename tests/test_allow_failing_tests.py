@@ -561,3 +561,49 @@ def test_cli_resumes_a_run_under_the_flag_over_two_files(
     changed = Sequenced(str(path), [GREEN])
     monkeypatch.setattr(cli, "GdUnit4Runner", lambda **kwargs: changed)
     assert main(args) == 2
+
+
+def one_run(name: str = "t_pass", child: str = "") -> str:
+    return (
+        '<testsuites><testsuite name="SuiteA" package="res://test/a" tests="2" failures="1">'
+        f'<testcase name="{name}">{child}</testcase>'
+        '<testcase name="t_known"><failure/></testcase></testsuite></testsuites>'
+    )
+
+
+@pytest.mark.parametrize("child", ["<error/>", "<failure/><skipped/>"])
+def test_an_error_or_a_failure_marked_skipped_is_failing(tmp_path: Path, child: str) -> None:
+    got = verdicts(tmp_path, {GREATER_EQUAL: one_run(child=child)})
+    assert got[">="] is Verdict.KILLED
+
+
+def test_a_mutant_report_with_two_tests_of_one_name_is_an_error(tmp_path: Path) -> None:
+    got = verdicts(tmp_path, {GREATER_EQUAL: one_run("t_known")})
+    assert got[">="] is Verdict.ERROR
+
+
+def test_a_test_with_no_name_cannot_be_told_apart(tmp_path: Path) -> None:
+    with pytest.raises(BaselineFailed, match="cannot tell its tests apart"):
+        verdicts(tmp_path, {}, xml(("", "pass"), ("t_known", "fail")))
+
+
+def test_a_config_value_that_is_not_true_or_false_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".gdmutant.toml").write_text('allow-failing-tests = "yes"\n', encoding="utf-8")
+    assert main(["run", "f.gd"]) == 2
+    assert "'allow-failing-tests' must be true or false" in capsys.readouterr().err
+
+
+def test_a_second_unmutated_run_with_no_tests_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(BaselineFailed, match="second run"):
+        sequenced(tmp_path, GREEN, xml())
+
+
+def test_a_repeated_test_in_a_mutant_report_is_an_error_though_every_passer_passed(
+    tmp_path: Path,
+) -> None:
+    repeated = xml(("t_pass", "pass"), ("t_known", "fail"), ("t_known", "fail"))
+    got = verdicts(tmp_path, {GREATER_EQUAL: repeated}, one_run())
+    assert got[">="] is Verdict.ERROR

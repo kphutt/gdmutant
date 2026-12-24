@@ -1310,12 +1310,13 @@ def _run_baseline(
     # every runner that has nothing framework-specific to say (the exit-code `CommandRunner`, and
     # any runner added later).
     if any(run.tests == 0 for run in runs):
+        second = "" if baseline.tests == 0 else " This was the second run."
         raise BaselineFailed(
             f"the unmutated (baseline) test suite for {project_dir!r} reported 0 tests. Nothing "
             "ran, so nothing can be detected: every mutant would come back SURVIVED and the whole "
             "report would be false. This is a discovery or configuration problem, not a red suite: "
             "check that the runner is pointed at your tests (--tests, or --command for a "
-            f"custom harness) and that the suite runs on its own.{where}"
+            f"custom harness) and that the suite runs on its own.{second}{where}"
         )
     _warn_uncompiled([file for file in uncompiled if file not in mutated])
     return Baseline(
