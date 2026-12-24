@@ -159,3 +159,16 @@ against the old ones. So is a journal with mutant verdicts and no such line, or 
 
 - When a project needs the opt-in with coverage analysis or `--shard`.
 - When many mutants under the opt-in end as `ERROR` from timeouts.
+
+## Amendment 2026-12-24: two unmutated runs, and a warning
+
+- Under the opt-in the unmutated suite runs twice, green or red, because a test may fail only
+  sometimes. The baseline is red when either run is. A test that failed in either run is
+  known-failing. A test is baseline-passing only if it passed in both. A test that failed in neither
+  and was skipped or missing in one is in neither set. The time budget and the test count still come
+  from the first run, and the memory limit from the larger of the two peaks. Either run is refused as
+  a single one would be, and so is a red run that names no failing test.
+- When more than half of the tests with a known result are left out, gdmutant warns, at the start
+  and in the summary: "using X of Y tests".
+- A mutant stopped for its memory (ADR-0033) is `ERROR` while a known-failing test exists, for the
+  same reason as a timeout: that test may be the one that used it.
