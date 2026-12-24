@@ -20,6 +20,7 @@ pinned commit and the tree hash (``--print-cache-key``), so moving either pin mi
 """
 
 import argparse
+import http.client
 import shutil
 import sys
 import tarfile
@@ -45,7 +46,12 @@ def _download(url: str, dest: Path) -> None:
             with urllib.request.urlopen(request) as response:
                 dest.write_bytes(response.read())
             return
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,  # `IncompleteRead`: the connection was cut part way
+            TimeoutError,
+            ConnectionError,
+        ) as error:
             last_error = error
             if attempt == _DOWNLOAD_RETRIES:
                 break
@@ -116,6 +122,16 @@ def install_addon(
                 for member in tar.getmembers()
                 if member.name == archive_member or member.name.startswith(archive_member + "/")
             ]
+            # The tree hashes skip some links, but the copy below follows them, so a link could
+            # install content that no hash covered. Neither addon has one.
+            odd = [member.name for member in members if not (member.isfile() or member.isdir())]
+            if odd:
+                print(
+                    f"ERROR: the {name} archive holds something other than files and folders, "
+                    f"so it was not installed: {', '.join(odd)}",
+                    file=sys.stderr,
+                )
+                return 1
             tar.extractall(tmp, members=members, filter="data")
         extracted = tmp / archive_member
 
