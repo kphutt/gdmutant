@@ -1554,6 +1554,18 @@ def _head_stats(view: ReportView) -> str:
     )
 
 
+def _left_out_tests(report: dict[str, Any]) -> str:
+    """The tests ``--allow-failing-tests`` left out, as a list that opens, or nothing."""
+    tests = report.get("config", {}).get("knownFailingTests", [])
+    if not tests:
+        return ""
+    items = "".join(f"<li>{html.escape(' :: '.join(triple))}</li>" for triple in tests)
+    return (
+        f"<details><summary>Known failing tests ({len(tests)}): left out of every verdict"
+        f"</summary><ul>{items}</ul></details>"
+    )
+
+
 def render_html(report: dict[str, Any], project_dir: str | None = None) -> str:
     """Render `report` (a ``mutation-testing-elements`` dict) as the self-contained HTML page.
 
@@ -1597,6 +1609,7 @@ def render_html(report: dict[str, Any], project_dir: str | None = None) -> str:
         aria-label="Toggle light / dark">&#9680;</button>
     </div>
   </div>
+  {_left_out_tests(report)}
   <div class="head" id="head">
     <div class="score">{score}{pct}<span class="cap">{caption}</span></div>
     {_head_stats(view)}

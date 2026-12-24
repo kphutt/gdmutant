@@ -24,7 +24,7 @@ from gdmutant.engine.loop import (
     _run_baseline,
 )
 from gdmutant.engine.loop import run as _run
-from gdmutant.engine.report import console_summary
+from gdmutant.engine.report import console_summary, html_report, stryker_report
 from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
 
 SRC = "func f(a, b) -> bool:\n\treturn a > b and a < b\n"
@@ -455,3 +455,20 @@ def test_a_baseline_that_is_not_red_names_no_flag(
     err = capsys.readouterr().err
     assert "0 tests" in err
     assert HINT not in err
+
+
+def test_the_reports_list_the_left_out_tests(tmp_path: Path) -> None:
+    _, result = sequenced(tmp_path, xml(("p", "pass"), ("z&lt;", "fail"), ("b", "fail")))
+    report = stryker_report(result, "f.gd", SRC, "gdscript")
+    where = ["res://test/a/SuiteA.gd", "SuiteA"]
+    assert report["config"] == {"knownFailingTests": [[*where, "b"], [*where, "z<"]]}
+    page = html_report(report)
+    assert "Known failing tests (2)" in page
+    assert "<li>res://test/a/SuiteA.gd :: SuiteA :: z&lt;</li>" in page
+
+
+def test_a_green_baseline_adds_nothing_to_the_reports(tmp_path: Path) -> None:
+    _, result = sequenced(tmp_path, GREEN)
+    report = stryker_report(result, "f.gd", SRC, "gdscript")
+    assert "config" not in report
+    assert "Known failing tests (" not in html_report(report)

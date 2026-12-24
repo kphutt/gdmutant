@@ -160,6 +160,9 @@ def stryker_report_multi(
             for path, (run, source) in files.items()
         },
     }
+    left_out = sorted({triple for run, _ in files.values() for triple in run.known_failing})
+    if left_out:
+        config = {**(config or {}), "knownFailingTests": [list(triple) for triple in left_out]}
     if config is not None:
         report["config"] = dict(config)
     return report
