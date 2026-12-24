@@ -308,6 +308,20 @@ TODAY_TAG_RULESET = {
 }
 
 
+#: Every address the script reads, after `repos/<owner>/<repo>`.
+READS = {
+    "",
+    "/actions/permissions",
+    "/branches/main/protection",
+    "/immutable-releases",
+    "/private-vulnerability-reporting",
+    "/rulesets",
+    "/rulesets/7",
+    *(f"/environments/{name}" for name in ("pypi", "testpypi")),
+    *(f"/environments/{name}/deployment-branch-policies" for name in ("pypi", "testpypi")),
+}
+
+
 class _FakeGh:
     """Stands in for the `gh` CLI: records every call, answers the protection read.
 
@@ -343,7 +357,7 @@ class _FakeGh:
         if len(args) != 2:  # every read is exactly `gh api <path>`, so anything longer is a write
             self.sent.append((joined, None if stdin is None else json.loads(stdin)))
         else:  # a read of any other address must not be answered as if it were the right one
-            assert joined.startswith("api repos/kphutt/gdmutant"), joined
+            assert joined.removeprefix("api repos/kphutt/gdmutant") in READS, joined
         if "-X" not in args:
             for suffix, answer in self.overrides.items():
                 if joined.endswith(suffix):
