@@ -340,7 +340,7 @@ class _FakeGh:
     def __call__(self, args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
         self.calls.append(args)
         joined = " ".join(args)
-        if "-X" in args:
+        if len(args) != 2:  # every read is exactly `gh api <path>`, so anything longer is a write
             self.sent.append((joined, None if stdin is None else json.loads(stdin)))
         if "-X" not in args:
             for suffix, answer in self.overrides.items():
@@ -1358,7 +1358,7 @@ def _sends(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, object]]:
     """Every write of one run onto a repository whose publish environments have no policy."""
     fake = _FakeGh(None, environments_absent=True)
     monkeypatch.setattr(harden_github, "_gh", fake)
-    assert harden_github.main(["kphutt/gdmutant"]) == 0
+    assert harden_github.main([]) == 0  # no argument, so the default repository is pinned too
     return fake.sent
 
 
@@ -1535,7 +1535,8 @@ def test_check_shows_the_value_it_read_or_a_question_mark(
 def test_a_run_without_gh_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(harden_github.shutil, "which", lambda _name: None)
+    # Every program but `gh` is found, so looking up any other name fails this test.
+    monkeypatch.setattr(harden_github.shutil, "which", lambda name: None if name == "gh" else name)
     monkeypatch.setattr(harden_github, "_gh", lambda *_a, **_k: pytest.fail("gh was called"))
     assert harden_github.main(["kphutt/gdmutant"]) == 1
     assert "gh CLI not found" in capsys.readouterr().err
@@ -1547,6 +1548,25 @@ def test_a_run_without_gh_fails(
 )
 def test_only_a_matching_pair_of_quotes_is_removed(raw: str, value: str) -> None:
     assert harden_github._scalar(raw) == value
+
+
+def test_matrix_exclude_is_rejected_rather_than_guessed(tmp_path: Path) -> None:
+    body = (
+        "on:\n  pull_request:\njobs:\n  verify:\n    strategy:\n      matrix:\n"
+        "        os: [a, b]\n        exclude:\n          - os: b\n"
+    )
+    with pytest.raises(ValueError, match="exclude"):
+        harden_github.all_jobs(_workflow(tmp_path, body))
+
+
+@pytest.mark.parametrize("event", ["pull_request", "pull_request_target"])
+@pytest.mark.parametrize("filename", ["ci.yml", "ci.yaml"])
+def test_both_file_endings_and_both_review_events_are_read(
+    tmp_path: Path, event: str, filename: str
+) -> None:
+    body = f"on:\n  {event}:\njobs:\n  gate:\n    name: Gate\n"
+    workflows = _workflow(tmp_path, body, filename)
+    assert harden_github.producible_contexts(workflows) == {"Gate"}
 
 
 def test_only_keys_under_jobs_are_jobs(tmp_path: Path) -> None:
