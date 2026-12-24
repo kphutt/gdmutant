@@ -1892,6 +1892,16 @@ def test_main_gives_merge_and_guard_every_shard_directory(
     assert shards.main([command, "a"]) == 2
 
 
+def test_the_guard_step_fails_when_it_timed_nothing_though_every_kill_named_its_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, shard = _guard_root(tmp_path, {"a": 1}), tmp_path / "s1"
+    failed = {"test": "tests/test_a.py::a", "when": "call", "secs": 0.1}
+    _guard_log(shard, [{"mutant": "a", "stopped": None, "closest": None, "failed": failed}])
+    assert shards.main(["guard", str(root), str(tmp_path / "all.jsonl"), str(shard)]) == 1
+    assert "timed no call in any of them" in capsys.readouterr().out
+
+
 def test_main_gives_costs_its_two_optional_files(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_command(monkeypatch, "cmd_costs")
     names = ["root", "out", "unconfirmed", "log"]
@@ -2081,6 +2091,15 @@ def test_check_tree_says_what_it_kept_and_why_a_record_is_refused(
         assert shards.cmd_check_tree(plan, root) == 1
         want = f"::error::{record} is not a tree record this version wrote\n"
         assert capsys.readouterr().out == want
+    for change, reason in (
+        ({"format": 99}, "is not one this version wrote"),
+        ({"files": {}}, "lists no file"),
+    ):
+        assert shards.cmd_tree(plan, root) == 0
+        record.write_text(json.dumps(json.loads(record.read_text()) | change))
+        capsys.readouterr()
+        assert shards.cmd_check_tree(plan, root) == 1
+        assert capsys.readouterr().out == f"::error::the plan's tree record {reason}\n"
     record.unlink()
     assert shards.cmd_check_tree(plan, root) == 1
     assert capsys.readouterr().out.startswith(
