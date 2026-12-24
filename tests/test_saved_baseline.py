@@ -1212,7 +1212,8 @@ def test_save_baseline_hands_a_failed_baseline_its_project_and_runner(
         lambda *a: got.append(a) or 5,  # type: ignore[func-returns-value]
     )
     assert save_baseline([str(source)], str(root), runner, str(tmp_path / "b.json")) == 5
-    assert got[0][1:] == (str(root), runner)
+    # False: a saved baseline can't leave tests out, so the message never offers the option.
+    assert got[0][1:] == (str(root), runner, False)
 
 
 def test_save_baseline_names_a_missing_project(
