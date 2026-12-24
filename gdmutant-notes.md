@@ -407,6 +407,7 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-12-23. Decision: split GM-27 into a note that names the changed test files (GM-27) and a run of the mutants they reach (GM-189). Data: the note needs two git calls and no Godot start, while the second part changes the coverage pass, the slices and the saved baseline. Cost accepted: a weaker test is named, not checked. Revisit: when GM-27 has shipped and pull requests that change only tests have used it.
 - 2026-12-23. Decision: gdmutant watches a mutant's memory itself instead of relying on a limit set in the operating system (GM-188). Data: [run 51470271664](https://github.com/kphutt/gdmutant/actions/runs/51470271664) capped four endless loops at 2 and 4 GB on Linux and Windows. In 5 of the 16 tries Godot did not exit: each failed append printed an error and the loop went on until the probe stopped it at 60 s. In the other 11 it crashed. Cost accepted: a watcher can be late for a loop that doubles its memory on each turn. Revisit: when the decision record for GM-188 is written.
 - 2026-12-23. Decision: mutate the scripts in their own workflow, started on request, and not in the main sweep (GM-91, #659). Data: the main sweep is already at its 20 minute budget. A trial run took 3.8 job-hours over four jobs, 68 minutes for the longest, and the limit set beforehand was 6 ([trial run](https://github.com/kphutt/gdmutant/actions/runs/51409497225)). It scored 33 of 37 scripts and listed 1,771 logic mutants its tests did not catch. The [first full run](https://github.com/kphutt/gdmutant/actions/runs/51468646113) took 4.6 job-hours, 105 minutes for the longest, and scored all 37. Cost accepted: nobody sees a new gap until somebody starts the run. Revisit: when a gap in a script reaches a release.
+- 2026-12-23. Decision: keep Clean parallel runs open under GM-191 instead of holding this sync for an answer. Data: its last open row, GM-188, closed with #660, and the backlog's rules say only the maintainer finishes a feature. Cost accepted: one more question for the maintainer. Revisit: when the maintainer answers GM-191.
 
 ## Download counts
 
@@ -426,7 +427,7 @@ One line per backlog step, read from the pypistats.org `recent` API for `gdmutan
 - 2026-12-19 (19:25 Pacific, sync to c7b8c34): last_day 129, last_week 276, last_month 1011.
 - 2026-12-22 (12:00 Pacific, sync to 04f9763): last_day 47, last_week 389, last_month 1132.
 - 2026-12-23 (02:16 Pacific, sync to 016453e): last_day 34, last_week 378, last_month 1164.
-- 2026-12-23 (16:10 Pacific, sync to 63c3300): last_day 34, last_week 378, last_month 1164.
+- 2026-12-23 (16:10 Pacific, sync to 5f2cebb): last_day 34, last_week 378, last_month 1164.
 
 ## Speed budgets
 
