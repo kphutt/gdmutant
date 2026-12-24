@@ -5,6 +5,8 @@ Fake runners read made-up JUnit XML through the real parser, so no Godot is need
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from gdmutant.adapters.gdscript import ADAPTER
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner
 from gdmutant.cli import main
 from gdmutant.engine.coverage import CoverageAnalysis
+from gdmutant.engine.journal import Journal, JournalRefused
 from gdmutant.engine.loop import (
     BaselineFailed,
     MutationRun,
@@ -223,7 +226,6 @@ def test_cli_without_the_flag_refuses_a_red_baseline(
         ["--shard", "1/2"],
         ["--save-baseline", "b.json"],
         ["--load-baseline", "b.json"],
-        ["--resume", "j.json"],
     ],
 )
 def test_cli_refuses_the_flag_with_what_the_adr_names(
@@ -472,3 +474,90 @@ def test_a_green_baseline_adds_nothing_to_the_reports(tmp_path: Path) -> None:
     report = stryker_report(result, "f.gd", SRC, "gdscript")
     assert "config" not in report
     assert "Known failing tests (" not in html_report(report)
+
+
+def resumed(tmp_path: Path, baseline: str, allow: bool = True) -> MutationRun:
+    """One run with a journal at ``j.jsonl``, resuming it if it is there."""
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    journal = Journal.open(str(tmp_path / "j.jsonl"), str(tmp_path), {str(path): SRC}, {}, "1")
+    try:
+        runner = Sequenced(str(path), [baseline])
+        return _run(
+            str(tmp_path),
+            str(path),
+            SRC,
+            runner,
+            ADAPTER,
+            journal=journal,
+            allow_failing_tests=allow,
+        )
+    finally:
+        journal.close()
+
+
+def journal_lines(tmp_path: Path) -> list[str]:
+    return (tmp_path / "j.jsonl").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize(
+    ("baseline", "failing", "passing"), [(B_FAILS, ["b"], ["a"]), (GREEN, [], [])]
+)
+def test_the_journal_holds_the_baseline_tests_and_resumes(
+    tmp_path: Path, baseline: str, failing: list[str], passing: list[str]
+) -> None:
+    first = resumed(tmp_path, baseline)
+    line = json.loads(journal_lines(tmp_path)[1])["baseline-tests"]
+    assert [test[2] for test in line["failing"]] == failing
+    assert [test[2] for test in line["passing"]] == passing
+    written = journal_lines(tmp_path)
+    again = resumed(tmp_path, baseline)
+    assert [o.verdict for o in again.outcomes] == [o.verdict for o in first.outcomes]
+    assert journal_lines(tmp_path) == written
+
+
+@pytest.mark.parametrize("second", [GREEN, B_FAILS.replace('name="a"', 'name="other"')])
+def test_a_resume_with_other_baseline_tests_is_refused(tmp_path: Path, second: str) -> None:
+    resumed(tmp_path, B_FAILS)
+    with pytest.raises(JournalRefused, match="other tests failed or passed"):
+        resumed(tmp_path, second)
+
+
+@pytest.mark.parametrize(
+    ("keep", "why"),
+    [
+        (lambda lines: [lines[0], *lines[2:]], "no baseline-tests line"),
+        (lambda lines: [*lines, lines[1]], "more than one baseline-tests line"),
+    ],
+)
+def test_a_journal_without_exactly_one_baseline_line_is_refused(
+    tmp_path: Path, keep: Callable[[list[str]], list[str]], why: str
+) -> None:
+    resumed(tmp_path, B_FAILS)
+    lines = keep(journal_lines(tmp_path))
+    (tmp_path / "j.jsonl").write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    with pytest.raises(JournalRefused, match=why):
+        resumed(tmp_path, B_FAILS)
+
+
+def test_without_the_flag_the_journal_has_no_baseline_line(tmp_path: Path) -> None:
+    resumed(tmp_path, GREEN, allow=False)
+    assert not any("baseline-tests" in line for line in journal_lines(tmp_path))
+
+
+def test_cli_resumes_a_run_under_the_flag_over_two_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, other = tmp_path / "f.gd", tmp_path / "g.gd"
+    path.write_text(SRC, encoding="utf-8")
+    other.write_text(SRC, encoding="utf-8")
+    _cli_runner(path, monkeypatch)
+    args = ["run", str(path), str(other), "--project", str(tmp_path), "--runner", "gdunit4"]
+    args += ["--allow-failing-tests", "--resume", str(tmp_path / "j.jsonl")]
+    assert main(args) == 0
+    assert main(args) == 0
+    assert "Resuming" in capsys.readouterr().err
+    assert sum("baseline-tests" in line for line in journal_lines(tmp_path)) == 1
+    changed = Sequenced(str(path), [GREEN])
+    monkeypatch.setattr(cli, "GdUnit4Runner", lambda **kwargs: changed)
+    assert main(args) == 2

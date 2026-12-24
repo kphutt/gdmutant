@@ -896,6 +896,8 @@ def run(
         isolated=_baseline_needs_isolation(project_dir, (path,), jobs, jobs_auto),
         allow_failing=allow_failing_tests,
     )
+    if allow_failing_tests:
+        _match_journal(journal, budget.known)
     mutants, plans = _coverage_plans(
         project_dir,
         {path: source},
@@ -938,6 +940,15 @@ def run(
     )
     clock.finish()
     return result
+
+
+def _match_journal(journal: Journal | None, known: KnownTests | None) -> None:
+    """Hold `journal` to the tests this baseline found (`Journal.match_baseline_tests`): none of
+    either kind for a green one."""
+    if journal is not None:
+        journal.match_baseline_tests(
+            () if known is None else known.failing, () if known is None else known.passing
+        )
 
 
 def _baseline_needs_isolation(
@@ -3207,6 +3218,8 @@ def run_paths(
         isolated=_baseline_needs_isolation(project_dir, sources, jobs, jobs_auto),
         allow_failing=allow_failing_tests,
     )
+    if allow_failing_tests:
+        _match_journal(journal, budget.known)
     mutants, plans = _coverage_plans(
         project_dir,
         sources,

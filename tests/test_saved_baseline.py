@@ -1172,6 +1172,7 @@ def test_main_saves_the_exact_settings_a_slice_will_be_held_to(
         "command": "c",
         "coverage-analysis": "off",
         "exclude-tests": '["s:t"]',
+        "allow-failing-tests": "false",
         "since": '{"a.gd": [2], "b.gd": [1, 3]}',
     }
     assert main([*argv[:-6], "--save-baseline", "b.json"]) == 0
@@ -1249,6 +1250,7 @@ def test_main_hands_a_slice_the_file_and_the_settings_it_must_match(
         "command",
         "coverage-analysis",
         "exclude-tests",
+        "allow-failing-tests",
         "since",
     }
     assert main(argv) == 0

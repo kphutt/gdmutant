@@ -2783,7 +2783,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ("--shard", args.shard is not None),
                     ("--save-baseline", args.save_baseline is not None),
                     ("--load-baseline", args.load_baseline is not None),
-                    ("--resume (not supported yet)", args.resume is not None),
                 )
                 if hit
             ),
