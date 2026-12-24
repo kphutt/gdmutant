@@ -42,6 +42,12 @@ project no longer crashes a parallel run, a coverage run or `--save-baseline`.
 - On Windows, the error for a missing `godot` now says that the .exe in the download is named after
   its version, and shows how to pass it with `--godot`. `--runner command` doesn't show this hint.
 
+### Changed
+
+- Under GdUnit4 and GUT, the warning about files that did not compile in the baseline run, and the
+  refusal when a file to mutate did not compile, now give Godot's error for each file on a line of
+  its own after the message.
+
 ### Fixed
 
 - `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only

@@ -168,8 +168,8 @@ class SuiteResult:
     #: Source files the run's output said did not compile, as absolute paths. A mutant whose own
     #: file is among them never ran, so the engine scores it invalid whatever the tests reported.
     uncompiled: tuple[str, ...] = ()
-    #: The first error the output gave for each file in `uncompiled`, where it gave one. Read only
-    #: to say why a mutant is invalid, so it is not part of what makes two results equal.
+    #: The first error the output gave for each file in `uncompiled`, where it gave one. Only
+    #: explains, so it is not part of what makes two results equal.
     uncompiled_reasons: Mapping[str, str] = field(default_factory=dict, compare=False)
 
     @property

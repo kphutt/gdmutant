@@ -1148,7 +1148,12 @@ def _prepare_runner(
         raise BaselineFailed(f"could not prepare {project_dir!r}: {error}") from error
 
 
-def _warn_uncompiled(others: Sequence[str]) -> None:
+def _compile_errors(files: Sequence[str], reasons: Mapping[str, str]) -> str:
+    """A line for each of `files` the output gave an error for, naming the file and the error."""
+    return "".join(f"\n  {file}: {reasons[file]}" for file in files if reasons.get(file))
+
+
+def _warn_uncompiled(others: Sequence[str], reasons: Mapping[str, str]) -> None:
     """Warn that `others`, files that are not being mutated, did not compile in the baseline.
 
     Not refused: a broken addon may be one nobody can fix. Printed even under --progress none."""
@@ -1158,7 +1163,7 @@ def _warn_uncompiled(others: Sequence[str]) -> None:
         print(
             f"warning: in the unmutated project, these files did not compile: "
             f"{', '.join(others)}. The tests that load them did not run, so a mutant only "
-            "they would catch is reported as surviving.",
+            f"they would catch is reported as surviving.{_compile_errors(others, reasons)}",
             file=sys.stderr,
         )
 
@@ -1212,6 +1217,10 @@ def _run_baseline(
         baseline_secs = time.monotonic() - started
         # Relative: `suite_dir` may be a copy, gone once this block ends.
         uncompiled = [_relative_to(file, suite_dir) for file in baseline.uncompiled]
+        reasons = {
+            _relative_to(file, suite_dir): reason
+            for file, reason in baseline.uncompiled_reasons.items()
+        }
     if baseline.failed:
         detail = f":\n{baseline.detail}" if baseline.detail else ""
         raise BaselineFailed(f"the unmutated test suite failed for {project_dir!r}{detail}{where}")
@@ -1220,7 +1229,8 @@ def _run_baseline(
         # Else every mutant of these files would be scored invalid, and none of them tested.
         raise BaselineFailed(
             f"in the unmutated project {project_dir!r}, these files to mutate did not compile: "
-            f"{', '.join(broken)}. Fix them, then run gdmutant again.{where}"
+            f"{', '.join(broken)}. Fix them, then run gdmutant again."
+            f"{_compile_errors(broken, reasons)}{where}"
         )
     # A baseline that ran ZERO tests is not a green baseline — it is no baseline at all, and it is
     # the quietest way this tool can lie. `SuiteResult(0, 0, 0).failed` is False, so a suite nobody
@@ -1250,7 +1260,7 @@ def _run_baseline(
             "check that the runner is pointed at your tests (--tests, or --command for a "
             f"custom harness) and that the suite runs on its own.{where}"
         )
-    _warn_uncompiled([file for file in uncompiled if file not in mutated])
+    _warn_uncompiled([file for file in uncompiled if file not in mutated], reasons)
     return Baseline(
         tests=baseline.tests,
         wall=baseline_secs,

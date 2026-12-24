@@ -487,7 +487,7 @@ def test_the_uncompiled_warning_survives_a_stderr_that_is_gone(
             raise error("stderr is gone")
 
     monkeypatch.setattr("sys.stderr", Gone())
-    loop._warn_uncompiled(("x.gd",))  # says nothing, and does not stop the run
+    loop._warn_uncompiled(("x.gd",), {"x.gd": "Parse Error: x"})  # says nothing, and goes on
 
 
 # --- the map refuses what it was not made for ----------------------------------------------------

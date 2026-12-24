@@ -421,13 +421,16 @@ def test_a_mutant_that_does_not_parse_says_so() -> None:
 
 @dataclass
 class _BrokenBeforeMutation:
-    """A baseline whose output says `files` (relative to the project it ran in) did not compile."""
+    """A baseline whose output says `files` (relative to the project it ran in) did not compile,
+    with the error it gave for each file in `reasons`."""
 
     files: tuple[str, ...]
+    reasons: dict[str, str] = field(default_factory=dict)
 
     def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
         named = tuple(str(Path(project_dir) / file) for file in self.files)
-        return SuiteResult(tests=3, failures=0, errors=0, uncompiled=named)
+        reasons = {str(Path(project_dir) / file): text for file, text in self.reasons.items()}
+        return SuiteResult(3, 0, 0, uncompiled=named, uncompiled_reasons=reasons)
 
 
 @pytest.mark.parametrize("jobs", [1, 2])
@@ -436,16 +439,21 @@ def test_a_baseline_in_which_a_file_to_mutate_did_not_compile_is_refused(
 ) -> None:
     # Every mutant of it would be scored invalid, and none of them tested.
     path = _write(tmp_path, "f.gd", _ONE_MUTANT)
-    runner = _BrokenBeforeMutation(("src/a.gd", "f.gd", "g.gd"))
+    runner = _BrokenBeforeMutation(
+        ("src/a.gd", "f.gd", "g.gd"), {"src/a.gd": "Parse Error: a", "g.gd": "Parse Error: g"}
+    )
     with pytest.raises(
         BaselineFailed, match=r"'.+', these files to mutate did not compile: f\.gd, g\.gd\. Fix"
-    ):
+    ) as refused:
         run_paths(
             str(tmp_path),
             {path: _ONE_MUTANT, str(tmp_path / "g.gd"): _ONE_MUTANT},
             runner,
             jobs=jobs,
         )
+    # Each file's error on a line of its own, for the files that had one.
+    assert "again.\n  g.gd: Parse Error: g" in str(refused.value)
+    assert "src/a.gd" not in str(refused.value)
     assert "src/a.gd" not in capsys.readouterr().err
 
 
@@ -456,14 +464,19 @@ def test_other_files_that_did_not_compile_in_the_baseline_are_warned_about(
     # A broken addon nobody can fix must not stop the run, but its tests did not run.
     path = _write(tmp_path, "f.gd", _ONE_MUTANT)
     outside = str(tmp_path.parent / "elsewhere.gd")
-    runner = _BrokenBeforeMutation(("addons/x/a.gd", "b.gd", outside))
+    reasons = {"addons/x/a.gd": "Parse Error: Expected end of statement.", "f.gd": "unused"}
+    runner = _BrokenBeforeMutation(("addons/x/a.gd", "b.gd", outside), reasons)
     result = run(str(tmp_path), path, _ONE_MUTANT, runner, jobs=jobs)
     assert [o.verdict for o in result.outcomes] == [Verdict.SURVIVED]
     err = capsys.readouterr().err
+    # The first sentence as before, then each file's error, for the files that had one.
     assert (
         f"warning: in the unmutated project, these files did not compile: addons/x/a.gd, b.gd, "
-        f"{outside}. The tests that load them did not run" in err
+        f"{outside}. The tests that load them did not run, so a mutant only they would catch is "
+        "reported as surviving.\n  addons/x/a.gd: Parse Error: Expected end of statement.\n" in err
     )
+    assert "b.gd:" not in err
+    assert "unused" not in err
 
 
 def test_a_baseline_with_every_file_compiled_warns_of_nothing(
