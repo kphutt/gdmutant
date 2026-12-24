@@ -201,7 +201,7 @@ def read_hits(path: Path) -> Hits:
     )
 
 
-#: How many failing test files a marker-run message names before it only counts the rest.
+#: How many failing test files a message names before it only counts the rest.
 _FAILED_SHOWN = 10
 
 
