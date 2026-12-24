@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import io
 import sys
 import tarfile
 from pathlib import Path
@@ -95,7 +96,8 @@ def test_a_download_is_tried_five_times_then_says_so(
     def urlopen(request: Any) -> _Response:
         asked.append(request.full_url)
         if len(asked) <= failures:
-            raise ConnectionError(f"failure {len(asked)}")
+            kinds = (ConnectionError, TimeoutError, shared.urllib.error.URLError)
+            raise kinds[(len(asked) - 1) % 3](f"failure {len(asked)}")
         return _Response()
 
     monkeypatch.setattr(shared.urllib.request, "urlopen", urlopen)
@@ -193,3 +195,24 @@ def test_without_a_cache_a_mismatch_does_not_mention_one(
     )
     err = capsys.readouterr().err
     assert (code, "hash mismatch" in err, "cache" in err) == (1, True, False)
+
+
+def test_an_archive_entry_that_points_outside_the_addon_stops_the_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = _installer("_addon_install", monkeypatch)
+    with tarfile.open(tmp_path / "abc.tar.gz", "w:gz") as tar:
+        tar.addfile(tarfile.TarInfo("Repo-abc/x/../../../outside.gd"), io.BytesIO())
+    with pytest.raises(tarfile.OutsideDestinationError):
+        shared.install_addon(
+            name="X",
+            version="v1",
+            sha="abc",
+            repo="o/r",
+            archive_member="Repo-abc/x",
+            dest_relpath="x",
+            tree_hash_pin="",
+            tree_hash=lambda root: "",
+            cache_dir=tmp_path,
+            repo_root=tmp_path / "repo",
+        )
