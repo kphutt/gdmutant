@@ -709,8 +709,8 @@ def test_an_unreadable_protection_endpoint_is_its_own_state(
 ) -> None:
     monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, "404"))
     checks = harden_github.live_required_checks("kphutt/gdmutant")
-    assert checks.readable is False
-    assert "UNREADABLE" in checks.describe()
+    assert checks == harden_github.LiveRequiredChecks(readable=False, configured=False, error="404")
+    assert checks.describe() == "UNREADABLE: 404"
     assert not checks.gates_nothing, "we do not know that it gates nothing; we could not ask"
 
 
@@ -1496,7 +1496,7 @@ def test_an_environment_that_cannot_be_read_is_neither_absent_nor_satisfied(
 ) -> None:
     monkeypatch.setattr(harden_github, "_gh", _FakeGh(None, overrides={unread: (False, "boom")}))
     policy = harden_github.live_environment_policy("kphutt/gdmutant", "pypi")
-    assert policy == harden_github.LiveEnvironmentPolicy(readable=False, absent=False)
+    assert policy == harden_github.LiveEnvironmentPolicy(readable=False, absent=False, error="boom")
 
 
 def test_an_environment_with_no_policy_reads_as_absent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1532,7 +1532,7 @@ def test_check_does_not_call_unreadable_protection_absent(
     assert f"    {'branch protection (main)':34} ?" in lines
     assert "Branch protection on 'main' could not be read, so this run fails." in lines
     assert f"[     ?/spec] {EXPECTED_CONTEXTS[0]}" in out
-    assert "UNREADABLE" in out
+    assert f"    {'required status checks':34} UNREADABLE: gh: Not Found (HTTP 404)" in lines
     assert "requires NO status checks at all" not in out
 
 
@@ -1556,7 +1556,7 @@ def test_check_fails_when_a_publish_environment_cannot_be_read(
     path = f"/{environment}/deployment-branch-policies"
     code, out = _check(monkeypatch, capsys, {path: (False, "HTTP 502")})
     assert code == 1
-    assert f"{environment:34} UNREADABLE" in out
+    assert f"    {environment:34} UNREADABLE: HTTP 502" in out.splitlines()
 
 
 @pytest.mark.usefixtures("_has_gh")
@@ -1571,7 +1571,31 @@ def test_a_run_that_cannot_read_protection_does_not_write_it(
     assert out.endswith(
         f"{SKIP}Branch protection NOT written: the live checks could not be read, so this run "
         "can't\n         tell whether the write would drop one. Fix the read, then re-run.\n"
+        "         UNREADABLE: HTTP 502\n"
     )
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_a_run_that_cannot_read_an_environment_says_why(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh([], overrides={"/environments/pypi": (False, "HTTP 502")})
+    monkeypatch.setattr(harden_github, "_gh", fake)
+    assert harden_github.main(["kphutt/gdmutant"]) == 1
+    assert (
+        f"{SKIP}Could not read the 'pypi' environment; its policy was NOT verified.\n"
+        "         UNREADABLE: HTTP 502\n"
+    ) in capsys.readouterr().out
+
+
+def test_an_answer_carries_no_error() -> None:
+    assert harden_github.LiveRequiredChecks(readable=True, configured=False).error == ""
+    assert harden_github.LiveEnvironmentPolicy(readable=True, absent=True).error == ""
+
+
+def test_a_failed_answer_is_cut_to_its_first_line() -> None:
+    assert harden_github._first_line("x" * 141 + "\nsecond") == "x" * 140
+    assert harden_github._first_line("") == "gh printed nothing"
 
 
 @pytest.mark.usefixtures("_has_gh")

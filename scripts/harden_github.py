@@ -157,6 +157,11 @@ def _gh(args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
     return result.returncode == 0, (result.stdout or result.stderr).strip()
 
 
+def _first_line(out: str) -> str:
+    """The part of a failed answer worth printing: its first line, cut to fit."""
+    return (out.splitlines() or ["gh printed nothing"])[0][:140]
+
+
 # ---------------------------------------------------------------------------------------------
 # Deriving the required status-check contexts from the workflow files
 # ---------------------------------------------------------------------------------------------
@@ -510,11 +515,12 @@ class LiveRequiredChecks:
     readable: bool
     configured: bool
     contexts: tuple[str, ...] = ()
+    error: str = ""
 
     def describe(self) -> str:
         # ASCII only: this string is printed, and a Windows console in cp1252 mangles anything else.
         if not self.readable:
-            return "UNREADABLE: the protection endpoint did not answer"
+            return f"UNREADABLE: {self.error}"
         if not self.configured:
             return "ABSENT: protection carries no `required_status_checks` at all"
         if not self.contexts:
@@ -545,7 +551,9 @@ def _checks_in(succeeded: bool, out: str) -> LiveRequiredChecks:
     """The required-check state in one answer from the protection endpoint."""
     if succeeded:
         return required_checks_of(json.loads(out))
-    return LiveRequiredChecks(readable=_NOT_PROTECTED in out, configured=False)
+    if _NOT_PROTECTED in out:
+        return LiveRequiredChecks(readable=True, configured=False)
+    return LiveRequiredChecks(readable=False, configured=False, error=_first_line(out))
 
 
 def live_required_checks(repo: str) -> LiveRequiredChecks:
@@ -567,11 +575,12 @@ class LiveEnvironmentPolicy:
     readable: bool
     absent: bool
     policies: frozenset[tuple[str, str]] = frozenset()
+    error: str = ""
 
     def describe(self) -> str:
         # ASCII only: printed, and a Windows console in cp1252 mangles anything else.
         if not self.readable:
-            return "UNREADABLE: the environment endpoint did not answer"
+            return f"UNREADABLE: {self.error}"
         if self.absent:
             return "ABSENT: no policy at all, so EVERY ref may deploy to this environment"
         if not self.policies:
@@ -587,12 +596,12 @@ def live_environment_policy(repo: str, name: str) -> LiveEnvironmentPolicy:
     """One environment's deployment branch policy today, fetched read-only."""
     succeeded, out = _gh(["api", f"repos/{repo}/environments/{name}"])
     if not succeeded:
-        return LiveEnvironmentPolicy(readable=False, absent=False)
+        return LiveEnvironmentPolicy(readable=False, absent=False, error=_first_line(out))
     if json.loads(out).get("deployment_branch_policy") is None:
         return LiveEnvironmentPolicy(readable=True, absent=True)
     succeeded, out = _gh(["api", f"repos/{repo}/environments/{name}/deployment-branch-policies"])
     if not succeeded:
-        return LiveEnvironmentPolicy(readable=False, absent=False)
+        return LiveEnvironmentPolicy(readable=False, absent=False, error=_first_line(out))
     listed = json.loads(out).get("branch_policies") or []
     return LiveEnvironmentPolicy(
         readable=True,
@@ -934,7 +943,7 @@ def _apply(
     else:
         _warn(on_fail)
         if out:
-            print(f"         gh: {out.splitlines()[0][:140]}")
+            print(f"         gh: {_first_line(out)}")
     return succeeded
 
 
@@ -1103,6 +1112,7 @@ def main(argv: list[str] | None = None) -> int:
             # same pass-without-checking shape this script exists to close, so an unreadable
             # environment is a failed run, exactly as a failed write is.
             _warn(f"Could not read the '{environment}' environment; its policy was NOT verified.")
+            print(f"         {policy.describe()}")
             applied.append(False)
             continue
         if policy.absent:
@@ -1149,6 +1159,7 @@ def main(argv: list[str] | None = None) -> int:
     if not live.readable:
         _warn("Branch protection NOT written: the live checks could not be read, so this run can't")
         print("         tell whether the write would drop one. Fix the read, then re-run.")
+        print(f"         {live.describe()}")
         return 1
     dropped = set(live.contexts) - set(contexts)
     if dropped:
