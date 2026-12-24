@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -699,6 +700,56 @@ def test_console_summary_has_no_invalid_section_without_invalid_mutants() -> Non
 
 def _invalid_run(count: int, error: str | None = "e") -> MutationRun:
     return MutationRun(tuple(_invalid(c, error) for c in range(1, count + 1)))
+
+
+def _errored_run(count: int, error: str | None = "why\nlog") -> MutationRun:
+    outcomes = _invalid_run(count, error).outcomes
+    return MutationRun(tuple(replace(o, verdict=Verdict.ERROR) for o in outcomes))
+
+
+def test_the_summary_lists_each_errored_mutant_with_the_first_line_of_its_reason() -> None:
+    assert console_summary(_errored_run(1)).startswith(
+        "Errors (1): no test judged these, and they are not in the score.\n\n"
+        "  sub/f.gd:4:1  statement_deletion  var x = 1 -> pass\n    why\n\nResults\n"
+    )
+    md = job_summary_markdown(_errored_run(1))
+    assert md.endswith(
+        "\n\n### Errors (1)\n\nNo test judged these, and they are not in the score.\n\n"
+        "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n  `why`\n\n"
+        "No surviving mutants, but some ended as errors, so no test judged those.\n"
+    )
+
+
+@pytest.mark.parametrize("error", [None, "", " \n"])
+def test_an_errored_mutant_without_a_reason_gets_no_empty_line_for_it(error: str | None) -> None:
+    run = _errored_run(1, error)
+    assert "var x = 1 -> pass\n\nResults" in console_summary(run)
+    assert "var x = 1 -> pass`\n\nNo surviving" in job_summary_markdown(run)
+
+
+@pytest.mark.parametrize(
+    ("count", "more"),
+    [
+        (10, None),
+        (11, "and 1 more errored mutant (run with --json to list them all)"),
+        (12, "and 2 more errored mutants (run with --json to list them all)"),
+    ],
+)
+def test_the_summaries_list_ten_errored_mutants_and_count_the_rest(
+    count: int, more: str | None
+) -> None:
+    text, md = (render(_errored_run(count)) for render in (console_summary, job_summary_markdown))
+    assert text.count("    why\n") == md.count("  `why`\n") == 10
+    if more is None:
+        assert "more errored" not in text + md
+    else:
+        assert f"    why\n  {more}\n\nResults" in text
+        assert f"  `why`\n\n{more}\n\nNo surviving" in md
+
+
+def test_a_run_without_errors_has_no_error_section() -> None:
+    run = MutationRun((_survivor("f.gd", 1),))
+    assert "Errors (" not in console_summary(run) + job_summary_markdown(run)
 
 
 def test_job_summary_has_no_invalid_section_without_invalid_mutants() -> None:

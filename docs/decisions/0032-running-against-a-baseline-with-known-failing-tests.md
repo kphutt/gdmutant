@@ -7,8 +7,9 @@ created: 2026-12-11
 # Running against a baseline with known failing tests
 
 ## Status
-Accepted, not built yet. GM-45 builds it. It amends FG-3.3 for the two JUnit runners, behind an
-opt-in. Without the opt-in nothing changes.
+Accepted, and built with the changes in the
+[2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning). It amends FG-3.3 for
+the two JUnit runners, behind an opt-in. Without the opt-in nothing changes.
 
 ## Context
 
@@ -159,3 +160,30 @@ against the old ones. So is a journal with mutant verdicts and no such line, or 
 
 - When a project needs the opt-in with coverage analysis or `--shard`.
 - When many mutants under the opt-in end as `ERROR` from timeouts.
+
+## Amendment 2026-12-24: two unmutated runs, and a warning
+
+- Under the opt-in the unmutated suite runs twice, green or red, because a test may fail only
+  sometimes. The baseline is red when either run is. A test that failed in either run is
+  known-failing. A test is baseline-passing only if it passed in both. A test that failed in neither
+  and was skipped or missing in one is in neither set. The time budget and the test count still come
+  from the first run, and the memory limit from the larger of the two peaks. Either run is refused as
+  a single one would be, and so is a red run that names no failing test.
+- When more than half of the tests with a known result are left out, gdmutant warns, at the start
+  and in the summary: "using X of Y tests".
+- A mutant stopped for its memory (ADR-0033) is `ERROR` while a known-failing test exists, for the
+  same reason as a timeout: that test may be the one that used it.
+- The start of the run names the left-out tests too. There and in the summary, gdmutant names ten and
+  counts the rest, because one public game had 339. The JSON and HTML reports list them all.
+- When every mutant survives, the warning says the left-out tests may be the ones that check the
+  script.
+- Both frameworks count a failed assertion in a suite hook, such as `after_all()`, on the
+  `<testsuite>`, and write no failing `<testcase>` for it. So gdmutant also compares, per suite, the
+  failures no test case shows, with the larger count of the two unmutated runs. When a mutant has
+  some, but not that many, and no baseline-passing test failed, it is `ERROR`, a step between 3 and
+  4 above. GUT shows only a test's first failed assertion. So a known-failing test that now fails
+  more or fewer assertions ends as `ERROR` too. One gap stays: when that test loses exactly as many
+  as a hook adds, the counts match and the mutant is `SURVIVED`. The start of the run names each suite with such
+  failures at baseline, and the journal's `baseline-tests` line holds the counts.
+- The job summary lists the left-out tests and gives the same warning as the console. Both
+  summaries list the errored mutants with their reasons, because this option makes errors common.

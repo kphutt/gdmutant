@@ -704,6 +704,7 @@ def test_main_hands_the_journal_and_every_verdict_changing_setting_to_the_run(
         "coverage-analysis",
         "coverage-self-check",
         "exclude-tests",
+        "allow-failing-tests",
         "since",
         "shard",
     }

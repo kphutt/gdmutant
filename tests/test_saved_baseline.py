@@ -1172,6 +1172,7 @@ def test_main_saves_the_exact_settings_a_slice_will_be_held_to(
         "command": "c",
         "coverage-analysis": "off",
         "exclude-tests": '["s:t"]',
+        "allow-failing-tests": "false",
         "since": '{"a.gd": [2], "b.gd": [1, 3]}',
     }
     assert main([*argv[:-6], "--save-baseline", "b.json"]) == 0
@@ -1211,7 +1212,8 @@ def test_save_baseline_hands_a_failed_baseline_its_project_and_runner(
         lambda *a: got.append(a) or 5,  # type: ignore[func-returns-value]
     )
     assert save_baseline([str(source)], str(root), runner, str(tmp_path / "b.json")) == 5
-    assert got[0][1:] == (str(root), runner)
+    # False: a saved baseline can't leave tests out, so the message never offers the option.
+    assert got[0][1:] == (str(root), runner, False)
 
 
 def test_save_baseline_names_a_missing_project(
@@ -1249,6 +1251,7 @@ def test_main_hands_a_slice_the_file_and_the_settings_it_must_match(
         "command",
         "coverage-analysis",
         "exclude-tests",
+        "allow-failing-tests",
         "since",
     }
     assert main(argv) == 0

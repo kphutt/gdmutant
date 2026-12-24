@@ -2,8 +2,9 @@
 
 The file is JSON Lines. The first line says what the run was: the gdmutant version, the sources it
 mutates, a hash of each of them and of every other script in the project, and the settings that
-can change a verdict. Each later line is one mutant's verdict, or one answer to "does this set of
-test files pass unmutated?" (coverage analysis's `_Trust`).
+can change a verdict. Each later line is one mutant's verdict, one answer to "does this set of
+test files pass unmutated?" (coverage analysis's `_Trust`), or, once, which tests failed and which
+passed unmutated (``--allow-failing-tests``).
 
 A journal is resumed only by a run of the same sources, with those scripts unchanged, under the
 same settings. Any difference refuses it, since a verdict recorded against other code says nothing
@@ -28,6 +29,7 @@ from gdmutant.engine.paths import resolved
 #: Bumped whenever a record's shape changes, so an older journal is refused rather than misread.
 FORMAT = 1
 _KIND = "gdmutant journal"
+_BASELINE_TESTS = "baseline-tests"
 
 
 class JournalRefused(Exception):
@@ -137,12 +139,14 @@ class Journal:
         handle: IO[str],
         outcomes: dict[str, dict[str, Any]],
         confirmations: dict[tuple[str, ...], bool],
+        baseline_tests: list[object],
     ) -> None:
         self.path = path
         self._project_dir = project_dir
         self._handle = handle
         self._outcomes = outcomes
         self._confirmations = confirmations
+        self._baseline_tests = baseline_tests
         self._lock = threading.Lock()
         self._broken = False
         #: How many verdicts earlier runs left, for the CLI to say it is resuming.
@@ -175,17 +179,20 @@ class Journal:
         lines, cut = _lines(target)
         outcomes: dict[str, dict[str, Any]] = {}
         confirmations: dict[tuple[str, ...], bool] = {}
+        baseline_tests: list[object] = []
         if lines:
             _check_header(path, lines[0], header)
             for number, line in enumerate(lines[1:], start=2):
-                _read_entry(path, number, line, outcomes, confirmations)
+                _read_entry(path, number, line, outcomes, confirmations, baseline_tests)
+            if len(baseline_tests) > 1:
+                raise JournalRefused(f"{path} has more than one {_BASELINE_TESTS} line")
             if cut is not None:  # only once the file is known to be a journal
                 with target.open("r+b") as cutting:
                     cutting.truncate(cut)
         else:
             _write_whole(target, json.dumps(header) + "\n")
         handle = target.open("a", encoding="utf-8", newline="\n")
-        return cls(path, project_dir, handle, outcomes, confirmations)
+        return cls(path, project_dir, handle, outcomes, confirmations, baseline_tests)
 
     def recorded(self, mutant: Mutant) -> dict[str, Any] | None:
         """What an earlier run recorded for `mutant`, or ``None``."""
@@ -208,6 +215,36 @@ class Journal:
         with self._lock:
             self._confirmations[files] = clean
             self._append({"confirmed": list(files), "clean": clean})
+
+    def match_baseline_tests(
+        self,
+        failing: Iterable[tuple[str, ...]],
+        passing: Iterable[tuple[str, ...]],
+        unnamed: Mapping[tuple[str, str], int],
+    ) -> None:
+        """Record which tests failed and which passed unmutated, and how many failures named no
+        test, or, on a resume, refuse a run
+        where they differ: the earlier verdicts were scored against the old ones."""
+        found = {
+            "failing": [list(test) for test in sorted(failing)],
+            "passing": [list(test) for test in sorted(passing)],
+            "unnamed": [[*suite, count] for suite, count in sorted(unnamed.items())],
+        }
+        with self._lock:
+            if not self._baseline_tests:
+                if self._outcomes:
+                    raise JournalRefused(
+                        f"{self.path} has verdicts but no {_BASELINE_TESTS} line, so what they "
+                        "were scored against is unknown. Delete it, or name a new journal."
+                    )
+                self._baseline_tests.append(found)
+                self._append({_BASELINE_TESTS: found})
+            elif self._baseline_tests[0] != found:
+                raise JournalRefused(
+                    f"{self.path} was written when other tests failed or passed in the unmutated "
+                    "suite, so its verdicts do not hold for this run. Delete it, or name a new "
+                    "journal, to start over."
+                )
 
     def close(self) -> None:
         # A write already failed and said so; a half line left behind is dropped on open.
@@ -334,13 +371,16 @@ def _read_entry(
     line: str,
     outcomes: dict[str, dict[str, Any]],
     confirmations: dict[tuple[str, ...], bool],
+    baseline_tests: list[object],
 ) -> None:
-    """Read one entry into `outcomes` or `confirmations`."""
+    """Read one entry into `outcomes`, `confirmations` or `baseline_tests`."""
     entry = _parse(path, number, line)
     mutant, outcome = entry.get("mutant"), entry.get("outcome")
     files, clean = entry.get("confirmed"), entry.get("clean")
     if isinstance(mutant, list) and isinstance(outcome, dict):
         outcomes[json.dumps(mutant)] = outcome
+    elif _BASELINE_TESTS in entry:
+        baseline_tests.append(entry[_BASELINE_TESTS])
     elif isinstance(files, list) and isinstance(clean, bool):
         confirmations[tuple(str(file) for file in files)] = clean
     else:

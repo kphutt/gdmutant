@@ -50,6 +50,7 @@ def _settings(root: Path, **changes: object) -> dict[str, str]:
         test_command=None,
         timeout=None,
         coverage_self_check=3,
+        allow_failing_tests=False,
     )
     for name, value in changes.items():
         setattr(args, name, value)
@@ -171,11 +172,18 @@ def test_a_script_nothing_reaches_leaves_the_key_alone(tmp_path: Path) -> None:
         ("timeout", 9.0),
         ("coverage_analysis", "all"),
         ("coverage_self_check", 5),
+        ("allow_failing_tests", True),
     ],
 )
 def test_part_5_each_setting(tmp_path: Path, setting: str, value: object) -> None:
     root = _project(tmp_path)
     assert _key(root, settings=_settings(root, **{setting: value})) != _key(root)
+
+
+def test_part_5_failing_tests_is_recorded_as_true_or_false(tmp_path: Path) -> None:
+    name = "allow-failing-tests"
+    assert _settings(tmp_path)[name] == "false"
+    assert _settings(tmp_path, allow_failing_tests=True)[name] == "true"
 
 
 def test_part_5_excluded_tests(tmp_path: Path) -> None:
@@ -188,6 +196,7 @@ def test_part_5_every_setting_is_tested() -> None:
     """A new name in `_verdict_settings` needs a test above, or a reason to leave it out."""
     tested = {"runner", "tests", "godot", "command", "timeout", "coverage-analysis"}
     tested |= {"coverage-self-check", "exclude-tests", "since", "shard", "godot-version"}
+    tested |= {"allow-failing-tests"}
     assert set(_settings(Path("."))) == tested
 
 

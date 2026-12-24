@@ -43,6 +43,7 @@ from gdmutant.engine.loop import (
     BaselineFailed,
     MutationRun,
     ProgressStyle,
+    RedBaseline,
     SourceOutsideProject,
     SourceWriteFailed,
     _project_relative,
@@ -523,7 +524,9 @@ def _cold_import_notice(project_dir: str) -> str | None:
     )
 
 
-def _report_baseline_failure(error: BaselineFailed, project_dir: str, runner: Runner) -> int:
+def _report_baseline_failure(
+    error: BaselineFailed, project_dir: str, runner: Runner, offer_allow_failing: bool
+) -> int:
     """Print the most actionable message for a `BaselineFailed` and return the exit code: 2 for a
     *setup* error (missing runner binary, or a GdUnit4 project with no addon), else 1 for a
     genuinely red baseline. Shared by the single- and multi-file run paths. `runner` is the one that
@@ -546,6 +549,11 @@ def _report_baseline_failure(error: BaselineFailed, project_dir: str, runner: Ru
             print(hint, file=sys.stderr)
             return 2
     print(f"error: {error}", file=sys.stderr)
+    if offer_allow_failing and isinstance(error, RedBaseline):
+        print(
+            "To run anyway and leave the failing tests out, pass --allow-failing-tests.",
+            file=sys.stderr,
+        )
     return 1
 
 
@@ -1256,7 +1264,7 @@ def save_baseline(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, False)
     try:
         write_saved_baseline(
             path,
@@ -1293,6 +1301,8 @@ def run_mutation(
     json_path: str | None = None,
     html_path: str | None = None,
     require_clean: bool = False,
+    allow_failing_tests: bool = False,
+    offer_allow_failing: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1369,6 +1379,7 @@ def run_mutation(
                 self_check=self_check,
                 journal=journal,
                 saved=saved,
+                allow_failing_tests=allow_failing_tests,
             )
         finally:
             if journal is not None:
@@ -1378,7 +1389,7 @@ def run_mutation(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, offer_allow_failing)
     # With --json - the report goes to stdout, so keep the human summary on stderr — an agent
     # capturing stdout then gets pure JSON.
     report_to_stdout = json_path == "-"
@@ -1601,6 +1612,8 @@ def aggregate_runs(runs: dict[str, MutationRun], coverage: CoverageAnalysis) -> 
         order_dependent=first.order_dependent if first is not None else 0,
         coverage_unknown=first.coverage_unknown if first is not None else "",
         order_coupled_sets=tuple(coupled),
+        known_failing=first.known_failing if first is not None else (),
+        known_passing=first.known_passing if first is not None else 0,
         # One baseline served every file, so each per-file run holds the same times.
         file_times=first.file_times if first is not None else {},
     )
@@ -1615,6 +1628,8 @@ def run_mutation_paths(
     json_path: str | None = None,
     html_path: str | None = None,
     require_clean: bool = False,
+    allow_failing_tests: bool = False,
+    offer_allow_failing: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1676,6 +1691,7 @@ def run_mutation_paths(
                 self_check=self_check,
                 journal=journal,
                 saved=saved,
+                allow_failing_tests=allow_failing_tests,
             )
         finally:
             if journal is not None:
@@ -1685,7 +1701,7 @@ def run_mutation_paths(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, offer_allow_failing)
     report_to_stdout = json_path == "-"
     out = sys.stderr if report_to_stdout else sys.stdout
     note = None if count is None else count.note()
@@ -1736,6 +1752,7 @@ _CONFIG_KEY_TO_DEST = {
     "tests": "tests",
     "timeout": "timeout",
     "require-clean": "require_clean",
+    "allow-failing-tests": "allow_failing_tests",
     "exclude": "exclude",
     "exclude-tests": "exclude_tests",
 }
@@ -1814,6 +1831,9 @@ def _load_config(path: Path | None = None) -> dict[str, object] | None:
         return None
     if not isinstance(settings.get("require_clean", False), bool):
         print(f"error: {path}: 'require-clean' must be true or false", file=sys.stderr)
+        return None
+    if not isinstance(settings.get("allow_failing_tests", False), bool):
+        print(f"error: {path}: 'allow-failing-tests' must be true or false", file=sys.stderr)
         return None
     if settings.get("runner") not in (None, "gdunit4", "gut", "command"):
         print(f"error: {path}: 'runner' must be 'gdunit4', 'gut', or 'command'", file=sys.stderr)
@@ -1969,6 +1989,8 @@ def _scaffold_config_text(runner: str | None) -> str:
         "# the baseline run itself, multiplying the tests' own time and not the framework startup",
         "# require-clean = true  # refuse to run on an uncommitted source file "
         "(default: warn only)",
+        "# allow-failing-tests = true  # run despite failing tests in the unmutated suite; they "
+        "are left out and listed",
         '# exclude = ["*_generated.gd", "*/vendor/*"]  # globs to skip when expanding a directory',
         '# exclude-tests = ["slow_test"]  # tests to leave out of every run (gdunit4 only)',
         "",
@@ -2128,6 +2150,19 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         dest="require_clean",
         action="store_false",
         help="allow running even if the source file has uncommitted git changes",
+    )
+    run_parser.add_argument(
+        "--allow-failing-tests",
+        action="store_true",
+        help="run even when the unmutated suite has failing tests. It runs that suite twice, and a "
+        "mutant counts as caught only when a test that passed both times now fails; "
+        "the failing tests are left out and listed (gdunit4 and gut only; default: refuse)",
+    )
+    run_parser.add_argument(
+        "--no-allow-failing-tests",
+        dest="allow_failing_tests",
+        action="store_false",
+        help="refuse a red unmutated suite, even if .gdmutant.toml sets allow-failing-tests",
     )
     run_parser.add_argument(
         "--trust-config",
@@ -2435,6 +2470,7 @@ def _verdict_settings(
         "coverage-analysis": args.coverage_analysis,
         "coverage-self-check": args.coverage_self_check,
         "exclude-tests": json.dumps(exclude_tests),
+        "allow-failing-tests": "true" if args.allow_failing_tests else "false",
         "since": json.dumps(
             None
             if changed is None
@@ -2658,6 +2694,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ("--tests", args.tests, _TESTS_DEFAULT),
                     ("--timeout", args.timeout, None),
                     ("--require-clean", args.require_clean, False),
+                    ("--allow-failing-tests", args.allow_failing_tests, False),
                     ("--json", args.json_path, None),
                     ("--html", args.html_path, None),
                     ("--report", args.report, None),
@@ -2731,6 +2768,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
+        # What `--allow-failing-tests` cannot be combined with here (ADR-0032), or None.
+        clash = next(
+            (
+                why
+                for why, hit in (
+                    (
+                        "--runner command (an exit code has no per-test names)",
+                        args.runner == "command",
+                    ),
+                    (
+                        "--coverage-analysis other than off",
+                        args.coverage_analysis != CoverageAnalysis.OFF.value,
+                    ),
+                    ("--shard", args.shard is not None),
+                    ("--save-baseline", args.save_baseline is not None),
+                    ("--load-baseline", args.load_baseline is not None),
+                )
+                if hit
+            ),
+            None,
+        )
+        if args.allow_failing_tests and clash is not None:
+            print(f"error: --allow-failing-tests cannot be combined with {clash}", file=sys.stderr)
+            return 2
         project_dir = args.project or _default_project_dir(args.source, files)
         # The runner's own timeout is the *baseline* budget (the loop derives per-mutant budgets
         # from the baseline's wall-clock); without an explicit --timeout it falls back to the
@@ -2790,6 +2851,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     godot=args.godot,
                     timeout=baseline_timeout,
                     exclude_tests=tuple(exclude_tests),
+                    keep_going=args.allow_failing_tests,
                 )
                 for entry in _unmatched_exclusions(project_dir, args.tests, exclude_tests):
                     print(
@@ -2831,6 +2893,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "json_path": args.json_path,
             "html_path": args.html_path,
             "require_clean": args.require_clean,
+            "allow_failing_tests": args.allow_failing_tests,
+            "offer_allow_failing": not args.allow_failing_tests and clash is None,
             "changed": changed,
             "jobs": args.jobs,
             "jobs_auto": args.jobs_auto,

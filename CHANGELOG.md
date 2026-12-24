@@ -14,6 +14,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Added
 
+- `--allow-failing-tests` runs gdmutant when some of your tests already fail, with GdUnit4 or GUT.
+  Those tests are left out of every verdict and listed. Before, one failing test stopped the whole
+  run, and it still does without the option.
 - On Linux and Windows, gdmutant now stops a mutant that uses too much memory. The limit is four
   times what your unmutated suite used, and at least 2 GiB. Before, an endless loop could fill the
   machine's memory before its time limit. The mutant counts as a timeout, and its `statusReason` in
@@ -23,6 +26,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
+- The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
+  reason. Before, they gave only the count.
 
 ## [0.1.13] - 2026-12-23
 
