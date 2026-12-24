@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tomllib
@@ -76,6 +77,7 @@ from gdmutant.engine.saved_baseline import load as load_saved_baseline
 from gdmutant.engine.saved_baseline import save as write_saved_baseline
 from gdmutant.engine.shard import USAGE as SHARD_USAGE
 from gdmutant.engine.shard import Shard, parse_shard, positions, select
+from gdmutant.engine.stopping import stop_like_ctrl_c
 
 #: Where the Godot editor's own binary lives inside the macOS app bundle — the path a macOS user
 #: needs, whichever flag they end up putting it in.
@@ -2481,6 +2483,19 @@ def _verdict_settings(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI (`_main`) and return its exit code. Ctrl-C, or a signal that asks gdmutant to
+    stop, ends it with one line instead of a traceback, and 128 plus the signal's number."""
+    with stop_like_ctrl_c() as arrived:
+        try:
+            return _main(argv)
+        except KeyboardInterrupt:
+            by = arrived[0] if arrived else signal.SIGINT
+            with contextlib.suppress(OSError, ValueError):  # the terminal may be gone
+                print(f"error: stopped by {by.name} before it finished", file=sys.stderr)
+            return 128 + by
+
+
+def _main(argv: Sequence[str] | None) -> int:
     """Run the CLI end to end (config, argument parsing, dispatch to the `run`/`example`/`init`
     subcommand) and return the process exit code.
 

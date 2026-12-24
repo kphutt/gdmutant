@@ -750,6 +750,8 @@ leads anywhere else. `command` and `godot` always need it.
   - a report file could not be written, or the source file could not be rewritten or put back
   - `gdmutant merge-reports` was given neither `--json` nor `--html`, or reports that cannot be
     merged (see [Merging the slices' reports](#merging-the-slices-reports))
+- `128` plus the signal's number: something stopped gdmutant before it finished, such as Ctrl-C
+  (`130`) or a time limit that sends SIGTERM (`143`). Expect no summary and no report.
 
 ### How long a mutant gets
 
@@ -808,7 +810,8 @@ used, or more than 2 GiB if that is higher. It counts as a timeout, with no seco
 What gdmutant does to the file you point it at depends on `--jobs`.
 
 With `--jobs 1`, the default, gdmutant mutates the source file in place and writes the original back
-in a `finally`, after every mutant and on a normal exit or Ctrl-C.
+in a `finally`, after every mutant and on a normal exit or Ctrl-C. The same goes when the system
+asks gdmutant to stop, such as at a time limit (SIGTERM) or when you close the terminal (SIGHUP).
 
 With `--jobs` above 1, each worker copies the whole project except every `.git` and any link that can't be followed, and mutates the file inside its own
 copy. The file you point at is never written at all, so nothing in your working tree can change and
@@ -816,7 +819,8 @@ copy. The file you point at is never written at all, so nothing in your working 
 
 A serial run has two ways to leave a mutant on disk:
 
-- A hard kill (SIGKILL, power loss) between the mutating write and the restore.
+- A hard kill between the mutating write and the restore: SIGKILL, power loss, or on Windows, ending
+  the process or closing its window.
 - A failed restore. gdmutant writes through a temporary file and a rename, and keeps no degraded
   fallback: when that staged write cannot be made (no room for the temporary file, a failed flush
   to disk, a Windows lock that outlasts its retries) it refuses rather than write in a way that

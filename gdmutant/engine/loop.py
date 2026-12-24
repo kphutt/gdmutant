@@ -3152,7 +3152,11 @@ def _run_pool(
             # exception here (a copy that would not copy) fell straight out of the `with`, which
             # then deleted the tree the running workers were reading from.
             try:
-                _join_workers(threads, stop, stopping=not started_ok)
+                try:
+                    _join_workers(threads, stop, stopping=not started_ok)
+                except BaseException:  # it can land on the way in, before any waiting is done
+                    _join_workers(threads, stop, stopping=True)
+                    raise
             finally:
                 try:
                     stop.set()  # no worker is left to take what the feeder still holds
@@ -3601,7 +3605,15 @@ def _run_one(
             return _per_test_verdict(result, known)
         return (Verdict.KILLED if result.failed else Verdict.SURVIVED), None
     finally:
-        _write_source(target, source, eol)  # never leave the project mutated
+        interrupted: KeyboardInterrupt | None = None
+        while True:  # never leave the project mutated
+            try:
+                _write_source(target, source, eol)
+                break
+            except KeyboardInterrupt as stopped:  # it can land inside this write, each time
+                interrupted = stopped
+        if interrupted is not None:
+            raise interrupted
 
 
 def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, str | None]:
