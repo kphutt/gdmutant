@@ -342,6 +342,8 @@ class _FakeGh:
         joined = " ".join(args)
         if len(args) != 2:  # every read is exactly `gh api <path>`, so anything longer is a write
             self.sent.append((joined, None if stdin is None else json.loads(stdin)))
+        else:  # a read of any other address must not be answered as if it were the right one
+            assert joined.startswith("api repos/kphutt/gdmutant"), joined
         if "-X" not in args:
             for suffix, answer in self.overrides.items():
                 if joined.endswith(suffix):
