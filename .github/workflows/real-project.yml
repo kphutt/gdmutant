@@ -55,7 +55,7 @@ jobs:
 
       - name: Install the unreleased gdmutant
         run: |
-          pip install --quiet 'git+https://github.com/kphutt/gdmutant@0218848640ac93463ca7a6ecfd0fdc225f5757b6'
+          pip install --quiet 'git+https://github.com/kphutt/gdmutant@507a50a57c7767f0bccc580b285c4dd91c08e1ae'
           gdmutant --version
 
       # The rule: of the game's own scripts that a test file names (by path or class name), the one
@@ -90,12 +90,23 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"SCRIPT={pick[1]}\n")
 
+      # The unchanged suite, three times, to count a test that fails only sometimes.
+      - name: The game's own suite, three times
+        run: |
+          timeout 900 godot --headless --path "$PROJECT" --import > import.log 2>&1 || echo "IMPORT exit $?"
+          for n in 1 2 3; do
+            timeout 1800 godot --headless --path "$PROJECT" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a "$TESTS" > own.log 2>&1 || echo "OWN $n exit $?"
+            sed -i 's/\x1b\[[0-9;]*m//g' own.log
+            grep -E " FAILED|Overall Summary" own.log | sed "s/^/OWN $n: /" || true
+          done
+          git -C game status --short | head -20
+
       # The README's command. Nothing is set up first, so the first thing that goes wrong shows here.
       - name: Run gdmutant with the option
         run: |
           start=$(date +%s)
           code=0
-          timeout 5400 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --allow-failing-tests --json report.json || code=$?
+          timeout -s INT -k 300 4200 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --allow-failing-tests --json report.json || code=$?
           echo "RESULT exit $code after $(( $(date +%s) - start )) s"
           python -c "import json,collections as c; r=json.load(open('report.json')); print('STATUS', dict(c.Counter(m['status'] for f in r['files'].values() for m in f['mutants']))); k=r.get('config',{}).get('knownFailingTests',[]); print('LEFT OUT', len(k)); [print('LEFT', t) for t in k]" || true
           exit "$code"
