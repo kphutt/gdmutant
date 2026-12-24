@@ -761,7 +761,8 @@ marker run, so set it higher than your whole suite takes. Unset, those two get 6
 A loop that never ends can also fill your machine's memory before its time runs out. On Linux and
 Windows, gdmutant stops a mutant that uses more than four times the memory your unmutated suite
 used, or more than 2 GiB if that is higher. It counts as a timeout, with no second run, and
-`--timeout` does not turn this off. The JSON report's `statusReason` says how much it used. With
+`--timeout` does not turn this off. The summary counts these stops, and the JSON report's
+`statusReason` says how much each one used. With
 `--jobs N`, each of the N workers can use that much.
 
 ### How gdmutant writes to your files

@@ -623,6 +623,16 @@ def test_an_unconfirmed_timeout_says_so_rather_than_staying_quiet() -> None:
     run = _budget_run(MutantOutcome(_mutant(9), Verdict.TIMEOUT))
     assert run.confirmed_timeouts == 0
     assert "of the timeouts, 0 not confirmed by a second run" in console_summary(run)
+    assert "memory" not in console_summary(run)
+
+
+def test_the_summary_counts_the_mutants_stopped_for_their_memory() -> None:
+    run = _budget_run(
+        MutantOutcome(_mutant(9), Verdict.TIMEOUT, error="Stopped at 3.0 GiB of memory."),
+        MutantOutcome(_mutant(15), Verdict.TIMEOUT),
+        MutantOutcome(_mutant(20), Verdict.ERROR, error="crashed"),
+    )
+    assert "  of the timeouts, 1 stopped for using too much memory" in console_summary(run)
 
 
 def test_a_run_with_no_timeouts_says_nothing_about_budgets() -> None:

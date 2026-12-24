@@ -402,8 +402,14 @@ class MutationRun:
     def confirmed_timeouts(self) -> int:
         """Of the timeouts, how many were re-run under the confirmation budget and hung there too.
         The rest are timeouts nothing checked: an explicit ``--timeout``, a baseline whose report
-        gave no durations, or a budget already on the floor or the cap."""
+        gave no durations, a budget already on the floor or the cap, or a stop for its memory."""
         return sum(1 for o in self.outcomes if o.over_budget and o.verdict is Verdict.TIMEOUT)
+
+    @property
+    def stopped_for_memory(self) -> int:
+        """Of the timeouts, how many were stopped for their memory (docs/decisions/0033): the only
+        timeouts that carry a reason."""
+        return sum(1 for o in self.outcomes if o.error and o.verdict is Verdict.TIMEOUT)
 
     @property
     def order_coupled(self) -> int:
@@ -2382,8 +2388,9 @@ _DETECTED = (Verdict.KILLED, Verdict.TIMEOUT)
 
 @dataclass(frozen=True)
 class _Ran:
-    """One suite run's answer, why it failed if it is `ERROR` (or why it never ran if it is
-    `INVALID`), and whether the confirmation pass had to be used to get it."""
+    """One suite run's answer, why it failed if it is `ERROR`, why it never ran if it is
+    `INVALID` or how it was stopped for its memory if it is `TIMEOUT`, and whether the
+    confirmation pass had to be used to get it."""
 
     verdict: Verdict
     over_budget: bool = False

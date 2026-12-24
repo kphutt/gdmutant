@@ -39,8 +39,8 @@ limit.
 - **What has no limit.** The unmutated suite, the project import and the coverage marker run. They
   are the user's own code, and the first of them sets the limit.
 - **The verdict.** `Timeout`, which already means the mutant hung the suite and counts as detected.
-  The mutant's `statusReason` in the JSON report says it was stopped for its memory, how much it
-  used and what the limit was. The second, longer run that confirms a hang is skipped, since it would
+  The console and HTML reports say it was stopped for its memory. Its `statusReason` in the JSON
+  report adds how much it used and what the limit was. The second, longer run that confirms a hang is skipped, since it would
   fill the memory again.
 - A runner says it can be held to a limit by having a `memory_limit` attribute
   (`MemoryLimited` in `gdmutant/engine/runner.py`). The engine never learns what the runner starts.
@@ -60,6 +60,10 @@ limit.
   and the reason is in the report.
 - With `--jobs`, each worker's mutant has the whole limit, so several runaway mutants at once can
   still fill a small machine.
+- A mutant can pass the limit before the next reading. A loop that adds a little on each turn passes
+  it by tens of megabytes. One that doubles a value on each turn can pass it by gigabytes.
+- On Linux, a peak shorter than half a second can be missed. If that happens to the unmutated suite,
+  the limit is less than four times what it really used, though never under 2 GiB.
 - `--timeout` does not turn the limit off.
 - Memory that two processes share is counted twice on Linux. The baseline is counted the same way.
 

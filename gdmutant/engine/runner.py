@@ -506,7 +506,8 @@ _READ_BYTES: Final = 64 * 1024
 #: How long to wait for the pipes after a kill: a grandchild can hold them open for good.
 _KILL_GRACE_SECS: Final = 5.0
 #: How often a running command's memory is read. A loop measured on a real project grew about
-#: 100 MB a second, so it passes its limit by about 50 MB before it is stopped.
+#: 100 MB a second, so it passes its limit by about 50 MB before it is stopped. A loop that doubles
+#: a value can pass it by gigabytes.
 _MEMORY_POLL_SECS: Final = 0.5
 _GIB: Final = 1 << 30
 
