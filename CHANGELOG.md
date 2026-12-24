@@ -10,6 +10,15 @@ All notable changes to gdmutant are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- On Linux and Windows, gdmutant now stops a mutant that uses too much memory. The limit is four
+  times what your unmutated suite used, and at least 2 GiB. Before, an endless loop could fill the
+  machine's memory before its time limit. The mutant counts as a timeout, and its `statusReason` in
+  the JSON report says why.
+
 ## [0.1.13] - 2026-12-23
 
 When your tests miss a changed comparison or boolean operator, gdmutant 0.1.13 suggests a test that

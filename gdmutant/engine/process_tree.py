@@ -13,6 +13,7 @@ import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from pathlib import Path
 from typing import Any, Final
 
 #: `CreateProcess` flag: the command runs no code until it is in its job, so all it starts is too.
@@ -81,6 +82,14 @@ class _Win32:  # pragma: no cover - Windows-only bindings, exercised by the real
         kernel32.TerminateJobObject.restype = wintypes.BOOL
         kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
         kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.QueryInformationJobObject.argtypes = (
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        )
+        kernel32.QueryInformationJobObject.restype = wintypes.BOOL
         # Undocumented but stable since Windows XP, and what psutil resumes a process with.
         ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
         ntdll.NtResumeProcess.restype = ctypes.c_long
@@ -112,6 +121,18 @@ class _Win32:  # pragma: no cover - Windows-only bindings, exercised by the real
         status = self._ntdll.NtResumeProcess(process)
         if status < 0:  # an NTSTATUS error
             raise OSError(f"could not resume the test command (NTSTATUS {status & 0xFFFFFFFF:#x})")
+
+    def peak_memory(self, job: int) -> int | None:
+        limits = self._limits()
+        if not self._kernel32.QueryInformationJobObject(
+            job,
+            _EXTENDED_LIMIT_INFORMATION,
+            self._ctypes.byref(limits),
+            self._ctypes.sizeof(limits),
+            None,
+        ):
+            return None
+        return int(limits.PeakJobMemoryUsed)
 
     def terminate(self, job: int) -> bool:
         return bool(self._kernel32.TerminateJobObject(job, 1))
@@ -147,12 +168,52 @@ class ProcessTree:
         finally:
             self.process.kill()
 
+    def memory(self) -> int | None:
+        """Bytes of memory the command and everything it started use, or None where that cannot be
+        read. Linux gives what they hold in RAM now. Windows gives the most the job has ever
+        committed, so a spike between two reads still shows."""
+        if sys.platform == "win32":
+            with self._lock:
+                return None if self.job is None else _windows().peak_memory(self.job)
+        if sys.platform == "linux":
+            return _group_memory(self.process.pid)
+        return None
+
     def close(self) -> None:
         """Release the job handle, which also ends any process still in the job."""
         with self._lock:
             if self.job is not None:
                 _windows().close(self.job)
                 self.job = None
+
+
+def _group_memory(group: int, proc: Path = Path("/proc")) -> int | None:
+    """The resident bytes of every process in process group `group`, added up. Pages two of them
+    share count twice. None if `proc` cannot be listed."""
+    try:
+        entries = [entry for entry in os.listdir(proc) if entry.isdigit()]
+    except OSError:
+        return None
+    pages = 0
+    for entry in entries:
+        try:
+            # Not a `Path`, which puts each part it is given in Python's table of shared strings.
+            # A pid every half second makes Python rebuild that table, which costs megabytes in a
+            # process that holds many names.
+            with open(f"{proc}/{entry}/stat", "rb") as file:
+                stat = file.read()
+        except OSError:  # it exited since the listing
+            continue
+        # The command name is in brackets and may hold spaces or brackets, so count from the last
+        # one. After it: state, parent, group (field 5 of proc(5)) ... resident pages (field 24).
+        fields = stat[stat.rfind(b")") + 1 :].split()
+        if int(fields[2]) == group:
+            pages += int(fields[21])
+    return pages * _page_size()
+
+
+def _page_size() -> int:
+    return int(getattr(os, "sysconf")("SC_PAGE_SIZE"))  # noqa: B009 - not on Windows
 
 
 def _taskkill(pid: int) -> None:

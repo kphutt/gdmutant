@@ -3,6 +3,7 @@
 Most drive it through `CommandRunner`, which adds the least between a command and its result."""
 
 import contextlib
+import inspect
 import os
 import signal
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,9 +20,12 @@ import pytest
 from conftest import bounded_output, peak_traced_bytes
 
 import gdmutant.engine.runner as runner_mod
+from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
 from gdmutant.engine import process_tree
+from gdmutant.engine.loop import Baseline
 from gdmutant.engine.runner import (
     CommandRunner,
+    SuiteOverMemory,
     SuiteTimeout,
     script_error_excerpt,
 )
@@ -270,7 +275,9 @@ def test_command_runner_kills_the_command_when_a_reader_cannot_start(
             super().start()
 
     monkeypatch.setattr(runner_mod.subprocess, "Popen", recording_popen)
-    monkeypatch.setattr(runner_mod, "threading", SimpleNamespace(Thread=SecondFails))
+    monkeypatch.setattr(
+        runner_mod, "threading", SimpleNamespace(Thread=SecondFails, Event=threading.Event)
+    )
     began = time.monotonic()
     with pytest.raises(RuntimeError, match="can't start new thread"):
         CommandRunner(_runs("import time; time.sleep(30)")).run(str(tmp_path))
@@ -770,3 +777,137 @@ def test_line_readers_are_told_which_pieces_go_on_with_a_long_line(tmp_path: Pat
     flags = [continued for _, continued in seen]
     assert flags[0] is False and all(flags[1:-1]) and len(flags) > 3
     assert seen[-1] == ("b", False)
+
+
+# --- memory --------------------------------------------------------------------------------------
+
+_MIB = 1024 * 1024
+
+
+@pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="memory is not read here")
+def test_a_command_over_its_memory_limit_is_stopped_long_before_its_time_limit(
+    tmp_path: Path,
+) -> None:
+    script = "import time; held = b'x' * (200 * 1024 * 1024); time.sleep(30)"
+    with pytest.raises(SuiteOverMemory, match=r"^Stopped at 0\.\d GiB .* was 0\.1 GiB") as stopped:
+        CommandRunner(_runs(script), memory_limit=100 * _MIB).run(str(tmp_path))
+    assert stopped.value.seconds == 600.0  # the runner's default
+
+
+def _memory_reads(monkeypatch: pytest.MonkeyPatch, *reads: int | None) -> list[str]:
+    """Make each read of a tree's memory give the next of `reads`, then the last one again, with
+    no wait between two. Returns a list that gets "kill" when the tree is stopped."""
+    left = list(reads)
+    kills: list[str] = []
+    kill = process_tree.ProcessTree.kill
+
+    def recorded(tree: process_tree.ProcessTree) -> None:
+        kills.append("kill")
+        kill(tree)
+
+    monkeypatch.setattr(
+        process_tree.ProcessTree, "memory", lambda _: left.pop(0) if len(left) > 1 else left[0]
+    )
+    monkeypatch.setattr(process_tree.ProcessTree, "kill", recorded)
+    monkeypatch.setattr(runner_mod, "_MEMORY_POLL_SECS", 0.0)
+    return kills
+
+
+class _Tree:
+    """A tree whose memory reads are `reads`, for a watch run on this thread."""
+
+    def __init__(self, *reads: int | None) -> None:
+        self.reads = list(reads)
+        self.kills = 0
+
+    def memory(self) -> int | None:
+        return self.reads.pop(0)
+
+    def kill(self) -> None:
+        self.kills += 1
+
+
+def _watched(*reads: int | None, limit: int | None, ended: bool = False) -> tuple[Any, _Tree]:
+    tree = _Tree(*reads)
+    watch = runner_mod._MemoryWatch(tree, limit)  # type: ignore[arg-type]
+    if ended:
+        watch._ended.set()
+    watch.run()
+    return watch, tree
+
+
+@pytest.fixture
+def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_mod, "_MEMORY_POLL_SECS", 0.0)
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_memory_at_the_limit_goes_on_and_past_it_stops_the_tree() -> None:
+    watch, tree = _watched(5, 10, 11, limit=10)
+    assert (watch.over, watch.peak, tree.kills) == (10, 11, 1)
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_without_a_limit_the_highest_read_is_kept_and_nothing_is_stopped() -> None:
+    watch, tree = _watched(5, 99, 7, None, limit=None)
+    assert (watch.over, watch.peak, tree.kills) == (None, 99, 0)
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_memory_that_cannot_be_read_is_never_over() -> None:
+    watch, tree = _watched(None, limit=0)
+    assert (watch.over, watch.peak, tree.kills) == (None, 0, 0)
+
+
+def test_a_command_that_ended_is_read_once_more_but_not_stopped() -> None:
+    # It finished, so its result stands whatever the last read says.
+    watch, tree = _watched(5, 99, limit=10, ended=True)
+    assert (watch.over, watch.peak, tree.kills, tree.reads) == (None, 99, 0, [])
+
+
+def test_memory_is_read_twice_a_second_by_a_thread_that_cannot_keep_gdmutant_open() -> None:
+    watch = runner_mod._MemoryWatch(_Tree(5, 5, None), None)  # type: ignore[arg-type]
+    waits: list[float] = []
+    watch._ended = SimpleNamespace(wait=waits.append)  # type: ignore[assignment]
+    watch.run()
+    assert (waits, watch.daemon) == ([0.5, 0.5], True)
+
+
+def test_the_result_says_the_most_memory_the_command_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kills = _memory_reads(monkeypatch, 5, 7)
+    result = CommandRunner(_runs("pass")).run(str(tmp_path))
+    assert (result.tests, result.peak_memory, kills) == (1, 7, [])
+
+
+def test_a_stop_for_memory_says_what_it_used_and_what_it_was_allowed() -> None:
+    stopped = SuiteOverMemory(3 << 30, 5 << 29, 12.0)
+    assert stopped.reason == str(stopped)
+    assert stopped.reason == (
+        "Stopped at 3.0 GiB of memory. The limit for this run was 2.5 GiB, worked out from the "
+        "unmutated suite."
+    )
+    assert stopped.seconds == 12.0
+
+
+def test_a_command_whose_memory_watch_cannot_start_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    kills = _memory_reads(monkeypatch, 5)
+    monkeypatch.setattr(runner_mod._MemoryWatch, "start", refuse)
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        CommandRunner(_runs("import time; time.sleep(30)")).run(str(tmp_path))
+    assert kills == ["kill"]
+
+
+def test_memory_is_unlimited_and_unmeasured_until_something_sets_it() -> None:
+    limits = [runner().memory_limit for runner in (GdUnit4Runner, GutRunner)]
+    assert [*limits, CommandRunner(["true"]).memory_limit] == [None, None, None]
+    assert inspect.signature(runner_mod.run_bounded).parameters["memory_limit"].default is None
+    measured = (runner_mod.SuiteResult, runner_mod.BoundedOutput, Baseline)
+    defaults = [f.default for kind in measured for f in fields(kind) if f.name == "peak_memory"]
+    assert defaults == [0, 0, 0]
