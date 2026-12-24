@@ -20,6 +20,7 @@ from gdmutant.engine.coverage import CoverageAnalysis
 from gdmutant.engine.journal import Journal, JournalRefused
 from gdmutant.engine.loop import (
     BaselineFailed,
+    MutantOutcome,
     MutationRun,
     SuiteTimeout,
     TimeBudget,
@@ -27,7 +28,13 @@ from gdmutant.engine.loop import (
     _run_baseline,
 )
 from gdmutant.engine.loop import run as _run
-from gdmutant.engine.report import console_summary, html_report, stryker_report
+from gdmutant.engine.mutants import Mutant, Span
+from gdmutant.engine.report import (
+    all_survived_warning,
+    console_summary,
+    html_report,
+    stryker_report,
+)
 from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
 
 SRC = "func f(a, b) -> bool:\n\treturn a > b and a < b\n"
@@ -607,3 +614,40 @@ def test_a_repeated_test_in_a_mutant_report_is_an_error_though_every_passer_pass
     repeated = xml(("t_pass", "pass"), ("t_known", "fail"), ("t_known", "fail"))
     got = verdicts(tmp_path, {GREATER_EQUAL: repeated}, one_run())
     assert got[">="] is Verdict.ERROR
+
+
+def _left_out(count: int) -> MutationRun:
+    survivor = Mutant("f.gd", Span(1, 1, 1, 2), "x", "a", "b")
+    tests = tuple(("res://a.gd", "A", f"t{i:02}") for i in range(count))
+    outcomes = (MutantOutcome(survivor, Verdict.SURVIVED),) * 2
+    return MutationRun(outcomes, known_failing=tests, known_passing=100)
+
+
+def test_the_summary_names_ten_left_out_tests_and_counts_the_rest() -> None:
+    ten, twelve = console_summary(_left_out(10)), console_summary(_left_out(12))
+    assert ten.count("  res://a.gd :: A :: t") == twelve.count("  res://a.gd :: A :: t") == 10
+    assert "more. A --json" not in ten
+    assert ":: t09\n  and 2 more. A --json or --html report lists them all.\n\n" in twelve
+    assert "They might catch some of the survivors." in ten
+
+
+def test_an_all_survived_run_blames_the_left_out_tests() -> None:
+    warning = all_survived_warning(_left_out(3))
+    assert warning is not None
+    assert "all 2 evaluated mutants survived, and 3 failing tests were left out" in warning
+    assert "check f.gd" in warning
+    assert "--tests" not in warning
+    assert "and 1 failing test was left out. It may be the one that checks" in str(
+        all_survived_warning(_left_out(1))
+    )
+
+
+def test_a_run_names_the_left_out_tests_before_any_mutant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sequenced(tmp_path, xml(("p", "pass"), ("b", "fail"), ("a", "fail")))
+    where = "res://test/a/SuiteA.gd :: SuiteA"
+    assert (
+        f"left out, because they already fail (2): {where} :: a, {where} :: b.\n"
+        in capsys.readouterr().err
+    )

@@ -232,11 +232,26 @@ def all_survived_warning(run: MutationRun) -> str | None:
     # run named the same file `sub\a.gd` here and `sub/a.gd` in the survivor list printed with it.
     files = sorted({Path(m.path).as_posix() for m in (*run.survivors, *run.uncovered)})
     where = files[0] if len(files) == 1 else ", ".join(files)
+    if left_out := len(run.known_failing):
+        blamed = (
+            f"1 failing test was left out. It may be the one that checks {where}. Fix it"
+            if left_out == 1
+            else f"{left_out} failing tests were left out. They may be the ones that check "
+            f"{where}. Fix them"
+        )
+        return (
+            f"warning: all {undetected} evaluated mutants survived, and {blamed}, or pick a "
+            "script that your passing tests cover. The mutation score and exit code are unchanged."
+        )
     return (
         f"warning: all {undetected} evaluated mutants survived. This usually means the test "
         f"suite ran but never exercised {where}. Check that --tests (or --command) targets it. "
         "The mutation score and exit code are unchanged."
     )
+
+
+#: How many left-out tests the summary names before it only counts the rest: one game had 339.
+_LEFT_OUT_SHOWN = 10
 
 
 def console_summary(run: MutationRun) -> str:
@@ -247,11 +262,13 @@ def console_summary(run: MutationRun) -> str:
     if run.known_failing:
         lines += [
             f"Known failing tests ({len(run.known_failing)}): these failed before any mutation "
-            "and were left out of every verdict.",
+            "and were left out of every verdict. They might catch some of the survivors.",
             "",
-            *(f"  {' :: '.join(triple)}" for triple in run.known_failing),
-            "",
+            *(f"  {' :: '.join(t)}" for t in run.known_failing[:_LEFT_OUT_SHOWN]),
         ]
+        if (more := len(run.known_failing) - _LEFT_OUT_SHOWN) > 0:
+            lines.append(f"  and {more} more. A --json or --html report lists them all.")
+        lines.append("")
     few = mostly_left_out(len(run.known_failing), run.known_passing)
     if few is not None:
         lines += [few, ""]

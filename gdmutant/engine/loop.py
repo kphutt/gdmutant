@@ -1272,6 +1272,9 @@ def _run_baseline(
         if allow_failing:
             # Raises BaselineFailed when the red reports cannot be split per test (ADR-0032).
             known = _known_tests(runs, project_dir, where)
+            # Named now, not only in the summary: a slow suite can take hours to get there.
+            names = listed_files([" :: ".join(triple) for triple in sorted(known.failing)])
+            _warn(f"left out, because they already fail ({len(known.failing)}): {names}.")
             _warn(mostly_left_out(len(known.failing), len(known.passing)))
         else:
             detail = ""
