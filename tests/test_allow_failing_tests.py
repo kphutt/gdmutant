@@ -395,3 +395,63 @@ def test_the_warning_for_many_files_is_in_their_one_summary(tmp_path: Path) -> N
     _, result = sequenced(tmp_path, xml(("p", "pass"), ("f", "fail"), ("g", "fail")))
     both = cli.aggregate_runs({"a.gd": result, "b.gd": result}, CoverageAnalysis.OFF)
     assert "using 1 of 3 tests" in console_summary(both)
+
+
+HINT = "pass --allow-failing-tests."
+
+
+@pytest.mark.parametrize("runner", ["gdunit4", "gut"])
+def test_a_refused_red_baseline_names_the_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    runner: str,
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    _cli_runner(path, monkeypatch)
+    monkeypatch.setattr(cli, "GutRunner", cli.GdUnit4Runner)
+    other = tmp_path / "g.gd"
+    other.write_text(SRC, encoding="utf-8")
+    for sources in ([str(path)], [str(path), str(other)]):
+        assert main(["run", *sources, "--project", str(tmp_path), "--runner", runner]) == 1
+        assert HINT in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--runner", "command", "--command", "true"],
+        ["--coverage-analysis", "all"],
+        ["--shard", "1/2"],
+    ],
+)
+def test_the_flag_is_not_named_where_it_would_be_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    _cli_runner(path, monkeypatch)
+    monkeypatch.setattr(cli, "CommandRunner", lambda **kwargs: cli.GdUnit4Runner())
+    base = ["run", str(path), "--project", str(tmp_path)]
+    if extra[0] != "--runner":
+        base += ["--runner", "gdunit4"]
+    assert main([*base, *extra]) == 1
+    err = capsys.readouterr().err
+    assert "suite failed" in err
+    assert HINT not in err
+
+
+def test_a_baseline_that_is_not_red_names_no_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    monkeypatch.setattr(cli, "GdUnit4Runner", lambda **kwargs: ScriptedRunner(str(path), xml()))
+    assert main(["run", str(path), "--project", str(tmp_path), "--runner", "gdunit4"]) == 1
+    err = capsys.readouterr().err
+    assert "0 tests" in err
+    assert HINT not in err

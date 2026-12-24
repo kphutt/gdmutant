@@ -43,6 +43,7 @@ from gdmutant.engine.loop import (
     BaselineFailed,
     MutationRun,
     ProgressStyle,
+    RedBaseline,
     SourceOutsideProject,
     SourceWriteFailed,
     _project_relative,
@@ -523,7 +524,9 @@ def _cold_import_notice(project_dir: str) -> str | None:
     )
 
 
-def _report_baseline_failure(error: BaselineFailed, project_dir: str, runner: Runner) -> int:
+def _report_baseline_failure(
+    error: BaselineFailed, project_dir: str, runner: Runner, offer_allow_failing: bool = False
+) -> int:
     """Print the most actionable message for a `BaselineFailed` and return the exit code: 2 for a
     *setup* error (missing runner binary, or a GdUnit4 project with no addon), else 1 for a
     genuinely red baseline. Shared by the single- and multi-file run paths. `runner` is the one that
@@ -546,6 +549,11 @@ def _report_baseline_failure(error: BaselineFailed, project_dir: str, runner: Ru
             print(hint, file=sys.stderr)
             return 2
     print(f"error: {error}", file=sys.stderr)
+    if offer_allow_failing and isinstance(error, RedBaseline):
+        print(
+            "To run anyway and leave the failing tests out, pass --allow-failing-tests.",
+            file=sys.stderr,
+        )
     return 1
 
 
@@ -1294,6 +1302,7 @@ def run_mutation(
     html_path: str | None = None,
     require_clean: bool = False,
     allow_failing_tests: bool = False,
+    offer_allow_failing: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1380,7 +1389,7 @@ def run_mutation(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, offer_allow_failing)
     # With --json - the report goes to stdout, so keep the human summary on stderr — an agent
     # capturing stdout then gets pure JSON.
     report_to_stdout = json_path == "-"
@@ -1620,6 +1629,7 @@ def run_mutation_paths(
     html_path: str | None = None,
     require_clean: bool = False,
     allow_failing_tests: bool = False,
+    offer_allow_failing: bool = False,
     changed: dict[str, set[int]] | None = None,
     jobs: int = 1,
     jobs_auto: bool = False,
@@ -1691,7 +1701,7 @@ def run_mutation_paths(
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BaselineFailed as error:
-        return _report_baseline_failure(error, project_dir, runner)
+        return _report_baseline_failure(error, project_dir, runner, offer_allow_failing)
     report_to_stdout = json_path == "-"
     out = sys.stderr if report_to_stdout else sys.stdout
     note = None if count is None else count.note()
@@ -2757,33 +2767,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-        if args.allow_failing_tests:
-            clash = next(
-                (
-                    why
-                    for why, hit in (
-                        (
-                            "--runner command (an exit code has no per-test names)",
-                            args.runner == "command",
-                        ),
-                        (
-                            "--coverage-analysis other than off",
-                            args.coverage_analysis != CoverageAnalysis.OFF.value,
-                        ),
-                        ("--shard", args.shard is not None),
-                        ("--save-baseline", args.save_baseline is not None),
-                        ("--load-baseline", args.load_baseline is not None),
-                        ("--resume (not supported yet)", args.resume is not None),
-                    )
-                    if hit
-                ),
-                None,
-            )
-            if clash is not None:
-                print(
-                    f"error: --allow-failing-tests cannot be combined with {clash}", file=sys.stderr
+        # What `--allow-failing-tests` cannot be combined with here (ADR-0032), or None.
+        clash = next(
+            (
+                why
+                for why, hit in (
+                    (
+                        "--runner command (an exit code has no per-test names)",
+                        args.runner == "command",
+                    ),
+                    (
+                        "--coverage-analysis other than off",
+                        args.coverage_analysis != CoverageAnalysis.OFF.value,
+                    ),
+                    ("--shard", args.shard is not None),
+                    ("--save-baseline", args.save_baseline is not None),
+                    ("--load-baseline", args.load_baseline is not None),
+                    ("--resume (not supported yet)", args.resume is not None),
                 )
-                return 2
+                if hit
+            ),
+            None,
+        )
+        if args.allow_failing_tests and clash is not None:
+            print(f"error: --allow-failing-tests cannot be combined with {clash}", file=sys.stderr)
+            return 2
         project_dir = args.project or _default_project_dir(args.source, files)
         # The runner's own timeout is the *baseline* budget (the loop derives per-mutant budgets
         # from the baseline's wall-clock); without an explicit --timeout it falls back to the
@@ -2886,6 +2894,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "html_path": args.html_path,
             "require_clean": args.require_clean,
             "allow_failing_tests": args.allow_failing_tests,
+            "offer_allow_failing": not args.allow_failing_tests and clash is None,
             "changed": changed,
             "jobs": args.jobs,
             "jobs_auto": args.jobs_auto,

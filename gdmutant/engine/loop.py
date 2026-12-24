@@ -224,6 +224,10 @@ class BaselineFailed(Exception):
     """The unmutated suite failed — mutation testing a red suite is meaningless (FG-3.3)."""
 
 
+class RedBaseline(BaselineFailed):
+    """Tests of the unmutated suite failed, and the run was not told to leave them out."""
+
+
 class CoverageRunFailed(BaselineFailed):
     """Coverage analysis could not be trusted, so the run stopped (docs/decisions/0017).
 
@@ -1266,9 +1270,7 @@ def _run_baseline(
             # not to.
             elif failing := listed_files(failed_names(baseline)):
                 detail = f". Failing test files in its report: {failing}."
-            raise BaselineFailed(
-                f"the unmutated test suite failed for {project_dir!r}{detail}{where}"
-            )
+            raise RedBaseline(f"the unmutated test suite failed for {project_dir!r}{detail}{where}")
     mutated = {_relative_to(path, project_dir) for path in sources}
     if broken := [file for file in uncompiled if file in mutated]:
         # Else every mutant of these files would be scored invalid, and none of them tested.
