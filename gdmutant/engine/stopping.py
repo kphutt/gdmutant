@@ -17,11 +17,13 @@ _STOP_SIGNALS = tuple(
 
 @contextlib.contextmanager
 def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
-    """Make each of `_STOP_SIGNALS` raise `KeyboardInterrupt`, so the source file is restored and
-    every running command is stopped. Yields a list that holds the signal once one has arrived.
+    """Make each of `_STOP_SIGNALS` raise `KeyboardInterrupt`, as Ctrl-C does, so the source file is
+    restored and every running command is stopped. Yields a list that holds the signal once one has
+    arrived.
 
-    Only the first one raises. `timeout` sends SIGTERM twice, and the second must not cut the
-    restore short. A signal the caller already handles or ignores (`nohup`) is left alone.
+    Only the first one raises, Ctrl-C included. `timeout` sends SIGTERM twice, and a held key sends
+    Ctrl-C many times, and none of them may cut the restore short. So a second Ctrl-C does not
+    hurry a clean-up. A signal the caller already handles or ignores (`nohup`) is left alone.
     """
     arrived: list[signal.Signals] = []
 
@@ -30,13 +32,15 @@ def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
             arrived.append(signal.Signals(number))
             raise KeyboardInterrupt
 
-    taken = []
+    defaults = {signal.SIGINT: signal.default_int_handler}
+    defaults |= dict.fromkeys(_STOP_SIGNALS, signal.SIG_DFL)
+    taken = {}
     if threading.current_thread() is threading.main_thread():  # Python allows it nowhere else
-        taken = [s for s in _STOP_SIGNALS if signal.getsignal(s) is signal.SIG_DFL]
+        taken = {s: usual for s, usual in defaults.items() if signal.getsignal(s) is usual}
     for each in taken:
         signal.signal(each, stop)
     try:
         yield arrived
     finally:
-        for each in taken:
-            signal.signal(each, signal.SIG_DFL)
+        for each, usual in taken.items():
+            signal.signal(each, usual)

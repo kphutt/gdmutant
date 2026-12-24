@@ -15,11 +15,18 @@ from gdmutant.engine.runner import SuiteResult
 
 SOURCE = b"extends Node\r\n\r\nfunc f(a, b):\r\n\treturn a > b and b > 0\r\n"
 
+USUAL = {signal.SIGINT: signal.default_int_handler} | dict.fromkeys(
+    stopping._STOP_SIGNALS, signal.SIG_DFL
+)
+
 
 @pytest.fixture(autouse=True)
 def _default_handlers() -> Iterator[None]:
-    """Whatever a test leaves behind, the next one starts from the handlers this one found."""
-    before = {each: signal.getsignal(each) for each in stopping._STOP_SIGNALS}
+    """Each test starts from Python's own handlers, even in a job a shell started in the
+    background, which ignores Ctrl-C. The ones it found come back afterwards."""
+    before = {each: signal.getsignal(each) for each in USUAL}
+    for each, handler in USUAL.items():
+        signal.signal(each, handler)
     yield
     for each, handler in before.items():
         signal.signal(each, handler)
@@ -54,7 +61,7 @@ def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: object, *more:
 
 
 @pytest.mark.parametrize("jobs", ["1", "2"])
-@pytest.mark.parametrize("number", [signal.SIGINT, *stopping._STOP_SIGNALS])
+@pytest.mark.parametrize("number", USUAL)
 def test_a_stop_signal_leaves_the_source_as_it_was(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -106,7 +113,7 @@ def test_a_closed_terminal_does_not_change_the_exit_code(
     assert cli.main([]) == 128 + signal.SIGINT
 
 
-@pytest.mark.parametrize("number", stopping._STOP_SIGNALS)
+@pytest.mark.parametrize("number", USUAL)
 def test_only_the_first_signal_interrupts(number: signal.Signals) -> None:
     with stopping.stop_like_ctrl_c() as arrived:
         assert arrived == []
@@ -114,10 +121,10 @@ def test_only_the_first_signal_interrupts(number: signal.Signals) -> None:
             signal.raise_signal(number)
         signal.raise_signal(number)
         assert arrived == [number]
-    assert signal.getsignal(number) is signal.SIG_DFL
+    assert signal.getsignal(number) is USUAL[number]
 
 
-@pytest.mark.parametrize("number", stopping._STOP_SIGNALS)
+@pytest.mark.parametrize("number", USUAL)
 def test_a_signal_the_caller_already_ignores_stays_ignored(number: signal.Signals) -> None:
     signal.signal(number, signal.SIG_IGN)  # as `nohup` does for SIGHUP
     with stopping.stop_like_ctrl_c() as arrived:
@@ -131,9 +138,9 @@ def test_off_the_main_thread_no_handler_is_set() -> None:
 
     def enter() -> None:
         with stopping.stop_like_ctrl_c() as arrived:
-            seen.extend([arrived, signal.getsignal(signal.SIGTERM)])
+            seen.extend([arrived, *(signal.getsignal(each) for each in USUAL)])
 
     thread = threading.Thread(target=enter)
     thread.start()
     thread.join()
-    assert seen == [[], signal.SIG_DFL]
+    assert seen == [[], *USUAL.values()]
