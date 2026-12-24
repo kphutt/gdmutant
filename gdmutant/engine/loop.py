@@ -403,7 +403,8 @@ class MutationRun:
         """Of the timeouts, how many were re-run under the confirmation budget and hung there too.
         The rest are timeouts nothing checked: an explicit ``--timeout``, a baseline whose report
         gave no durations, a budget already on the floor or the cap, or a stop for its memory."""
-        return sum(1 for o in self.outcomes if o.over_budget and o.verdict is Verdict.TIMEOUT)
+        timeouts = (o for o in self.outcomes if o.verdict is Verdict.TIMEOUT)
+        return sum(1 for o in timeouts if o.over_budget and not o.error)
 
     @property
     def stopped_for_memory(self) -> int:

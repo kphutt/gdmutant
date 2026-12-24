@@ -635,6 +635,16 @@ def test_the_summary_counts_the_mutants_stopped_for_their_memory() -> None:
     assert "  of the timeouts, 1 stopped for using too much memory" in console_summary(run)
 
 
+def test_a_mutant_stopped_for_its_memory_in_the_second_run_is_not_a_confirmed_hang() -> None:
+    # It ran out of its first time budget, then passed the memory limit in the longer run.
+    stopped = MutantOutcome(
+        _mutant(9), Verdict.TIMEOUT, over_budget=True, error="Stopped at 3.0 GiB of memory."
+    )
+    hung = MutantOutcome(_mutant(15), Verdict.TIMEOUT, over_budget=True)
+    assert _budget_run(stopped).confirmed_timeouts == 0
+    assert _budget_run(stopped, hung).confirmed_timeouts == 1
+
+
 def test_a_run_with_no_timeouts_says_nothing_about_budgets() -> None:
     # A run where none of this happened stays exactly as quiet as it always was.
     summary = console_summary(_budget_run(MutantOutcome(_mutant(9), Verdict.SURVIVED)))
