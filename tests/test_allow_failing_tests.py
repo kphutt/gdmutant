@@ -14,6 +14,7 @@ from gdmutant import cli
 from gdmutant.adapters.gdscript import ADAPTER
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner
 from gdmutant.cli import main
+from gdmutant.engine.coverage import CoverageAnalysis
 from gdmutant.engine.loop import (
     BaselineFailed,
     MutationRun,
@@ -23,6 +24,7 @@ from gdmutant.engine.loop import (
     _run_baseline,
 )
 from gdmutant.engine.loop import run as _run
+from gdmutant.engine.report import console_summary
 from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
 
 SRC = "func f(a, b) -> bool:\n\treturn a > b and a < b\n"
@@ -372,3 +374,24 @@ def test_the_time_budget_and_test_count_come_from_the_first_run(tmp_path: Path) 
     )
     assert measured.tests == 1
     assert measured.peak_memory == 9
+
+
+@pytest.mark.parametrize(
+    ("failing", "passing", "warned"), [(2, 1, True), (1, 1, False), (1, 2, False)]
+)
+def test_it_warns_only_when_more_than_half_are_left_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], failing: int, passing: int, warned: bool
+) -> None:
+    cases = [(f"f{i}", "fail") for i in range(failing)] + [
+        (f"p{i}", "pass") for i in range(passing)
+    ]
+    _, result = sequenced(tmp_path, xml(*cases, ("s", "skip")))
+    said = f"using {passing} of {failing + passing} tests"
+    assert (said in capsys.readouterr().err) is warned
+    assert (said in console_summary(result)) is warned
+
+
+def test_the_warning_for_many_files_is_in_their_one_summary(tmp_path: Path) -> None:
+    _, result = sequenced(tmp_path, xml(("p", "pass"), ("f", "fail"), ("g", "fail")))
+    both = cli.aggregate_runs({"a.gd": result, "b.gd": result}, CoverageAnalysis.OFF)
+    assert "using 1 of 3 tests" in console_summary(both)

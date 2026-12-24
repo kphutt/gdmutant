@@ -78,6 +78,7 @@ from gdmutant.engine.runner import (
     TestId,
     allow_commands,
     commands_stopping,
+    mostly_left_out,
     stop_running_commands,
 )
 from gdmutant.engine.saved_baseline import (
@@ -333,6 +334,8 @@ class MutationRun:
     #: The tests that failed on the unmutated project and were left out of every verdict
     #: (``--allow-failing-tests``), sorted. Empty when the baseline was green or the flag is off.
     known_failing: tuple[TestId, ...] = ()
+    #: How many tests passed there, the only ones a verdict counts. 0 with no `known_failing`.
+    known_passing: int = 0
     #: How long each test file took in the baseline, from its report, keyed the way a selection
     #: names a file. Empty when the baseline's report gave none, which is always so for the command
     #: runner. The slowest-files report reads this and the outcomes' `files`.
@@ -1181,18 +1184,22 @@ def _prepare_runner(
         raise BaselineFailed(f"could not prepare {project_dir!r}: {error}") from error
 
 
+def _warn(warning: str | None) -> None:
+    """Print `warning` to stderr, if there is one, even under --progress none."""
+    if warning is not None:
+        with suppress(OSError, ValueError):  # stderr gone or closed (ValueError)
+            print(warning, file=sys.stderr)
+
+
 def _warn_uncompiled(others: Sequence[str]) -> None:
     """Warn that `others`, files that are not being mutated, did not compile in the baseline.
 
     Not refused: a broken addon may be one nobody can fix. Printed even under --progress none."""
-    if not others:
-        return
-    with suppress(OSError, ValueError):  # stderr gone or closed (ValueError)
-        print(
+    if others:
+        _warn(
             f"warning: in the unmutated project, these files did not compile: "
             f"{', '.join(others)}. The tests that load them did not run, so a mutant only "
-            "they would catch is reported as surviving.",
-            file=sys.stderr,
+            "they would catch is reported as surviving."
         )
 
 
@@ -1250,6 +1257,7 @@ def _run_baseline(
         if allow_failing:
             # Raises BaselineFailed when the red reports cannot be split per test (ADR-0032).
             known = _known_tests(runs, project_dir, where)
+            _warn(mostly_left_out(len(known.failing), len(known.passing)))
         else:
             detail = ""
             if baseline.detail:
@@ -2352,6 +2360,7 @@ def _file_run(
         order_dependent=order_dependent,
         order_coupled_sets=() if trust is None else trust.coupled,
         known_failing=() if known is None else tuple(sorted(known.failing)),
+        known_passing=0 if known is None else len(known.passing),
         file_times=file_times,
     )
 

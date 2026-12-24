@@ -38,6 +38,7 @@ from gdmutant.engine.explain import (
 from gdmutant.engine.htmlreport import change_note, render_html
 from gdmutant.engine.loop import MutantOutcome, MutationRun, Verdict, _format_duration
 from gdmutant.engine.mutants import Mutant
+from gdmutant.engine.runner import mostly_left_out
 
 #: How a context section is named in the Markdown job summary's "Explain …" link. An operator falls
 #: through to its own id; these two are not operators, so they need words.
@@ -248,6 +249,9 @@ def console_summary(run: MutationRun) -> str:
             *(f"  {' :: '.join(triple)}" for triple in run.known_failing),
             "",
         ]
+    few = mostly_left_out(len(run.known_failing), run.known_passing)
+    if few is not None:
+        lines += [few, ""]
     if run.survivors:
         lines += [f"Survivors ({len(run.survivors)}):", ""]
         source_cache: dict[str, list[str] | None] = {}

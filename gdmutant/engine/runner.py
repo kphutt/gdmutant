@@ -95,6 +95,16 @@ class KnownTests:
     passing: frozenset[TestId]
 
 
+def mostly_left_out(failing: int, passing: int) -> str | None:
+    """A warning when more than half the tests with a known result are left out, else ``None``."""
+    if failing <= passing:
+        return None
+    return (
+        "warning: more than half of the tests are left out because they failed: using "
+        f"{passing} of {failing + passing} tests."
+    )
+
+
 @dataclass(frozen=True)
 class ReportedSuite:
     """One test file as a run's own report describes it.

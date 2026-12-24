@@ -1604,6 +1604,7 @@ def aggregate_runs(runs: dict[str, MutationRun], coverage: CoverageAnalysis) -> 
         coverage_unknown=first.coverage_unknown if first is not None else "",
         order_coupled_sets=tuple(coupled),
         known_failing=first.known_failing if first is not None else (),
+        known_passing=first.known_passing if first is not None else 0,
         # One baseline served every file, so each per-file run holds the same times.
         file_times=first.file_times if first is not None else {},
     )
