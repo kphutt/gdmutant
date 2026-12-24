@@ -197,6 +197,13 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "only a real git shows a wrong flag or ref in the calls that pick the changed files. Five "
         "calls make a two-commit repository and five are the check's own.",
     ),
+    (
+        "2026-12-23",
+        {"posix": (429, 2, 82), "nt": (429, 2, 82)},
+        "GM-188: three more python by tests. Only a real process shows that its memory can be "
+        "read and that it is stopped for passing its limit, that a run's result carries what the "
+        "watch saw, and that a watch that cannot start leaves no command running.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
