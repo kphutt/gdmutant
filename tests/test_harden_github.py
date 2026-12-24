@@ -308,6 +308,11 @@ TODAY_TAG_RULESET = {
 }
 
 
+PROTECTION = "/branches/main/protection"
+#: GitHub's own answer for a branch with no protection, as `gh` prints it.
+NOT_PROTECTED = "gh: Branch not protected (HTTP 404)"
+
+
 class _FakeGh:
     """Stands in for the `gh` CLI: records every call, answers the protection read.
 
@@ -442,8 +447,9 @@ def test_main_fails_when_every_gh_api_write_fails(
     """`main`'s only signal to the operator is its exit code, and until now `_apply` only warned
     on a failed write -- nothing recorded the failure anywhere `main` checked. Reproduces the
     exact demonstration: every `gh api` write refused, and the run must not still claim success.
+    The branch reads as unprotected, because a run that can't read it stops before that write.
     """
-    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, "boom"))
+    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, NOT_PROTECTED))
 
     assert harden_github.main(["kphutt/gdmutant"]) == 1
     out = capsys.readouterr().out
@@ -1504,10 +1510,49 @@ def test_check_names_the_refs_that_may_publish_and_any_it_does_not_manage(
 def test_check_does_not_call_unreadable_protection_absent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _, out = _check(monkeypatch, capsys, {"/branches/main/protection": (False, "404")})
+    # A bare 404 can also mean a wrong name or a token that may not look.
+    code, out = _check(monkeypatch, capsys, {PROTECTION: (False, "gh: Not Found (HTTP 404)")})
+    assert code == 1
+    assert f"{'branch protection (main)':34} ?\n" in out
+    assert "Branch protection on 'main' could not be read, so this run fails." in out
     assert f"[     ?/spec] {EXPECTED_CONTEXTS[0]}" in out
     assert "UNREADABLE" in out
     assert "requires NO status checks at all" not in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_check_reads_an_unprotected_branch_as_an_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = _check(monkeypatch, capsys, {PROTECTION: (False, NOT_PROTECTED)})
+    assert code == 0
+    assert f"{'branch protection (main)':34} not set\n" in out
+    assert "could not be read" not in out
+    assert "requires NO status checks at all" in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+@pytest.mark.parametrize("environment", ["pypi", "testpypi"])
+def test_check_fails_when_a_publish_environment_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], environment: str
+) -> None:
+    path = f"/{environment}/deployment-branch-policies"
+    code, out = _check(monkeypatch, capsys, {path: (False, "HTTP 502")})
+    assert code == 1
+    assert f"{environment:34} UNREADABLE" in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_a_run_that_cannot_read_protection_does_not_write_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh(["A check this spec lacks"], overrides={PROTECTION: (False, "HTTP 502")})
+    monkeypatch.setattr(harden_github, "_gh", fake)
+    assert harden_github.main(["kphutt/gdmutant"]) == 1
+    assert not [sent for sent, _ in fake.sent if PROTECTION in sent]
+    out = capsys.readouterr().out
+    assert "Branch protection NOT written: the live checks could not be read" in out
+    assert "Fix the read, then re-run." in out
 
 
 @pytest.mark.usefixtures("_has_gh")
