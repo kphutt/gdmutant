@@ -82,16 +82,17 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   measured live at n>1 rather than assumed. ADR-0011 has the per-adapter mechanism, the live
   measurements, and the correction history.
 
-  The seam is four protocols: `Runner` (required: run the suite once, report the aggregate
+  The seam is five protocols: `Runner` (required: run the suite once, report the aggregate
   result), `Preparable` (optional: a slow one-time setup the engine times outside the baseline, so
   it never inflates the per-mutant timeout, since both Godot runners need it for their
   cold-checkout import scan), `RunWarning` (optional: one run-level warning that never changes
-  the score or exit code), and `MarkerRunnable` (optional: the coverage marker run of
+  the score or exit code), `MemoryLimited` (optional: a memory limit for each mutant's run,
+  [ADR-0033](../decisions/0033-stop-a-mutant-that-uses-too-much-memory.md)), and `MarkerRunnable` (optional: the coverage marker run of
   ADR-0017, which all three shipped runners implement, and without which the engine refuses
-  `--coverage-analysis` rather than run without markers). The engine tests for `Preparable` and
-  `MarkerRunnable` by type, but `RunWarning` is tested for by the CLI instead, since printing a
-  warning is a CLI job, not an engine one. None of the tests names what the setup, the warning or
-  the markers actually are, so all stay language-neutral (NF-3). Per-adapter mechanism and live
+  `--coverage-analysis` rather than run without markers). The engine tests for `Preparable`,
+  `MemoryLimited` and `MarkerRunnable` by type, but `RunWarning` is tested for by the CLI instead, since printing a
+  warning is a CLI job, not an engine one. None of the tests names what the setup, the warning, the
+  limit or the markers actually are, so all stay language-neutral (NF-3). Per-adapter mechanism and live
   measurements: ADR-0011 (`RunWarning` itself is not documented there).
 - FG-3.3: The original (unmutated) suite must pass first, and must actually have run tests. If it
   fails, or if it reports zero tests, the run aborts with a clear error: a suite nobody ran reads as a
@@ -110,7 +111,8 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
 - FG-4.1: Each mutant is classified as one of:
   - killed (a test failed)
   - survived (all tests passed)
-  - timeout (the mutation hung the suite, a detection counted as killed, the schema's `Timeout` status)
+  - timeout (the mutation hung the suite or used too much memory, a detection counted as killed, the
+    schema's `Timeout` status)
   - ignored (a `# gdmutant: ignore` annotation suppresses it, so it is generated for the report but
     never run, the schema's `Ignored` status, see
     [ADR-0004](../decisions/0004-equivalent-mutant-ignore-annotation.md) and

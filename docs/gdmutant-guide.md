@@ -758,6 +758,13 @@ Setting `--timeout` yourself fixes the budget at that number and turns the secon
 named a number, so gdmutant uses it. The same number limits the unmutated suite and the coverage
 marker run, so set it higher than your whole suite takes. Unset, those two get 600 seconds.
 
+A loop that never ends can also fill your machine's memory before its time runs out. On Linux and
+Windows, gdmutant stops a mutant that uses more than four times the memory your unmutated suite
+used, or more than 2 GiB if that is higher. It counts as a timeout, with no second run, and
+`--timeout` does not turn this off. The summary counts these stops, and the JSON report's
+`statusReason` says how much each one used. With
+`--jobs N`, each of the N workers can use that much.
+
 ### How gdmutant writes to your files
 
 What gdmutant does to the file you point it at depends on `--jobs`.
@@ -815,8 +822,8 @@ two comes back entirely CRLF.
 }
 ```
 
-- `status` is one of `Killed`, `Survived`, `Timeout` (the mutation hung the suite: a detection, so
-  it counts as killed), `Ignored` (a `# gdmutant: ignore` annotation suppressed it, excluded
+- `status` is one of `Killed`, `Survived`, `Timeout` (the mutation hung the suite or used too much
+  memory: a detection, so it counts as killed), `Ignored` (a `# gdmutant: ignore` annotation suppressed it, excluded
   from the score), `CompileError` (the mutant didn't parse, or, under GdUnit4 and GUT, Godot
   could not compile it; never counted as killed), or
   `RuntimeError` (the runner failed to execute it, e.g. a Godot crash), or, only with
@@ -829,6 +836,8 @@ two comes back entirely CRLF.
   example a warning your project treats as an error), cut to 400 characters, or a plain note when
   the mutated source did not parse or the run gave no message for it. Read it as prose, not an
   interface.
+- A `Timeout` mutant carries `statusReason` only when it was stopped for its memory: how much it
+  used, and the limit.
 - Every `Survived` mutant carries two prose fields, and they are the reason to read this report
   rather than only its locations: `description` states the gap, what no test pins, and
   `statusReason` states why that matters and where to start a test. Relay both to whoever writes
@@ -836,7 +845,7 @@ two comes back entirely CRLF.
 - A `NoCoverage` mutant carries both fields too, saying that no test reaches the line and that a
   test calling it is where to start.
 - An `Ignored` mutant reuses `statusReason` for the reason its annotation gave, if it gave one, and
-  carries no `description`. No other status carries either field.
+  carries no `description`.
 - Locations are 1-based. The `end` `column` is exclusive.
 - Actionable survivors are the mutants with `"status": "Survived"`, and with coverage analysis
   on, `"status": "NoCoverage"` too. Those are the gaps a test should close.
