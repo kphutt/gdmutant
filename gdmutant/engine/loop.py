@@ -947,7 +947,9 @@ def _match_journal(journal: Journal | None, known: KnownTests | None) -> None:
     either kind for a green one."""
     if journal is not None:
         journal.match_baseline_tests(
-            () if known is None else known.failing, () if known is None else known.passing
+            () if known is None else known.failing,
+            () if known is None else known.passing,
+            {} if known is None else known.unnamed,
         )
 
 
@@ -1276,6 +1278,12 @@ def _run_baseline(
             names = listed_files([" :: ".join(triple) for triple in sorted(known.failing)])
             _warn(f"left out, because they already fail ({len(known.failing)}): {names}.")
             _warn(mostly_left_out(len(known.failing), len(known.passing)))
+            if known.unnamed:
+                hooks = listed_files([" :: ".join(key) for key in sorted(known.unnamed)])
+                _warn(
+                    "these also report failures that name no test, maybe from a hook such as "
+                    f"after_all(), and those are left out too: {hooks}."
+                )
         else:
             detail = ""
             if baseline.detail:
@@ -1381,7 +1389,10 @@ def _known_tests(runs: Sequence[SuiteResult], project_dir: str, where: str) -> K
             f"in the unmutated test suite for {project_dir!r} no test passed, so nothing could "
             f"catch a mutant even with --allow-failing-tests.{where}"
         )
-    return KnownTests(failing=failing, passing=passing)
+    unnamed = {
+        key: max(run.unnamed.get(key, 0) for run in runs) for run in runs for key in run.unnamed
+    }
+    return KnownTests(failing=failing, passing=passing, unnamed=unnamed)
 
 
 @dataclass(frozen=True)
@@ -2593,7 +2604,8 @@ def _timeout_ran(known: KnownTests | None, over_budget: bool, stopped: str | Non
     why = _TIMEOUT_WITH_KNOWN_FAILING
     if stopped is not None:
         why = f"{stopped} A known-failing test may be the one that used it."
-    return _Ran(Verdict.ERROR, over_budget=over_budget, error=why)
+    # Never over budget here: that is how the summary counts runs that finished on a second try.
+    return _Ran(Verdict.ERROR, error=why)
 
 
 def _evaluate(ctx: _Evaluation, mutant: Mutant, mutated: str, plan: MutantPlan) -> MutantOutcome:
@@ -3605,6 +3617,12 @@ def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, 
             )
     if any(outcomes[triple] == FAILING for triple in known.passing):
         return Verdict.KILLED, None
+    for key, count in sorted(result.unnamed.items()):
+        if count > known.unnamed.get(key, 0):
+            return Verdict.ERROR, (
+                "more failures than in the baseline, and no test named for them, maybe from a hook "
+                "such as after_all(): " + " :: ".join(key)
+            )
     return Verdict.SURVIVED, None
 
 

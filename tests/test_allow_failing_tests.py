@@ -33,6 +33,7 @@ from gdmutant.engine.report import (
     all_survived_warning,
     console_summary,
     html_report,
+    job_summary_markdown,
     stryker_report,
 )
 from gdmutant.engine.runner import SuiteOverMemory, SuiteResult, parse_junit_xml
@@ -825,7 +826,7 @@ def test_the_help_says_what_the_two_flags_do(
 def test_the_summary_opens_with_the_left_out_tests_then_the_survivors() -> None:
     run = replace(_left_out(2), known_passing=1)
     assert console_summary(run).startswith(
-        "Known failing tests (2): these failed before any mutation and were left out of every "
+        "Known failing tests (2): These failed before any mutation and were left out of every "
         "verdict. They might catch some of the survivors.\n\n"
         "  res://a.gd :: A :: t00\n  res://a.gd :: A :: t01\n\n"
         "warning: more than half of the tests are left out because they failed: using 1 of 3 "
@@ -877,6 +878,133 @@ def test_a_test_with_no_name_at_all_cannot_be_told_apart() -> None:
     assert nameless.cases_unreadable
 
 
+def hooked(count: int, *cases: tuple[str, str]) -> str:
+    """A report whose suite counts `count` failures that no test case shows, as a hook's are."""
+    named = sum(1 for _, outcome in cases if outcome == "fail")
+    return xml(*cases).replace(f'failures="{named}"', f'failures="{named + count}"')
+
+
+SAME = (("t_pass", "pass"), ("t_known", "fail"))
+HOOK = (
+    "more failures than in the baseline, and no test named for them, maybe from a hook such as "
+    "after_all(): res://test/a/SuiteA.gd :: SuiteA"
+)
+
+
+@pytest.mark.parametrize(
+    ("baseline", "on_mutant", "verdict", "why"),
+    [
+        (0, hooked(1, *SAME), Verdict.ERROR, HOOK),
+        (1, hooked(2, *SAME), Verdict.ERROR, HOOK),
+        (1, hooked(1, *SAME), Verdict.SURVIVED, None),
+        (1, hooked(0, *SAME), Verdict.SURVIVED, None),
+        (0, hooked(1, ("t_pass", "fail"), ("t_known", "fail")), Verdict.KILLED, None),
+    ],
+)
+def test_a_failure_no_test_shows_is_an_error_only_when_it_is_new(
+    tmp_path: Path, baseline: int, on_mutant: str, verdict: Verdict, why: str | None
+) -> None:
+    before = hooked(baseline, *SAME)
+    assert verdicts(tmp_path, {GREATER_EQUAL: on_mutant}, before)[GREATER_EQUAL] is verdict
+    assert errors(tmp_path, on_mutant, before) == why
+
+
+@pytest.mark.parametrize("counts", [(0, 1), (1, 0)])
+def test_the_larger_count_of_the_two_unmutated_runs_is_the_one_kept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], counts: tuple[int, int]
+) -> None:
+    first, second = (hooked(count, *SAME) for count in counts)
+    _, result = sequenced(tmp_path, first, second, hooked(1, *SAME))
+    assert {o.verdict for o in result.outcomes} == {Verdict.SURVIVED}
+    assert (
+        "these also report failures that name no test, maybe from a hook such as after_all(), and "
+        "those are left out too: res://test/a/SuiteA.gd :: SuiteA.\n"
+    ) in capsys.readouterr().err
+
+
+def test_a_baseline_whose_tests_show_every_failure_mentions_no_hook(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sequenced(tmp_path, BASELINE)
+    assert "name no test" not in capsys.readouterr().err
+
+
+def test_the_parser_counts_the_failures_no_test_case_shows() -> None:
+    def suite(name: str, counts: str, *children: str) -> str:
+        body = "".join(f'<testcase name="t{i}">{c}</testcase>' for i, c in enumerate(children))
+        return f'<testsuite name="{name}" package="p" {counts}>{body}</testsuite>'
+
+    result = parsed(
+        "<testsuites>"
+        + suite("Both", 'failures="3" errors="2"', "<failure/><failure/><error/>")
+        + suite("Shown", 'failures="1" errors="1"', "<failure/>", "<error/>")
+        + suite("Fewer", 'failures="0"', "<failure/>")
+        + suite("Both", 'failures="1"')
+        + "</testsuites>"
+    )
+    assert [one.unnamed for one in result.suites] == [2, 0, 0, 1]
+    assert result.unnamed == {("p/Both.gd", "Both"): 3}
+
+
+def test_a_resume_with_other_failures_that_name_no_test_is_refused(tmp_path: Path) -> None:
+    resumed(tmp_path, hooked(2, *SAME))
+    line = json.loads(journal_lines(tmp_path)[1])["baseline-tests"]
+    assert line["unnamed"] == [["res://test/a/SuiteA.gd", "SuiteA", 2]]
+    resumed(tmp_path, hooked(2, *SAME))
+    with pytest.raises(JournalRefused, match="other tests failed or passed"):
+        resumed(tmp_path, BASELINE)
+
+
+def test_a_confirmed_hang_is_not_counted_as_a_run_that_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(TimeBudget, "confirmation", lambda self, files: 5.0)
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    runner = ScriptedRunner(str(path), BASELINE, {GREATER_EQUAL: "timeout"})
+    result = _run(str(tmp_path), str(path), SRC, runner, ADAPTER, allow_failing_tests=True)
+    assert result.errors == 1
+    assert result.reprieved == 0
+    assert "reprieved" not in console_summary(result)
+
+
+def test_the_job_summary_lists_the_left_out_tests() -> None:
+    why = (
+        "These failed before any mutation and were left out of every verdict. They might catch "
+        "some of the survivors."
+    )
+    two = job_summary_markdown(replace(_left_out(2), known_passing=1))
+    assert (
+        f"\n\n### Known failing tests (2)\n\n{why}\n\n- `res://a.gd :: A :: t00`\n"
+        "- `res://a.gd :: A :: t01`\n\nwarning: more than half of the tests are left out because "
+        "they failed: using 1 of 3 tests.\n\n### Surviving mutants (2)\n"
+    ) in two
+    ten, eleven = job_summary_markdown(_left_out(10)), job_summary_markdown(_left_out(11))
+    assert ten.count("- `res://a.gd") == eleven.count("- `res://a.gd") == 10
+    assert ":: t09`\n\n### Surviving" in ten
+    assert (
+        ":: t09`\n\nAnd 1 more. A --json or --html report lists them all.\n\n### Surviving"
+    ) in eleven
+    assert "Known failing" not in job_summary_markdown(_left_out(0))
+
+
+def test_no_summary_points_at_a_setting_this_option_refuses() -> None:
+    for summary in (console_summary, job_summary_markdown):
+        assert "--coverage-analysis" in summary(_left_out(0))
+        assert "--coverage-analysis" not in summary(_left_out(1))
+
+
+def test_a_dry_run_says_it_ignores_the_option(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    assert main(["run", str(path), "--dry-run", "--allow-failing-tests"]) == 0
+    assert "so --allow-failing-tests is ignored" in capsys.readouterr().err
+    assert main(["run", str(path), "--dry-run"]) == 0
+    assert "ignored" not in capsys.readouterr().err
+
+
 def test_a_journal_opened_once_holds_the_baseline_line_once(tmp_path: Path) -> None:
     path = tmp_path / "f.gd"
     path.write_text(SRC, encoding="utf-8")
@@ -884,7 +1012,7 @@ def test_a_journal_opened_once_holds_the_baseline_line_once(tmp_path: Path) -> N
     failing, passing = [("f", "S", "b")], [("f", "S", "a")]
     try:
         for _ in range(2):
-            journal.match_baseline_tests(failing, passing)
+            journal.match_baseline_tests(failing, passing, {})
     finally:
         journal.close()
     assert sum("baseline-tests" in line for line in journal_lines(tmp_path)) == 1

@@ -217,13 +217,18 @@ class Journal:
             self._append({"confirmed": list(files), "clean": clean})
 
     def match_baseline_tests(
-        self, failing: Iterable[tuple[str, ...]], passing: Iterable[tuple[str, ...]]
+        self,
+        failing: Iterable[tuple[str, ...]],
+        passing: Iterable[tuple[str, ...]],
+        unnamed: Mapping[tuple[str, str], int],
     ) -> None:
-        """Record which tests failed and which passed unmutated, or, on a resume, refuse a run
+        """Record which tests failed and which passed unmutated, and how many failures named no
+        test, or, on a resume, refuse a run
         where they differ: the earlier verdicts were scored against the old ones."""
         found = {
             "failing": [list(test) for test in sorted(failing)],
             "passing": [list(test) for test in sorted(passing)],
+            "unnamed": [[*suite, count] for suite, count in sorted(unnamed.items())],
         }
         with self._lock:
             if not self._baseline_tests:

@@ -152,6 +152,8 @@ config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT.
 - The start of the run and the summary name up to ten of the left-out tests. A `--json` or `--html`
   report lists them all.
 - A mutant ends as `error`, not caught, when a test that passed before is now skipped or missing.
+- A failure outside any one test, such as in `after_all()`, isn't in your list of tests. A mutant
+  also ends as `error` when a test file reports more failures like that than it did before.
 - While some tests are left out, a mutant that hangs or uses too much memory also ends as `error`.
   A left-out test may be the one that hung.
 - When more than half of your tests are left out, gdmutant warns you. The left-out tests may be the
@@ -403,7 +405,8 @@ and gdmutant skips every mutant the file already has a verdict for, runs the res
 report for the whole run.
 
 - The unmutated baseline runs again first, and so do coverage analysis's marker runs when it is
-  on. A red suite is still refused, and the time budget is measured afresh.
+  on. A red suite is still refused, unless you pass `--allow-failing-tests`. The time budget is
+  measured afresh.
 - The file is refused, with exit 2, if it was written for different sources, or if anything that
   can change a verdict differs:
   - a source file being mutated
@@ -411,8 +414,9 @@ report for the whole run.
     such as `.godot`, are not checked. Scenes, resources and `project.godot` are not checked
     either, since suites and Godot itself rewrite them, so start a new journal after you change
     one.
-  - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--shard` or
-    `--exclude-tests`
+  - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--shard`,
+    `--exclude-tests` or `--allow-failing-tests`
+  - which tests failed or passed in the unmutated suite, with `--allow-failing-tests`
   - the version of Godot `--godot` names, when gdmutant runs Godot itself
   - the coverage analysis settings, or the gdmutant version
 
@@ -888,7 +892,9 @@ two comes back entirely CRLF.
 - A `--shard` run's report adds a top-level `config` object, the schema's free-form record of how
   a run was made: `{"gdmutant": {"version": ..., "shard": "2/3", "mutants": <the whole run's
   count>, "settings": {...}}}`. Its mutant `id`s are the ones the whole run gives those mutants, so
-  they skip numbers in a single slice. A run without `--shard` writes no `config`.
+  they skip numbers in a single slice. A run that left out
+  [failing tests](#failing-tests) writes a `config` too. It holds only `knownFailingTests`, a list
+  of `[file, suite, test]`. Any other run writes no `config`.
   `gdmutant merge-reports` reads both, and drops `config` from the merged report.
 - `--html` is also machine-readable: the page embeds this same report in a
   `<script type="application/json" id="mutation-test-report">` block, so a report someone sent you as

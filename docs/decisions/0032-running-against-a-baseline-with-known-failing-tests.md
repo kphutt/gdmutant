@@ -177,3 +177,11 @@ against the old ones. So is a journal with mutant verdicts and no such line, or 
   counts the rest, because one public game had 339. The JSON and HTML reports list them all.
 - When every mutant survives, the warning says the left-out tests may be the ones that check the
   script.
+- Both frameworks count a failed assertion in a suite hook, such as `after_all()`, on the
+  `<testsuite>`, and write no failing `<testcase>` for it. So gdmutant also compares, per suite, the
+  failures no test case shows, with the larger count of the two unmutated runs. When a mutant has
+  more and no baseline-passing test failed, it is `ERROR`, a step between 3 and 4 above. GUT shows
+  only a test's first failed assertion, so a known-failing test that fails more assertions than
+  before ends as `ERROR` too. The start of the run names each suite with such failures at baseline,
+  and the journal's `baseline-tests` line holds the counts.
+- The job summary lists the left-out tests and gives the same warning as the console.

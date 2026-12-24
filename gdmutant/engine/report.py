@@ -253,6 +253,12 @@ def all_survived_warning(run: MutationRun) -> str | None:
 #: How many left-out tests the summary names before it only counts the rest: one game had 339.
 _LEFT_OUT_SHOWN = 10
 
+#: What both summaries say about them.
+_LEFT_OUT_WHY = (
+    "These failed before any mutation and were left out of every verdict. "
+    "They might catch some of the survivors."
+)
+
 
 def console_summary(run: MutationRun) -> str:
     """A human-readable summary: each survivor's location and explanation first, the score and
@@ -261,8 +267,7 @@ def console_summary(run: MutationRun) -> str:
     lines: list[str] = []
     if run.known_failing:
         lines += [
-            f"Known failing tests ({len(run.known_failing)}): these failed before any mutation "
-            "and were left out of every verdict. They might catch some of the survivors.",
+            f"Known failing tests ({len(run.known_failing)}): {_LEFT_OUT_WHY}",
             "",
             *(f"  {' :: '.join(t)}" for t in run.known_failing[:_LEFT_OUT_SHOWN]),
         ]
@@ -590,7 +595,8 @@ def unreached_survivors_pointer(run: MutationRun) -> str | None:
             "Some of these survivors may be lines no test reaches. "
             f"This run could not tell the two apart: {run.coverage_unknown}."
         )
-    if not run.survivors or run.coverage_analysis or run.no_coverage:
+    # Known-failing tests mean --allow-failing-tests, which refuses the setting named below.
+    if not run.survivors or run.coverage_analysis or run.no_coverage or run.known_failing:
         return None
     return (
         "Some of these survivors may be lines no test reaches. "
@@ -718,6 +724,7 @@ def job_summary_markdown(
             *(_mutant_item(m) for m in run.uncovered),
             "",
         ]
+    out += _left_out_markdown(run)
     out += _invalid_markdown(run)
     if not run.survivors:
         out.append("No surviving mutants. Every mutant your tests could catch, they caught.")
@@ -744,6 +751,25 @@ def job_summary_markdown(
         # all the survivors, so it comes last, set off by a blank line.
         out += ["", pointer, ""] if hidden else [pointer, ""]
     return "\n".join(out) + "\n"
+
+
+def _left_out_markdown(run: MutationRun) -> list[str]:
+    """The job summary's list of tests that failed before any mutation, worded and capped like the
+    console's, with the same warning when most tests are left out."""
+    if not run.known_failing:
+        return []
+    out = [
+        f"### Known failing tests ({len(run.known_failing)})",
+        "",
+        _LEFT_OUT_WHY,
+        "",
+        *(f"- {_code_span(' :: '.join(t))}" for t in run.known_failing[:_LEFT_OUT_SHOWN]),
+        "",
+    ]
+    if (more := len(run.known_failing) - _LEFT_OUT_SHOWN) > 0:
+        out += [f"And {more} more. A --json or --html report lists them all.", ""]
+    few = mostly_left_out(len(run.known_failing), run.known_passing)
+    return out if few is None else [*out, few, ""]
 
 
 def _invalid_markdown(run: MutationRun) -> list[str]:

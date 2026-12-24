@@ -2694,6 +2694,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ("--tests", args.tests, _TESTS_DEFAULT),
                     ("--timeout", args.timeout, None),
                     ("--require-clean", args.require_clean, False),
+                    ("--allow-failing-tests", args.allow_failing_tests, False),
                     ("--json", args.json_path, None),
                     ("--html", args.html_path, None),
                     ("--report", args.report, None),

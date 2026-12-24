@@ -89,10 +89,12 @@ SKIPPED = "skipped"
 @dataclass(frozen=True)
 class KnownTests:
     """What a red baseline said about each test (docs/decisions/0032): the tests that failed, and
-    the ones that passed. Skipped tests are in neither."""
+    the ones that passed. Skipped tests are in neither. `unnamed` is the most failures either run
+    reported for each (file, suite) without naming a test."""
 
     failing: frozenset[TestId]
     passing: frozenset[TestId]
+    unnamed: Mapping[tuple[str, str], int]
 
 
 def mostly_left_out(failing: int, passing: int) -> str | None:
@@ -130,6 +132,10 @@ class ReportedSuite:
     #: framework's reporter and its command line spell the same file — the engine hands these
     #: strings straight back and never parses one (NF-3).
     file: str = ""
+    #: How many failures and errors the suite counts beyond those its test cases show. A failed
+    #: suite hook is one, and so is a test's second failed assertion where a report shows only the
+    #: first. Read only under ``--allow-failing-tests`` (docs/decisions/0032).
+    unnamed: int = field(default=0, compare=False)
 
     @property
     def failed(self) -> bool:
@@ -223,6 +229,16 @@ class SuiteResult:
         """True when a triple has an empty part, or two cases share one (docs/decisions/0032)."""
         triples = [triple for triple, _ in self.cases]
         return any(not all(triple) for triple in triples) or len(set(triples)) != len(triples)
+
+    @property
+    def unnamed(self) -> dict[tuple[str, str], int]:
+        """Each (file, suite) that counts failures no test case shows, and how many."""
+        found: dict[tuple[str, str], int] = {}
+        for suite in self.suites:
+            if suite.unnamed:
+                key = (suite.file, suite.name)
+                found[key] = found.get(key, 0) + suite.unnamed
+        return found
 
     @property
     def failed(self) -> bool:
@@ -905,13 +921,17 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
     cases: list[tuple[TestId, str]] = []
     for suite in suites:
         name = suite.get("name", "")
+        suite_failures = int(suite.get("failures", "0"))
+        suite_errors = int(suite.get("errors", "0"))
+        shown = len(suite.findall("testcase/failure")) + len(suite.findall("testcase/error"))
         one = ReportedSuite(
             name=name,
             tests=int(suite.get("tests", "0")),
-            failures=int(suite.get("failures", "0")),
-            errors=int(suite.get("errors", "0")),
+            failures=suite_failures,
+            errors=suite_errors,
             time=suite_seconds(suite.get("time")),
             file="" if file_of is None else file_of(name, suite.get("package", "")),
+            unnamed=max(0, suite_failures + suite_errors - shown),
         )
         tests += one.tests
         failures += one.failures
