@@ -495,6 +495,12 @@ def test_the_default_wait_is_ten_attempts_half_a_minute_apart(
     assert "after 10 attempts" in err
 
 
+def test_no_attempt_at_all_is_a_failure_not_a_pass(tmp_path: Path) -> None:
+    runner = FakeRunner(_healthy(tmp_path / "venv"), side_effects=_healthy_side_effects())
+    assert _main(tmp_path, runner, attempts=0) == check.BROKEN
+    assert len(runner.calls) == 1  # only the environment was made
+
+
 def test_the_real_runner_merges_both_streams_and_never_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
