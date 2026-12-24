@@ -895,7 +895,11 @@ def test_a_run_of_only_no_coverage_scores_zero_not_none() -> None:
     assert MutationRun((_outcome(Verdict.NO_COVERAGE),)).mutation_score == 0.0
 
 
-def test_the_heartbeat_counts_only_the_mutants_that_run(tmp_path: Path) -> None:
+def test_the_heartbeat_counts_only_the_mutants_that_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On a slow machine a timed progress line would come before the one at the end of the file.
+    monkeypatch.setattr("gdmutant.engine.loop._HEARTBEAT_SECS", float("inf"))
     lab = Lab()
     project, first = _project(tmp_path)
     second = project / "u.gd"
