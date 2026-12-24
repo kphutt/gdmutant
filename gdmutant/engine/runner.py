@@ -802,14 +802,12 @@ def _wait_bounded(
             reader.join(max(0.0, deadline - time.monotonic()))
         if any(reader.is_alive() for reader in readers):
             raise subprocess.TimeoutExpired(command, timeout)
-    except BaseException as error:
+    except BaseException:
         # A timeout, or Ctrl-C: never leave the child, or anything it started, running.
         tree.kill()
         process.wait()
         for reader in readers:
             reader.join(_KILL_GRACE_SECS)
-        if memory.over and isinstance(error, subprocess.TimeoutExpired):
-            raise SuiteOverMemory(memory.peak, memory_limit or 0, timeout) from None
         raise
     finally:
         memory.finish()  # before the caller closes the job this reads

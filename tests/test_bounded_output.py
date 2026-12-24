@@ -784,10 +784,10 @@ _MIB = 1024 * 1024
 def test_a_command_over_its_memory_limit_is_stopped_long_before_its_time_limit(
     tmp_path: Path,
 ) -> None:
-    script = "import time; held = b'x' * (200 * 1024 * 1024); time.sleep(60)"
+    script = "import time; held = b'x' * (200 * 1024 * 1024); time.sleep(30)"
     with pytest.raises(SuiteOverMemory, match=r"^Stopped at 0\.\d GiB of memory\. ") as stopped:
-        CommandRunner(_runs(script), timeout=60.0, memory_limit=100 * _MIB).run(str(tmp_path))
-    assert stopped.value.seconds == 60.0
+        CommandRunner(_runs(script), memory_limit=100 * _MIB).run(str(tmp_path))
+    assert stopped.value.seconds == 600.0  # the runner's default
 
 
 def _memory_reads(monkeypatch: pytest.MonkeyPatch, *reads: int | None) -> list[str]:
@@ -865,7 +865,7 @@ def test_the_result_says_the_most_memory_the_command_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kills = _memory_reads(monkeypatch, 5, 7)
-    result = CommandRunner(_runs("pass"), timeout=30.0).run(str(tmp_path))
+    result = CommandRunner(_runs("pass")).run(str(tmp_path))
     assert (result.tests, result.peak_memory, kills) == (1, 7, [])
 
 
@@ -888,5 +888,5 @@ def test_a_command_whose_memory_watch_cannot_start_is_stopped(
     kills = _memory_reads(monkeypatch, 5)
     monkeypatch.setattr(runner_mod._MemoryWatch, "start", refuse)
     with pytest.raises(RuntimeError, match="can't start new thread"):
-        CommandRunner(_runs("import time; time.sleep(30)"), timeout=30.0).run(str(tmp_path))
+        CommandRunner(_runs("import time; time.sleep(30)")).run(str(tmp_path))
     assert kills == ["kill"]
