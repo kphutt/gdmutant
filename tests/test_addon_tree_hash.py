@@ -197,7 +197,7 @@ def test_without_a_cache_a_mismatch_does_not_mention_one(
     assert (code, "hash mismatch" in err, "cache" in err) == (1, True, False)
 
 
-def test_an_archive_entry_that_points_outside_the_addon_stops_the_install(
+def test_an_archive_entry_that_points_outside_the_temp_folder_stops_the_install(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shared = _installer("_addon_install", monkeypatch)
