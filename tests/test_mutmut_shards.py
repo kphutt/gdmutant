@@ -2251,7 +2251,10 @@ def test_drift_verify_rescores_an_unconfirmed_timeout_in_every_result_file(
     listing.write_text(f"{f}\n{g}\n")
     listing.with_suffix(".json").write_text(json.dumps({f: "timeout", g: "timeout"}))
     assert shards.cmd_drift_verify(tmp_path / "recheck", listing, tmp_path / "merged") == 0
-    assert _merged_codes(tmp_path) == {f: 0, g: 0}
+    # Each file keeps only its own mutant: one written to both would be counted twice.
+    for name, module in ((f, "m"), (g, "n")):
+        meta = tmp_path / "merged" / "mutants" / "gdmutant" / f"{module}.py.meta"
+        assert json.loads(meta.read_text())["exit_code_by_key"] == {name: 0}
 
 
 def test_drift_lists_every_lost_survivor_and_counts_the_new_kills(
