@@ -1,5 +1,7 @@
 """A stop signal ends a run the clean way: the source restored, one line printed, 128 + signal."""
 
+from __future__ import annotations
+
 import signal
 import sys
 import threading
