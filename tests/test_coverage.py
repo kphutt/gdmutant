@@ -1115,7 +1115,7 @@ class CopyLab(Lab):
 def _two_file_coverage_run(
     root: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
 ) -> tuple[dict[str, MutationRun], list[str]]:
-    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", float("inf"))  # a heartbeat after every mutant
+    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", 0.0)  # a heartbeat after every mutant
     project, first = _project(root)
     second = project / "u.gd"
     second.write_text(_SOURCE, encoding="utf-8")
@@ -1142,7 +1142,7 @@ def test_an_invalid_mutant_no_test_reaches_leaves_the_heartbeat_total_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
 ) -> None:
     # Line 5 is uncovered and decided first, so a wrong total shows in line 9's heartbeats.
-    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", float("inf"))  # a heartbeat after every mutant
+    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", 0.0)  # a heartbeat after every mutant
     project, first = _project(tmp_path)
     second = project / "u.gd"
     second.write_text(_SOURCE, encoding="utf-8")
@@ -1172,7 +1172,7 @@ def test_an_invalid_mutant_a_test_reaches_still_leaves_the_heartbeat_total(
     # Coverage on, and every file keeps a skipped mutant: line 5 is uncovered and has two, and the
     # self-check takes only one of the run's four. Line 9 is covered, and its unparseable mutant
     # comes first, so the valid one after it is what reaches the final count.
-    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", float("inf"))  # a heartbeat after every mutant
+    monkeypatch.setattr(loop_mod, "_HEARTBEAT_SECS", 0.0)  # a heartbeat after every mutant
     project, first = _project(tmp_path)
     second = project / "u.gd"
     second.write_text(_SOURCE, encoding="utf-8")
