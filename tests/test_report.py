@@ -98,6 +98,20 @@ def test_an_errored_mutant_carries_why_as_its_status_reason() -> None:
     assert "statusReason" not in mutants[1]
 
 
+def test_a_timeout_says_when_it_was_stopped_for_its_memory() -> None:
+    mutant = Mutant("f.gd", Span(2, 9, 2, 10), "comparison", ">", ">=")
+    run = MutationRun(
+        (
+            MutantOutcome(mutant, Verdict.TIMEOUT, error="Stopped at 3.0 GiB of memory."),
+            MutantOutcome(mutant, Verdict.TIMEOUT),
+        )
+    )
+    mutants = stryker_report(run, "f.gd", _SRC, "gdscript")["files"]["f.gd"]["mutants"]
+    assert [m["status"] for m in mutants] == ["Timeout", "Timeout"]
+    assert mutants[0]["statusReason"] == "Stopped at 3.0 GiB of memory."
+    assert "statusReason" not in mutants[1]
+
+
 def test_ignored_maps_to_ignored_status_with_reason_and_excluded_from_score() -> None:
     # An ignored mutant renders as "Ignored" and carries its reason as statusReason (omitted
     # when the reason is empty); it's excluded from the score like invalid/error.
@@ -609,6 +623,26 @@ def test_an_unconfirmed_timeout_says_so_rather_than_staying_quiet() -> None:
     run = _budget_run(MutantOutcome(_mutant(9), Verdict.TIMEOUT))
     assert run.confirmed_timeouts == 0
     assert "of the timeouts, 0 not confirmed by a second run" in console_summary(run)
+    assert "memory" not in console_summary(run)
+
+
+def test_the_summary_counts_the_mutants_stopped_for_their_memory() -> None:
+    run = _budget_run(
+        MutantOutcome(_mutant(9), Verdict.TIMEOUT, error="Stopped at 3.0 GiB of memory."),
+        MutantOutcome(_mutant(15), Verdict.TIMEOUT),
+        MutantOutcome(_mutant(20), Verdict.ERROR, error="crashed"),
+    )
+    assert "  of the timeouts, 1 stopped for using too much memory" in console_summary(run)
+
+
+def test_a_mutant_stopped_for_its_memory_in_the_second_run_is_not_a_confirmed_hang() -> None:
+    # It ran out of its first time budget, then passed the memory limit in the longer run.
+    stopped = MutantOutcome(
+        _mutant(9), Verdict.TIMEOUT, over_budget=True, error="Stopped at 3.0 GiB of memory."
+    )
+    hung = MutantOutcome(_mutant(15), Verdict.TIMEOUT, over_budget=True)
+    assert _budget_run(stopped).confirmed_timeouts == 0
+    assert _budget_run(stopped, hung).confirmed_timeouts == 1
 
 
 def test_a_run_with_no_timeouts_says_nothing_about_budgets() -> None:

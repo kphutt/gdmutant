@@ -146,7 +146,7 @@ def _log(msg: str) -> None:
 
 
 def _gh(args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
-    """Run ``gh <args>``; return (succeeded, combined output).
+    """Run ``gh <args>``; return (succeeded, the answer or the reason it failed).
 
     Never raises: a failed setting is reported (a warn), not fatal — matching the old script's
     ``set -uo pipefail`` (no ``-e``), which applied each setting independently.
@@ -154,7 +154,15 @@ def _gh(args: list[str], *, stdin: str | None = None) -> tuple[bool, str]:
     result = subprocess.run(
         ["gh", *args], input=stdin, capture_output=True, encoding="utf-8", errors="replace"
     )
-    return result.returncode == 0, (result.stdout or result.stderr).strip()
+    if result.returncode == 0:
+        return True, (result.stdout or result.stderr).strip()
+    # On a failure `gh` puts the response body on stdout and its own one-line reason on stderr.
+    return False, (result.stderr or result.stdout).strip()
+
+
+def _first_line(out: str) -> str:
+    """The part of a failed answer worth printing: its first line, cut to fit."""
+    return (out.splitlines() or ["gh printed nothing"])[0][:140]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -510,11 +518,12 @@ class LiveRequiredChecks:
     readable: bool
     configured: bool
     contexts: tuple[str, ...] = ()
+    error: str = ""
 
     def describe(self) -> str:
         # ASCII only: this string is printed, and a Windows console in cp1252 mangles anything else.
         if not self.readable:
-            return "UNREADABLE: the protection endpoint did not answer"
+            return f"UNREADABLE: {self.error}"
         if not self.configured:
             return "ABSENT: protection carries no `required_status_checks` at all"
         if not self.contexts:
@@ -536,12 +545,23 @@ def required_checks_of(protection: dict[str, Any]) -> LiveRequiredChecks:
     )
 
 
+#: What GitHub says, with a 404, about a branch that has no protection. A 404 alone also means a
+#: wrong name or a token that may not look, so only these words count as an answer.
+_NOT_PROTECTED = "Branch not protected"
+
+
+def _checks_in(succeeded: bool, out: str) -> LiveRequiredChecks:
+    """The required-check state in one answer from the protection endpoint."""
+    if succeeded:
+        return required_checks_of(json.loads(out))
+    if _NOT_PROTECTED in out:
+        return LiveRequiredChecks(readable=True, configured=False)
+    return LiveRequiredChecks(readable=False, configured=False, error=_first_line(out))
+
+
 def live_required_checks(repo: str) -> LiveRequiredChecks:
     """The required-check state of `main` today, fetched read-only."""
-    succeeded, out = _gh(["api", f"repos/{repo}/branches/main/protection"])
-    if not succeeded:
-        return LiveRequiredChecks(readable=False, configured=False)
-    return required_checks_of(json.loads(out))
+    return _checks_in(*_gh(["api", f"repos/{repo}/branches/main/protection"]))
 
 
 @dataclass(frozen=True)
@@ -558,11 +578,12 @@ class LiveEnvironmentPolicy:
     readable: bool
     absent: bool
     policies: frozenset[tuple[str, str]] = frozenset()
+    error: str = ""
 
     def describe(self) -> str:
         # ASCII only: printed, and a Windows console in cp1252 mangles anything else.
         if not self.readable:
-            return "UNREADABLE: the environment endpoint did not answer"
+            return f"UNREADABLE: {self.error}"
         if self.absent:
             return "ABSENT: no policy at all, so EVERY ref may deploy to this environment"
         if not self.policies:
@@ -578,12 +599,12 @@ def live_environment_policy(repo: str, name: str) -> LiveEnvironmentPolicy:
     """One environment's deployment branch policy today, fetched read-only."""
     succeeded, out = _gh(["api", f"repos/{repo}/environments/{name}"])
     if not succeeded:
-        return LiveEnvironmentPolicy(readable=False, absent=False)
+        return LiveEnvironmentPolicy(readable=False, absent=False, error=_first_line(out))
     if json.loads(out).get("deployment_branch_policy") is None:
         return LiveEnvironmentPolicy(readable=True, absent=True)
     succeeded, out = _gh(["api", f"repos/{repo}/environments/{name}/deployment-branch-policies"])
     if not succeeded:
-        return LiveEnvironmentPolicy(readable=False, absent=False)
+        return LiveEnvironmentPolicy(readable=False, absent=False, error=_first_line(out))
     listed = json.loads(out).get("branch_policies") or []
     return LiveEnvironmentPolicy(
         readable=True,
@@ -769,11 +790,13 @@ def report_state(
 ) -> bool:
     """Print live settings plus a two-way comparison against what this script would require.
 
-    Returns whether immutable releases read back as enabled and every watched setting read back at
-    its wanted value. The docs pin the action by release tag and rely on the first, so both
-    `--check` and a converge run fail when it is not confirmed, unreadable included: a gate never
-    passes on an answer it did not get. The watched settings are check-only: a converge run never
-    writes them, so only `--check` reads them."""
+    Returns whether immutable releases read back as enabled, branch protection and both publish
+    environments could be read, and every watched setting read back at its wanted value. The docs
+    pin the action by release tag and rely on the first, so both `--check` and a converge run fail
+    when it is not confirmed. A gate never passes on an answer it did not get, so an unreadable one
+    fails both too. The watched settings are check-only: a converge run never writes them, so only
+    `--check` reads them.
+    """
     succeeded, out = _gh(["api", f"repos/{repo}"])
     data: dict[str, Any] | None = None
     if succeeded:
@@ -802,11 +825,13 @@ def report_state(
         print("         which is only safe while a published release cannot be changed.")
 
     succeeded, out = _gh(["api", f"repos/{repo}/branches/main/protection"])
-    print(f"    {'branch protection (main)':34} {'ENABLED' if succeeded else 'not set'}")
-    checks = LiveRequiredChecks(readable=False, configured=False)
+    checks = _checks_in(succeeded, out)
+    shown = "ENABLED" if succeeded else "not set" if checks.readable else "?"
+    print(f"    {'branch protection (main)':34} {shown}")
+    if not checks.readable:
+        _warn("Branch protection on 'main' could not be read, so this run fails.")
     if succeeded:
         protection = json.loads(out)
-        checks = required_checks_of(protection)
         for key in ("enforce_admins", "required_conversation_resolution"):
             print(f"    {key:34} {(protection.get(key) or {}).get('enabled')}")
     print(f"    {'required status checks':34} {checks.describe()}")
@@ -858,8 +883,10 @@ def report_state(
             print(f"    {context}")
 
     _log("Deployment branch policies  [which refs may reach a publish index]:")
+    gates_read = checks.readable
     for environment, required in sorted(REQUIRED_ENVIRONMENTS.items()):
         policy = live_environment_policy(repo, environment)
+        gates_read = gates_read and policy.readable
         print(f"    {environment:34} {policy.describe()}")
         if policy.absent:
             _warn(f"'{environment}' has NO deployment branch policy: every ref may publish to it.")
@@ -882,7 +909,7 @@ def report_state(
             _warn(f"'{setting.label}' could not be read (wanted '{setting.wanted}').")
         elif setting.drifted:
             _warn(f"'{setting.label}' DRIFTED: read '{setting.live}', wanted '{setting.wanted}'.")
-    return immutable is True and not any(s.drifted for s in watched)
+    return immutable is True and gates_read and not any(s.drifted for s in watched)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -919,7 +946,7 @@ def _apply(
     else:
         _warn(on_fail)
         if out:
-            print(f"         gh: {out.splitlines()[0][:140]}")
+            print(f"         {_first_line(out)}")
     return succeeded
 
 
@@ -1088,6 +1115,7 @@ def main(argv: list[str] | None = None) -> int:
             # same pass-without-checking shape this script exists to close, so an unreadable
             # environment is a failed run, exactly as a failed write is.
             _warn(f"Could not read the '{environment}' environment; its policy was NOT verified.")
+            print(f"         {policy.describe()}")
             applied.append(False)
             continue
         if policy.absent:
@@ -1131,6 +1159,11 @@ def main(argv: list[str] | None = None) -> int:
     # already requires something this spec does not, the spec is behind, and writing REDUCES
     # the gate.
     live = live_required_checks(args.repo)
+    if not live.readable:
+        _warn("Branch protection NOT written: the live checks could not be read, so this run can't")
+        print("         tell whether the write would drop one. Fix the read, then re-run.")
+        print(f"         {live.describe()}")
+        return 1
     dropped = set(live.contexts) - set(contexts)
     if dropped:
         _warn(f"Branch protection NOT written: this spec would drop {sorted(dropped)}.")
