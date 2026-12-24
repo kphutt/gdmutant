@@ -2261,7 +2261,7 @@ def test_drift_lists_every_lost_survivor_and_counts_the_new_kills(
     names = [f"{F}__mutmut_{i}" for i in range(7)]
     old = ["survived", "killed", "new", "new", "new", "survived", "survived"]
     classes = dict(zip(names, old, strict=True))
-    codes = dict(zip(names, [0, 1, 1, 1, 0, 1, 36], strict=True))
+    codes = dict(zip(names, [0, 0, 1, 1, 0, 1, 36], strict=True))
     plan_dir = _drift_tree(tmp_path, _drift_plan(classes), codes)
     assert shards.cmd_drift(plan_dir, tmp_path, tmp_path / "lost.txt") == 0
     # Every lost survivor is listed, not only the first: the re-test reads this file.
