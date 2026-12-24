@@ -886,8 +886,8 @@ def hooked(count: int, *cases: tuple[str, str]) -> str:
 
 SAME = (("t_pass", "pass"), ("t_known", "fail"))
 HOOK = (
-    "more failures than in the baseline, and no test named for them, maybe from a hook such as "
-    "after_all(): res://test/a/SuiteA.gd :: SuiteA"
+    "not the same number of failures that name no test as in the baseline, maybe from a hook such "
+    "as after_all(): res://test/a/SuiteA.gd :: SuiteA"
 )
 
 
@@ -896,6 +896,8 @@ HOOK = (
     [
         (0, hooked(1, *SAME), Verdict.ERROR, HOOK),
         (1, hooked(2, *SAME), Verdict.ERROR, HOOK),
+        # An old test that now passes hides two, and the hook adds one.
+        (2, hooked(1, ("t_pass", "pass"), ("t_known", "pass")), Verdict.ERROR, HOOK),
         (1, hooked(1, *SAME), Verdict.SURVIVED, None),
         (1, hooked(0, *SAME), Verdict.SURVIVED, None),
         (0, hooked(1, ("t_pass", "fail"), ("t_known", "fail")), Verdict.KILLED, None),
@@ -998,6 +1000,21 @@ def test_no_summary_points_at_a_setting_this_option_refuses() -> None:
     for summary in (console_summary, job_summary_markdown):
         assert "--coverage-analysis" in summary(_left_out(0))
         assert "--coverage-analysis" not in summary(_left_out(1))
+
+
+@pytest.mark.parametrize(
+    ("left_out", "said"),
+    [(0, "every test still passed"), (1, "no test that passed before now fails")],
+)
+def test_a_survivor_never_claims_that_a_left_out_test_passed(
+    tmp_path: Path, left_out: int, said: str
+) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(SRC, encoding="utf-8")
+    survivor = Mutant(str(path), Span(2, 11, 2, 12), "comparison", ">", ">=")
+    run = replace(_left_out(left_out), outcomes=(MutantOutcome(survivor, Verdict.SURVIVED),))
+    assert f"^  changed  >  to  >=: {said}\n" in console_summary(run)
+    assert f"Changed `>` to `>=`: {said}.\n" in job_summary_markdown(run)
 
 
 def test_a_dry_run_says_it_ignores_the_option(

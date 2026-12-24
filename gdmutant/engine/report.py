@@ -31,6 +31,7 @@ from gdmutant.engine.explain import (
     ASSERT_SECTION,
     ENUM_SECTION,
     doc_url,
+    passed_note,
     reference_section,
     render_survivor,
     survivor_report_fields,
@@ -287,7 +288,7 @@ def console_summary(run: MutationRun) -> str:
             source_lines = source_cache[m.path]
             if reference_section(m, source_lines) == ASSERT_SECTION:
                 on_asserts += 1
-            lines += render_survivor(m, source_lines)
+            lines += render_survivor(m, source_lines, bool(run.known_failing))
             lines.append("")
         note = _assert_survivor_note(on_asserts, len(run.survivors))
         if note is not None:
@@ -296,6 +297,7 @@ def console_summary(run: MutationRun) -> str:
         if pointer is not None:
             lines += [pointer, ""]
     lines += _invalid_lines(run)
+    lines += _error_lines(run)
     if run.uncovered:
         lines += [
             f"No coverage ({len(run.uncovered)}): no test reaches these lines, so start with a "
@@ -378,6 +380,40 @@ def _invalid_lines(run: MutationRun) -> list[str]:
     rest = len(invalid) - _INVALID_SHOWN
     if rest > 0:
         lines.append(f"  {_more_invalid_line(rest)}")
+    return [*lines, ""]
+
+
+def _error_items(run: MutationRun) -> tuple[list[tuple[Mutant, str]], str | None]:
+    """The errored mutants a summary lists, each with the first line of its reason (the rest can be
+    a long log), and the line that counts the others."""
+    errored = [o for o in run.outcomes if o.verdict is Verdict.ERROR]
+    items = [
+        (o.mutant, next(iter((o.error or "").strip().splitlines()), ""))
+        for o in errored[:_INVALID_SHOWN]
+    ]
+    rest = len(errored) - _INVALID_SHOWN
+    if rest <= 0:
+        return items, None
+    mutants = "mutants" if rest > 1 else "mutant"
+    return items, f"and {rest} more errored {mutants} (run with --json to list them all)"
+
+
+#: What both summaries say about errored mutants.
+_ERROR_WHY = "no test judged these, and they are not in the score."
+
+
+def _error_lines(run: MutationRun) -> list[str]:
+    """Each errored mutant's location, change and reason, listed as invalid ones are."""
+    items, more = _error_items(run)
+    if not items:
+        return []
+    lines = [f"Errors ({run.errors}): {_ERROR_WHY}", ""]
+    for m, why in items:
+        lines.append(f"  {_location(m)}  {m.operator_id}  {m.describe_change()}")
+        if why:
+            lines.append(f"    {why}")
+    if more is not None:
+        lines.append(f"  {more}")
     return [*lines, ""]
 
 
@@ -632,7 +668,7 @@ def _change_note(mutant: Mutant) -> str:
     )
 
 
-def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[str]:
+def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None, left_out: bool) -> list[str]:
     """One survivor as Markdown lines: a heading (``path:line`` + operator), the source line in a
     fenced block with a plain note of the change, then the gap and the risk+start narrative, and the
     stable per-operator docs link. This is `render_survivor`'s content rendered as Markdown instead
@@ -657,7 +693,7 @@ def _survivor_markdown(mutant: Mutant, source_lines: list[str] | None) -> list[s
             src.expandtabs(4),
             "```",
             "",
-            f"{_change_note(mutant)}: every test still passed.",
+            f"{_change_note(mutant)}: {passed_note(left_out)}.",
             "",
         ]
     anchor = reference_section(mutant, source_lines)
@@ -726,8 +762,13 @@ def job_summary_markdown(
         ]
     out += _left_out_markdown(run)
     out += _invalid_markdown(run)
+    out += _error_markdown(run)
     if not run.survivors:
-        out.append("No surviving mutants. Every mutant your tests could catch, they caught.")
+        out.append(
+            "No surviving mutants, but some ended as errors, so no test judged those."
+            if run.errors
+            else "No surviving mutants. Every mutant your tests could catch, they caught."
+        )
         return "\n".join(out) + "\n"
     out += [
         f"### Surviving mutants ({len(run.survivors)})",
@@ -741,7 +782,7 @@ def job_summary_markdown(
     for mutant in shown:
         if mutant.path not in source_cache:
             source_cache[mutant.path] = _read_source_lines(mutant.path)
-        out += _survivor_markdown(mutant, source_cache[mutant.path])
+        out += _survivor_markdown(mutant, source_cache[mutant.path], bool(run.known_failing))
     hidden = len(run.survivors) - len(shown)
     if hidden:
         out.append(f"+{hidden} more survivor{'s' if hidden > 1 else ''} not shown")
@@ -793,6 +834,21 @@ def _invalid_markdown(run: MutationRun) -> list[str]:
     if rest > 0:
         # A blank line first: right after a list item the line would read as part of that item.
         out += ["", _more_invalid_line(rest)]
+    return [*out, ""]
+
+
+def _error_markdown(run: MutationRun) -> list[str]:
+    """The job summary's list of errored mutants, like `_invalid_markdown`'s."""
+    items, more = _error_items(run)
+    if not items:
+        return []
+    out = [f"### Errors ({run.errors})", "", _ERROR_WHY[0].upper() + _ERROR_WHY[1:], ""]
+    for m, why in items:
+        out.append(_mutant_item(m))
+        if why:
+            out.append(f"  {_code_span(why)}")
+    if more is not None:
+        out += ["", more]
     return [*out, ""]
 
 

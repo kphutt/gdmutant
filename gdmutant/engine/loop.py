@@ -3618,10 +3618,12 @@ def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, 
     if any(outcomes[triple] == FAILING for triple in known.passing):
         return Verdict.KILLED, None
     for key, count in sorted(result.unnamed.items()):
-        if count > known.unnamed.get(key, 0):
+        # Any other number, not only a larger one: a known-failing test that now passes can take
+        # away as many as a hook adds (docs/decisions/0032).
+        if count != known.unnamed.get(key, 0):
             return Verdict.ERROR, (
-                "more failures than in the baseline, and no test named for them, maybe from a hook "
-                "such as after_all(): " + " :: ".join(key)
+                "not the same number of failures that name no test as in the baseline, maybe from "
+                "a hook such as after_all(): " + " :: ".join(key)
             )
     return Verdict.SURVIVED, None
 

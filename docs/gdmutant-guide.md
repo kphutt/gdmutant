@@ -81,7 +81,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
 | `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
-| `--report step-summary` | off | Also write survivors, and any invalid mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). |
+| `--report step-summary` | off | Also write survivors, and any invalid or errored mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
 | `--save-baseline <file>` | off | Run the baseline (and coverage analysis's marker runs) once, save what they found in `<file>`, and stop without running any mutant. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
@@ -153,7 +153,7 @@ config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT.
   report lists them all.
 - A mutant ends as `error`, not caught, when a test that passed before is now skipped or missing.
 - A failure outside any one test, such as in `after_all()`, isn't in your list of tests. A mutant
-  also ends as `error` when a test file reports more failures like that than it did before.
+  also ends as `error` when a test file reports a different number of failures like that.
 - While some tests are left out, a mutant that hangs or uses too much memory also ends as `error`.
   A left-out test may be the one that hung.
 - When more than half of your tests are left out, gdmutant warns you. The left-out tests may be the

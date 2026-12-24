@@ -26,6 +26,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
+- The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
+  reason. Before, they gave only the count.
 
 ## [0.1.13] - 2026-12-23
 

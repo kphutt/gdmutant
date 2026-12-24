@@ -531,7 +531,15 @@ def _block(label: str, text: str) -> list[str]:
     return [head + wrapped[0]] + [indent + line for line in wrapped[1:]]
 
 
-def render_survivor(mutant: Mutant, source_lines: list[str] | None) -> list[str]:
+def passed_note(left_out: bool) -> str:
+    """What a surviving mutant shows about the tests. With `left_out`, some fail on every mutant
+    and are in no verdict (docs/decisions/0032), so "every test still passed" would be false."""
+    return "no test that passed before now fails" if left_out else "every test still passed"
+
+
+def render_survivor(
+    mutant: Mutant, source_lines: list[str] | None, left_out: bool = False
+) -> list[str]:
     """Render one survivor as the locked 7-slot block. `source_lines` is the file's lines (for the
     code + caret + enclosing function); when ``None`` (unreadable), those slots are omitted and the
     narrative still stands. Returns the block's lines (no trailing blank)."""
@@ -573,7 +581,7 @@ def render_survivor(mutant: Mutant, source_lines: list[str] | None) -> list[str]
             change = f"removed  {a}"  # e.g. a `not` token dropped (logical-not)
         else:
             change = f"changed  {a}  to  {b}"
-        out.append(f"        | {' ' * caret_at}^  {change}: every test still passed")
+        out.append(f"        | {' ' * caret_at}^  {change}: {passed_note(left_out)}")
         out.append("")
     out += _block("gap", gap)
     out.append("")
