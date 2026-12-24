@@ -945,7 +945,9 @@ def test_a_release_in_progress_with_nothing_left_to_edit_goes_on(
     assert any(" --allow-empty " in command for command in walk.commands)
 
 
-@pytest.mark.parametrize("built", [["g.whl"], ["g.whl", "h.whl", "g.tar.gz"], []])
+@pytest.mark.parametrize(
+    "built", [["g.whl"], ["g.whl", "h.whl"], ["g.whl", "h.whl", "g.tar.gz"], []]
+)
 def test_a_build_that_is_not_one_wheel_and_one_sdist_fails(
     walk: _FakeWalk, built: list[str]
 ) -> None:

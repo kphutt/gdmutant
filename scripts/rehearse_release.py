@@ -619,7 +619,7 @@ def rehearse(quick: bool, keep: bool, offline: bool = False) -> Rehearsal:
         run(["uv", "build", "--quiet"], work)
         # `uv build` also drops a `.gitignore` into dist/, which twine refuses as a distribution.
         built = sorted([*dist.glob("*.whl"), *dist.glob("*.tar.gz")])
-        if len(built) != 2:
+        if sorted(p.suffix for p in built) != [".gz", ".whl"]:
             raise StepFailed(f"expected one wheel and one sdist, found {[p.name for p in built]}")
         run(["uv", "run", "--frozen", "--with", "twine", "twine", "check", *map(str, built)], work)
         return ", ".join(p.name for p in built) + ", twine check passed"
