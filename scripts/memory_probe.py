@@ -1,4 +1,4 @@
-"""Probe, never merged: peak memory of a normal Godot run, and what a memory limit does to a loop."""
+"""Probe, never merged: peak memory of a normal Godot run, and what a limit does to a loop."""
 
 import collections
 import os
