@@ -92,9 +92,53 @@ def test_an_interrupt_inside_the_restore_still_restores(
 
     monkeypatch.setattr(loop, "_write_source", interrupted)
     runner = StoppedMidSuite(signal.SIGINT, [b"", b""])  # past the call that raises a signal
-    assert _run(tmp_path, monkeypatch, runner) == 128 + signal.SIGINT
-    assert len(writes) == 2 + times
+    code = _run(tmp_path, monkeypatch, runner)
+    assert len(writes) == 2 + times  # first, since it says whether anything was raised at all
+    assert code == 128 + signal.SIGINT
     assert (tmp_path / "f.gd").read_bytes() == SOURCE
+
+
+@pytest.mark.parametrize("raised", [KeyboardInterrupt, ValueError])
+def test_only_a_dropped_signal_lets_the_next_one_count(
+    monkeypatch: pytest.MonkeyPatch, raised: type[BaseException]
+) -> None:
+    class Dying:
+        def __del__(self) -> None:  # Python drops whatever is raised in here
+            raise raised
+
+    seen: list[object] = []
+
+    def usual(unraisable: sys.UnraisableHookArgs) -> None:
+        seen.append(unraisable.exc_type)
+
+    monkeypatch.setattr(sys, "unraisablehook", usual)
+    with stopping.stop_like_ctrl_c() as arrived:
+        with pytest.raises(KeyboardInterrupt):
+            signal.raise_signal(signal.SIGTERM)
+        dying = Dying()
+        del dying
+        assert arrived == ([] if raised is KeyboardInterrupt else [signal.SIGTERM])
+    assert seen == [raised]
+    assert sys.unraisablehook is usual
+
+
+def test_an_interrupt_just_before_the_wait_still_waits_for_the_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    join, waits, workers = loop._join_workers, [], []
+
+    def interrupted(threads: list[threading.Thread], stop: threading.Event, stopping: bool) -> None:
+        waits.append(stopping)
+        workers.extend(threads)
+        if len(waits) == 1:
+            raise KeyboardInterrupt
+        join(threads, stop, stopping)
+
+    monkeypatch.setattr(loop, "_join_workers", interrupted)
+    runner = StoppedMidSuite(signal.SIGINT, [b"", b""])  # past the call that raises a signal
+    assert _run(tmp_path, monkeypatch, runner, "--jobs", "2") == 128 + signal.SIGINT
+    assert waits == [False, True]
+    assert not any(worker.is_alive() for worker in workers)
 
 
 @pytest.mark.parametrize("gone", [OSError, ValueError])

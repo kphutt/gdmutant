@@ -3152,7 +3152,11 @@ def _run_pool(
             # exception here (a copy that would not copy) fell straight out of the `with`, which
             # then deleted the tree the running workers were reading from.
             try:
-                _join_workers(threads, stop, stopping=not started_ok)
+                try:
+                    _join_workers(threads, stop, stopping=not started_ok)
+                except BaseException:  # it can land on the way in, before any waiting is done
+                    _join_workers(threads, stop, stopping=True)
+                    raise
             finally:
                 try:
                     stop.set()  # no worker is left to take what the feeder still holds

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import signal
+import sys
 import threading
 from collections.abc import Iterator
 from types import FrameType
@@ -23,7 +24,8 @@ def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
 
     Only the first one raises, Ctrl-C included. `timeout` sends SIGTERM twice, and a held key sends
     Ctrl-C many times, and none of them may cut the restore short. So a second Ctrl-C does not
-    hurry a clean-up. A signal the caller already handles or ignores (`nohup`) is left alone.
+    hurry a clean-up. The next one counts if Python drops the first, as it does for one that lands
+    in a `__del__`. A signal the caller already handles or ignores (`nohup`) is left alone.
     """
     arrived: list[signal.Signals] = []
 
@@ -32,6 +34,13 @@ def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
             arrived.append(signal.Signals(number))
             raise KeyboardInterrupt
 
+    usual_hook = sys.unraisablehook
+
+    def dropped(unraisable: sys.UnraisableHookArgs) -> None:
+        if unraisable.exc_type is KeyboardInterrupt:
+            arrived.clear()
+        usual_hook(unraisable)
+
     defaults = {signal.SIGINT: signal.default_int_handler}
     defaults |= dict.fromkeys(_STOP_SIGNALS, signal.SIG_DFL)
     taken = {}
@@ -39,8 +48,10 @@ def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
         taken = {s: usual for s, usual in defaults.items() if signal.getsignal(s) is usual}
     for each in taken:
         signal.signal(each, stop)
+    sys.unraisablehook = dropped
     try:
         yield arrived
     finally:
+        sys.unraisablehook = usual_hook
         for each, usual in taken.items():
             signal.signal(each, usual)
