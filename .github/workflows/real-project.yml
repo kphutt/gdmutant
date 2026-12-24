@@ -55,7 +55,7 @@ jobs:
 
       - name: Install the unreleased gdmutant
         run: |
-          pip install --quiet 'git+https://github.com/kphutt/gdmutant@fae1e2bc40a59f359f84b66ba63066701ee9f5ae'
+          pip install --quiet 'git+https://github.com/kphutt/gdmutant@0218848640ac93463ca7a6ecfd0fdc225f5757b6'
           gdmutant --version
 
       # The rule: of the game's own scripts that a test file names (by path or class name), the one
@@ -95,7 +95,7 @@ jobs:
         run: |
           start=$(date +%s)
           code=0
-          timeout 18000 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --allow-failing-tests --json report.json || code=$?
+          timeout 5400 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --allow-failing-tests --json report.json || code=$?
           echo "RESULT exit $code after $(( $(date +%s) - start )) s"
           python -c "import json,collections as c; r=json.load(open('report.json')); print('STATUS', dict(c.Counter(m['status'] for f in r['files'].values() for m in f['mutants']))); k=r.get('config',{}).get('knownFailingTests',[]); print('LEFT OUT', len(k)); [print('LEFT', t) for t in k]" || true
           exit "$code"
