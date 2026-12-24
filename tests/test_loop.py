@@ -294,9 +294,10 @@ def test_baseline_failure_message_includes_suite_detail(tmp_path: Path) -> None:
         run(str(tmp_path), path, src, DetailRunner())
 
 
-def test_baseline_failure_names_the_failing_test_files(tmp_path: Path) -> None:
+@pytest.mark.parametrize("detail", ["", "boom"])
+def test_baseline_failure_names_the_failing_test_files(tmp_path: Path, detail: str) -> None:
     # A runner with a report knows which files failed, so the message says so: each file once, the
-    # passing ones left out, and a long list cut short.
+    # passing ones left out, and a long list cut short. A runner's own words come instead of it.
     src = "func f(a, b) -> bool:\n\treturn a > b\n"
     path = _write(tmp_path, "f.gd", src)
     suites = [ReportedSuite("ok", tests=1, file="res://test/ok.gd")]
@@ -307,14 +308,15 @@ def test_baseline_failure_names_the_failing_test_files(tmp_path: Path) -> None:
     @dataclass
     class ReportingRunner:
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
-            return SuiteResult(tests=25, failures=24, errors=0, suites=tuple(suites))
+            return SuiteResult(tests=25, failures=24, errors=0, suites=tuple(suites), detail=detail)
 
     with pytest.raises(BaselineFailed) as caught:
         run(str(tmp_path), path, src, ReportingRunner())
     shown = ", ".join(f"res://test/t{number:02}.gd" for number in range(10))
+    named = f". Failing test files in its report: {shown} and 2 more."
     assert str(caught.value) == (
-        f"the unmutated test suite failed for {str(tmp_path)!r}. "
-        f"Failing test files in its report: {shown} and 2 more."
+        f"the unmutated test suite failed for {str(tmp_path)!r}"
+        f"{':' + chr(10) + detail if detail else named}"
     )
 
 
