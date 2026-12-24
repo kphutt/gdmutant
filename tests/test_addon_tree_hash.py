@@ -178,12 +178,21 @@ def test_only_the_addon_is_unpacked_and_only_a_matching_one_is_installed(
     ]
 
 
+@pytest.mark.parametrize("cached", [True, False])
 @pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
 def test_an_archive_holding_a_link_is_refused_before_it_is_unpacked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: bytes
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: bytes,
+    cached: bool,
 ) -> None:
     shared = _installer("_addon_install", monkeypatch)
-    with tarfile.open(tmp_path / "abc.tar.gz", "w:gz") as tar:
+    archive = tmp_path / "abc.tar.gz"
+    monkeypatch.setattr(
+        shared, "_download", lambda url, dest: dest.write_bytes(archive.read_bytes())
+    )
+    with tarfile.open(archive, "w:gz") as tar:
         tar.add(_tree(tmp_path / "source"), arcname="Repo-abc/x")
         for name in ("Repo-abc/x/one", "Repo-abc/x/two", "Repo-abc/elsewhere"):
             entry = tarfile.TarInfo(name)
@@ -198,13 +207,17 @@ def test_an_archive_holding_a_link_is_refused_before_it_is_unpacked(
         dest_relpath="x",
         tree_hash_pin="",
         tree_hash=lambda root: pytest.fail("it was unpacked"),
-        cache_dir=tmp_path,
+        cache_dir=tmp_path if cached else None,
         repo_root=tmp_path / "repo",
     )
     assert (code, (tmp_path / "repo").exists()) == (1, False)
     assert capsys.readouterr().err == (
         "ERROR: the X archive holds something other than files and folders, "
         "so it was not installed: Repo-abc/x/one, Repo-abc/x/two\n"
+    ) + (
+        f"The archive came through the cache at {archive}. Delete it to download it again.\n"
+        if cached
+        else ""
     )
 
 

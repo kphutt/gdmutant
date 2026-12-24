@@ -131,6 +131,12 @@ def install_addon(
                     f"so it was not installed: {', '.join(odd)}",
                     file=sys.stderr,
                 )
+                if cache_dir is not None:
+                    print(
+                        f"The archive came through the cache at {archive}. Delete it to "
+                        "download it again.",
+                        file=sys.stderr,
+                    )
                 return 1
             tar.extractall(tmp, members=members, filter="data")
         extracted = tmp / archive_member
