@@ -759,6 +759,6 @@ def test_a_timeout_stopped_for_its_memory_does_not_say_the_suite_timed_out() -> 
     hung = _mutant(1, 8, 9, "numeric", "-1", "Timeout")
     errored = _mutant(1, 8, 9, "numeric", "2", "RuntimeError", statusReason="crashed")
     page = json.dumps(report_view(_report("return 0\n", [stopped, hung, errored])), default=vars)
-    assert page.count("stopped for using too much memory, which counts as caught") == 1
+    assert page.count('"stopped for using too much memory, which counts as caught"') == 1
     assert page.count("the suite timed out, which counts as caught") == 1
     assert page.count("the run errored") == 1

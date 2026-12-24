@@ -865,6 +865,14 @@ def test_a_command_that_ended_is_read_once_more_but_not_stopped() -> None:
     assert (watch.over, watch.peak, tree.kills, tree.reads) == (None, 99, 0, [])
 
 
+def test_memory_is_read_twice_a_second_by_a_thread_that_cannot_keep_gdmutant_open() -> None:
+    watch = runner_mod._MemoryWatch(_Tree(5, 5, None), None)  # type: ignore[arg-type]
+    waits: list[float] = []
+    watch._ended = SimpleNamespace(wait=waits.append)  # type: ignore[assignment]
+    watch.run()
+    assert (waits, watch.daemon) == ([0.5, 0.5], True)
+
+
 def test_the_result_says_the_most_memory_the_command_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
