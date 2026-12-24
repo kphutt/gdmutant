@@ -106,3 +106,15 @@ jobs:
         run: |
           timeout 900 godot --headless --path "$PROJECT" --import > import.log 2>&1 || echo "IMPORT exit $?"
           tail -n 60 import.log
+
+      - name: Do the game's tests pass on their own?
+        if: ${{ failure() }}
+        run: |
+          if [ "$RUNNER" = gut ]; then
+            timeout 1800 godot --headless --path "$PROJECT" -s res://addons/gut/gut_cmdln.gd -gdir="$TESTS" -ginclude_subdirs -gexit > tests.log 2>&1 || echo "TESTS exit $?"
+          else
+            timeout 1800 godot --headless --path "$PROJECT" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a "$TESTS" > tests.log 2>&1 || echo "TESTS exit $?"
+          fi
+          sed -i 's/\x1b\[[0-9;]*m//g' tests.log
+          echo "--- failures"; grep -nE "\[Failed\]|\[Risky\]|FAILED|SCRIPT ERROR|Parse Error|ERROR: Failed" tests.log | head -n 120 || true
+          echo "--- end"; tail -n 60 tests.log
