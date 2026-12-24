@@ -1,0 +1,142 @@
+name: Processor probe
+on:
+  push:
+    branches: [measure/gm187-processors]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job never uses git creds — don't leave them on the runner
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.14.0"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Processor
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, subprocess
+          if platform.system() == "Windows":
+              c = "(Get-CimInstance Win32_Processor).Name"
+              m = subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
+          else:
+              m = next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+          print("PROCESSOR", platform.system(), os.cpu_count(), m)
+          PY
+
+      - name: Tests + coverage
+        shell: bash
+        run: |
+          uv run python scripts/warm_test_cache.py
+          uv run pytest --durations=30 --numprocesses=auto
+        env:
+          TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+          TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+
+
+  selftest-godot-run:
+    name: Self-test (real Godot) [worker]
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.7.2"]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job never uses git creds — don't leave them on the runner
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Set up Godot
+        uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: ${{ matrix.godot }}
+          use-dotnet: false
+          cache: true
+
+      - name: Godot smoke check
+        env:
+          WANT: ${{ matrix.godot }}
+        run: |
+          got="$(godot --version)"
+          echo "godot --version: $got (want $WANT)"
+          case "$got" in
+            "${WANT%.0}.stable."*) ;;
+            *) echo "::error::Godot on PATH is $got, not $WANT"; exit 1 ;;
+          esac
+
+      - name: Name the GdUnit4 addon cache (pinned commit + tree hash)
+        id: addon-key
+        run: echo "key=$(python scripts/install_gdunit4.py --print-cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cached GdUnit4 download
+        id: addon-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
+
+      - name: Install GdUnit4 addon (pinned commit + tree-hash verified)
+        run: python scripts/install_gdunit4.py --cache-dir "$RUNNER_TEMP/addon-cache"
+
+      - name: Save the verified GdUnit4 download
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/addon-cache
+          key: ${{ steps.addon-key.outputs.key }}
+
+      - name: Processor
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, subprocess
+          if platform.system() == "Windows":
+              c = "(Get-CimInstance Win32_Processor).Name"
+              m = subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
+          else:
+              m = next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+          print("PROCESSOR", platform.system(), os.cpu_count(), m)
+          PY
+
+      - name: Live self-test (real Godot)
+        run: GDMUTANT_GODOT=godot uv run pytest tests/test_selftest_live.py -v --no-cov --basetemp=.live-tmp
+
