@@ -14,10 +14,10 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Added
 
-- On Linux and Windows, gdmutant now stops a mutant that uses more than four times the memory your
-  unmutated suite used, or more than 2 GiB if that is higher. Before, a loop that never ends could
-  fill the machine's memory before its time limit. The mutant counts as a timeout, and its
-  `statusReason` in the JSON report says why it was stopped.
+- On Linux and Windows, gdmutant now stops a mutant that uses too much memory. The limit is four
+  times what your unmutated suite used, and at least 2 GiB. Before, an endless loop could fill the
+  machine's memory before its time limit. The mutant counts as a timeout, and its `statusReason` in
+  the JSON report says why.
 
 ## [0.1.13] - 2026-12-23
 

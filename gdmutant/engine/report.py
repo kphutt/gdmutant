@@ -8,7 +8,8 @@ ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
 
 A suppressed (ignored) mutant carries its ``# gdmutant: ignore`` reason as the schema's optional
 ``statusReason`` field, so the viewer shows *why* it was ignored. An invalid or errored mutant
-carries the reason it never ran or its run failed the same way. A **survivor** carries the same
+carries the reason it never ran or its run failed the same way, and so does a timeout that was
+stopped for its memory. A **survivor** carries the same
 gap/risk/start narrative the console block shows, split across the schema's ``description`` (the
 gap) and ``statusReason`` (the risk + where to start), so the HTML viewer explains it too.
 

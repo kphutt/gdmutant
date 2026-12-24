@@ -754,7 +754,8 @@ class _MemoryWatch(threading.Thread):
         self._limit = limit
         self._ended = threading.Event()
         self.peak = 0
-        self.over = False
+        #: The limit it passed, or None while it has not.
+        self.over: int | None = None
 
     def run(self) -> None:
         ended = False
@@ -763,7 +764,7 @@ class _MemoryWatch(threading.Thread):
             if ended:  # read once more after the end: Windows still knows the job's peak
                 return
             if self._limit is not None and used > self._limit:
-                self.over = True
+                self.over = self._limit
                 self._tree.kill()
                 return
             ended = self._ended.wait(_MEMORY_POLL_SECS)
@@ -811,8 +812,8 @@ def _wait_bounded(
         raise
     finally:
         memory.finish()  # before the caller closes the job this reads
-    if memory.over:
-        raise SuiteOverMemory(memory.peak, memory_limit or 0, timeout)
+    if memory.over is not None:
+        raise SuiteOverMemory(memory.peak, memory.over, timeout)
     for stream in streams:
         if stream.error is not None:
             raise RuntimeError(

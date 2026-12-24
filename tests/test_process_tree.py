@@ -8,6 +8,7 @@ import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -366,6 +367,24 @@ def test_on_windows_the_memory_is_the_peak_of_the_job(
     windows.peak = peak
     assert ProcessTree(_FakeProcess(), 9).memory() == peak  # type: ignore[arg-type]
     assert windows.calls == ["peak_memory 9"]
+
+
+@pytest.mark.parametrize(("answered", "peak"), [(1, 5 << 30), (0, None)])
+def test_windows_is_asked_for_the_job_s_own_peak(answered: int, peak: int | None) -> None:
+    # Runs the real call on every system, against a stand-in for the Windows library.
+    asked: list[tuple[object, ...]] = []
+
+    def query(job: int, kind: int, limits: SimpleNamespace, *rest: object) -> int:
+        asked.append((job, kind, *rest))
+        limits.PeakJobMemoryUsed = 5 << 30
+        return answered
+
+    win32 = object.__new__(process_tree._Win32)
+    win32._kernel32 = SimpleNamespace(QueryInformationJobObject=query)
+    win32._ctypes = SimpleNamespace(byref=lambda limits: limits, sizeof=lambda _: 144)
+    win32._limits = SimpleNamespace
+    assert win32.peak_memory(9) == peak
+    assert asked == [(9, process_tree._EXTENDED_LIMIT_INFORMATION, 144, None)]
 
 
 def test_on_windows_the_memory_without_a_job_is_unknown(windows: _FakeWin32) -> None:

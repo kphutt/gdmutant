@@ -3,6 +3,7 @@
 Most drive it through `CommandRunner`, which adds the least between a command and its result."""
 
 import contextlib
+import inspect
 import os
 import signal
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,7 +20,9 @@ import pytest
 from conftest import bounded_output, peak_traced_bytes
 
 import gdmutant.engine.runner as runner_mod
+from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
 from gdmutant.engine import process_tree
+from gdmutant.engine.loop import Baseline
 from gdmutant.engine.runner import (
     CommandRunner,
     SuiteOverMemory,
@@ -785,7 +789,7 @@ def test_a_command_over_its_memory_limit_is_stopped_long_before_its_time_limit(
     tmp_path: Path,
 ) -> None:
     script = "import time; held = b'x' * (200 * 1024 * 1024); time.sleep(30)"
-    with pytest.raises(SuiteOverMemory, match=r"^Stopped at 0\.\d GiB of memory\. ") as stopped:
+    with pytest.raises(SuiteOverMemory, match=r"^Stopped at 0\.\d GiB .* was 0\.1 GiB") as stopped:
         CommandRunner(_runs(script), memory_limit=100 * _MIB).run(str(tmp_path))
     assert stopped.value.seconds == 600.0  # the runner's default
 
@@ -840,25 +844,25 @@ def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("no_wait")
 def test_memory_at_the_limit_goes_on_and_past_it_stops_the_tree() -> None:
     watch, tree = _watched(5, 10, 11, limit=10)
-    assert (watch.over, watch.peak, tree.kills) == (True, 11, 1)
+    assert (watch.over, watch.peak, tree.kills) == (10, 11, 1)
 
 
 @pytest.mark.usefixtures("no_wait")
 def test_without_a_limit_the_highest_read_is_kept_and_nothing_is_stopped() -> None:
     watch, tree = _watched(5, 99, 7, None, limit=None)
-    assert (watch.over, watch.peak, tree.kills) == (False, 99, 0)
+    assert (watch.over, watch.peak, tree.kills) == (None, 99, 0)
 
 
 @pytest.mark.usefixtures("no_wait")
 def test_memory_that_cannot_be_read_is_never_over() -> None:
     watch, tree = _watched(None, limit=0)
-    assert (watch.over, watch.peak, tree.kills) == (False, 0, 0)
+    assert (watch.over, watch.peak, tree.kills) == (None, 0, 0)
 
 
 def test_a_command_that_ended_is_read_once_more_but_not_stopped() -> None:
     # It finished, so its result stands whatever the last read says.
     watch, tree = _watched(5, 99, limit=10, ended=True)
-    assert (watch.over, watch.peak, tree.kills, tree.reads) == (False, 99, 0, [])
+    assert (watch.over, watch.peak, tree.kills, tree.reads) == (None, 99, 0, [])
 
 
 def test_the_result_says_the_most_memory_the_command_used(
@@ -890,3 +894,12 @@ def test_a_command_whose_memory_watch_cannot_start_is_stopped(
     with pytest.raises(RuntimeError, match="can't start new thread"):
         CommandRunner(_runs("import time; time.sleep(30)")).run(str(tmp_path))
     assert kills == ["kill"]
+
+
+def test_memory_is_unlimited_and_unmeasured_until_something_sets_it() -> None:
+    limits = [runner().memory_limit for runner in (GdUnit4Runner, GutRunner)]
+    assert [*limits, CommandRunner(["true"]).memory_limit] == [None, None, None]
+    assert inspect.signature(runner_mod.run_bounded).parameters["memory_limit"].default is None
+    measured = (runner_mod.SuiteResult, runner_mod.BoundedOutput, Baseline)
+    defaults = [f.default for kind in measured for f in fields(kind) if f.name == "peak_memory"]
+    assert defaults == [0, 0, 0]
