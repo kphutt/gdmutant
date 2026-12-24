@@ -2490,7 +2490,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _main(argv)
         except KeyboardInterrupt:
             by = arrived[0] if arrived else signal.SIGINT
-            print(f"error: stopped by {by.name} before it finished", file=sys.stderr)
+            with contextlib.suppress(OSError, ValueError):  # the terminal may be gone
+                print(f"error: stopped by {by.name} before it finished", file=sys.stderr)
             return 128 + by
 
 

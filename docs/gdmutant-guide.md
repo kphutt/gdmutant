@@ -819,7 +819,8 @@ copy. The file you point at is never written at all, so nothing in your working 
 
 A serial run has two ways to leave a mutant on disk:
 
-- A hard kill (SIGKILL, ending the process on Windows, power loss) between the mutating write and the restore.
+- A hard kill between the mutating write and the restore: SIGKILL, power loss, or on Windows, ending
+  the process or closing its window.
 - A failed restore. gdmutant writes through a temporary file and a rename, and keeps no degraded
   fallback: when that staged write cannot be made (no room for the temporary file, a failed flush
   to disk, a Windows lock that outlasts its retries) it refuses rather than write in a way that

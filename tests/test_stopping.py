@@ -71,22 +71,39 @@ def test_a_stop_signal_leaves_the_source_as_it_was(
     assert "Traceback" not in out + err
 
 
+@pytest.mark.parametrize("times", [1, 3])
 def test_an_interrupt_inside_the_restore_still_restores(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int
 ) -> None:
     write, writes = loop._write_source, []
 
     def interrupted(target: Path, body: str, eol: str) -> None:
         writes.append(body)
-        if len(writes) == 2:  # the first mutant's restore
+        if 2 <= len(writes) < 2 + times:  # the first mutant's restore, and each new try
             raise KeyboardInterrupt
         write(target, body, eol)
 
     monkeypatch.setattr(loop, "_write_source", interrupted)
     runner = StoppedMidSuite(signal.SIGINT, [b"", b""])  # past the call that raises a signal
     assert _run(tmp_path, monkeypatch, runner) == 128 + signal.SIGINT
-    assert len(writes) == 3
+    assert len(writes) == 2 + times
     assert (tmp_path / "f.gd").read_bytes() == SOURCE
+
+
+@pytest.mark.parametrize("gone", [OSError, ValueError])
+def test_a_closed_terminal_does_not_change_the_exit_code(
+    monkeypatch: pytest.MonkeyPatch, gone: type[Exception]
+) -> None:
+    class ClosedTerminal:
+        def write(self, text: str) -> int:
+            raise gone
+
+    def stopped(argv: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_main", stopped)
+    monkeypatch.setattr(cli.sys, "stderr", ClosedTerminal())
+    assert cli.main([]) == 128 + signal.SIGINT
 
 
 @pytest.mark.parametrize("number", stopping._STOP_SIGNALS)
