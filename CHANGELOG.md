@@ -19,6 +19,11 @@ All notable changes to gdmutant are recorded here. The format follows
   machine's memory before its time limit. The mutant counts as a timeout, and its `statusReason` in
   the JSON report says why.
 
+### Changed
+
+- When your tests fail before any mutant is made, the error now names the test files that failed.
+  Before, a GdUnit4 or GUT run said only that the suite failed.
+
 ## [0.1.13] - 2026-12-23
 
 When your tests miss a changed comparison or boolean operator, gdmutant 0.1.13 suggests a test that

@@ -294,6 +294,32 @@ def test_baseline_failure_message_includes_suite_detail(tmp_path: Path) -> None:
         run(str(tmp_path), path, src, DetailRunner())
 
 
+@pytest.mark.parametrize("detail", ["", "boom"])
+def test_baseline_failure_names_the_failing_test_files(tmp_path: Path, detail: str) -> None:
+    # A runner with a report knows which files failed, so the message says so: each file once, the
+    # passing ones left out, and a long list cut short. A runner's own words come instead of it.
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    suites = [ReportedSuite("ok", tests=1, file="res://test/ok.gd")]
+    for number in range(12):
+        file = f"res://test/t{number:02}.gd"
+        suites += [ReportedSuite(f"t{number}", tests=1, failures=1, file=file)] * 2
+
+    @dataclass
+    class ReportingRunner:
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            return SuiteResult(tests=25, failures=24, errors=0, suites=tuple(suites), detail=detail)
+
+    with pytest.raises(BaselineFailed) as caught:
+        run(str(tmp_path), path, src, ReportingRunner())
+    shown = ", ".join(f"res://test/t{number:02}.gd" for number in range(10))
+    named = f". Failing test files in its report: {shown} and 2 more."
+    assert str(caught.value) == (
+        f"the unmutated test suite failed for {str(tmp_path)!r}"
+        f"{':' + chr(10) + detail if detail else named}"
+    )
+
+
 def test_a_zero_test_baseline_is_refused(tmp_path: Path) -> None:
     # SuiteResult(0, 0, 0).failed is False, so a baseline that ran NOTHING reads exactly like one
     # that passed — and then every mutant survives, producing a whole report of false survivors with
