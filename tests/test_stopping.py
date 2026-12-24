@@ -1,0 +1,116 @@
+"""A stop signal ends a run the clean way: the source restored, one line printed, 128 + signal."""
+
+import signal
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from gdmutant import cli
+from gdmutant.engine import loop, stopping
+from gdmutant.engine.runner import SuiteResult
+
+SOURCE = b"extends Node\r\n\r\nfunc f(a, b):\r\n\treturn a > b and b > 0\r\n"
+
+
+@pytest.fixture(autouse=True)
+def _default_handlers() -> Iterator[None]:
+    """Whatever a test leaves behind, the next one starts from the handlers this one found."""
+    before = {each: signal.getsignal(each) for each in stopping._STOP_SIGNALS}
+    yield
+    for each, handler in before.items():
+        signal.signal(each, handler)
+
+
+@dataclass
+class StoppedMidSuite:
+    """Passes the baseline, then receives `number` while the first mutant's suite runs."""
+
+    number: signal.Signals
+    calls: list[bytes] = field(default_factory=list)
+
+    def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+        self.calls.append((Path(project_dir) / "f.gd").read_bytes())
+        if len(self.calls) == 2:
+            signal.raise_signal(self.number)
+        return SuiteResult(tests=3, failures=0, errors=0)
+
+
+def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: object, *more: str) -> int:
+    path = tmp_path / "f.gd"
+    path.write_bytes(SOURCE)
+    monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(tmp_path / "none.toml"))
+    monkeypatch.setattr(cli, "CommandRunner", lambda **kwargs: runner)
+    flags = ["--project", str(tmp_path), "--runner", "command", "--command", "x", *more]
+    return cli.main(["run", str(path), *flags])
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+@pytest.mark.parametrize("number", [signal.SIGINT, *stopping._STOP_SIGNALS])
+def test_a_stop_signal_leaves_the_source_as_it_was(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    jobs: str,
+    number: signal.Signals,
+) -> None:
+    runner = StoppedMidSuite(number)
+    assert _run(tmp_path, monkeypatch, runner, "--jobs", jobs) == 128 + number
+    assert runner.calls[1] != SOURCE  # a mutant was on disk when the signal came
+    assert (tmp_path / "f.gd").read_bytes() == SOURCE
+    out, err = capsys.readouterr()
+    assert err.endswith(f"error: stopped by {signal.Signals(number).name} before it finished\n")
+    assert "Traceback" not in out + err
+
+
+def test_an_interrupt_inside_the_restore_still_restores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write, writes = loop._write_source, []
+
+    def interrupted(target: Path, body: str, eol: str) -> None:
+        writes.append(body)
+        if len(writes) == 2:  # the first mutant's restore
+            raise KeyboardInterrupt
+        write(target, body, eol)
+
+    monkeypatch.setattr(loop, "_write_source", interrupted)
+    runner = StoppedMidSuite(signal.SIGINT, [b"", b""])  # past the call that raises a signal
+    assert _run(tmp_path, monkeypatch, runner) == 128 + signal.SIGINT
+    assert len(writes) == 3
+    assert (tmp_path / "f.gd").read_bytes() == SOURCE
+
+
+@pytest.mark.parametrize("number", stopping._STOP_SIGNALS)
+def test_only_the_first_signal_interrupts(number: signal.Signals) -> None:
+    with stopping.stop_like_ctrl_c() as arrived:
+        assert arrived == []
+        with pytest.raises(KeyboardInterrupt):
+            signal.raise_signal(number)
+        signal.raise_signal(number)
+        assert arrived == [number]
+    assert signal.getsignal(number) is signal.SIG_DFL
+
+
+@pytest.mark.parametrize("number", stopping._STOP_SIGNALS)
+def test_a_signal_the_caller_already_ignores_stays_ignored(number: signal.Signals) -> None:
+    signal.signal(number, signal.SIG_IGN)  # as `nohup` does for SIGHUP
+    with stopping.stop_like_ctrl_c() as arrived:
+        signal.raise_signal(number)
+        assert arrived == []
+    assert signal.getsignal(number) is signal.SIG_IGN
+
+
+def test_off_the_main_thread_no_handler_is_set() -> None:
+    seen: list[object] = []
+
+    def enter() -> None:
+        with stopping.stop_like_ctrl_c() as arrived:
+            seen.extend([arrived, signal.getsignal(signal.SIGTERM)])
+
+    thread = threading.Thread(target=enter)
+    thread.start()
+    thread.join()
+    assert seen == [[], signal.SIG_DFL]

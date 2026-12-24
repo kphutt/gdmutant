@@ -3601,7 +3601,11 @@ def _run_one(
             return _per_test_verdict(result, known)
         return (Verdict.KILLED if result.failed else Verdict.SURVIVED), None
     finally:
-        _write_source(target, source, eol)  # never leave the project mutated
+        try:
+            _write_source(target, source, eol)  # never leave the project mutated
+        except KeyboardInterrupt:  # it can land inside this write too, so finish it first
+            _write_source(target, source, eol)
+            raise
 
 
 def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, str | None]:

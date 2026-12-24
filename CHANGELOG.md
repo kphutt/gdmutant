@@ -28,6 +28,13 @@ All notable changes to gdmutant are recorded here. The format follows
   Before, a GdUnit4 or GUT run said only that the suite failed.
 - The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
   reason. Before, they gave only the count.
+- Ctrl-C now ends gdmutant with one line and exit code 130 instead of a traceback.
+
+### Fixed
+
+- A run that a time limit or a closed terminal stops now puts your source file back first, and stops
+  the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
+  gdmutant at.
 
 ## [0.1.13] - 2026-12-23
 
