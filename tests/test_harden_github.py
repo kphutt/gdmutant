@@ -308,9 +308,23 @@ TODAY_TAG_RULESET = {
 }
 
 
+#: How a printed warning starts.
+SKIP = "\033[1;33m[skip]\033[0m "
 PROTECTION = "/branches/main/protection"
 #: GitHub's own answer for a branch with no protection, as `gh` prints it.
 NOT_PROTECTED = "gh: Branch not protected (HTTP 404)"
+#: Every address the script reads, after `repos/<owner>/<repo>`.
+READS = {
+    "",
+    "/actions/permissions",
+    PROTECTION,
+    "/immutable-releases",
+    "/private-vulnerability-reporting",
+    "/rulesets",
+    "/rulesets/7",
+    *(f"/environments/{name}" for name in ("pypi", "testpypi")),
+    *(f"/environments/{name}/deployment-branch-policies" for name in ("pypi", "testpypi")),
+}
 
 
 class _FakeGh:
@@ -348,7 +362,7 @@ class _FakeGh:
         if len(args) != 2:  # every read is exactly `gh api <path>`, so anything longer is a write
             self.sent.append((joined, None if stdin is None else json.loads(stdin)))
         else:  # a read of any other address must not be answered as if it were the right one
-            assert joined.startswith("api repos/kphutt/gdmutant"), joined
+            assert joined.removeprefix("api repos/kphutt/gdmutant") in READS, joined
         if "-X" not in args:
             for suffix, answer in self.overrides.items():
                 if joined.endswith(suffix):
@@ -1119,6 +1133,7 @@ def test_check_prints_each_watched_setting_and_finds_no_drift_at_todays_values(
         assert label in out
     assert "DRIFTED" not in out
     assert "could not be read" not in out
+    assert f"    {'branch protection (main)':34} ENABLED" in out.splitlines()
 
 
 _DRIFTS = [
@@ -1513,8 +1528,9 @@ def test_check_does_not_call_unreadable_protection_absent(
     # A bare 404 can also mean a wrong name or a token that may not look.
     code, out = _check(monkeypatch, capsys, {PROTECTION: (False, "gh: Not Found (HTTP 404)")})
     assert code == 1
-    assert f"{'branch protection (main)':34} ?\n" in out
-    assert "Branch protection on 'main' could not be read, so this run fails." in out
+    lines = [line.removeprefix(SKIP) for line in out.splitlines()]
+    assert f"    {'branch protection (main)':34} ?" in lines
+    assert "Branch protection on 'main' could not be read, so this run fails." in lines
     assert f"[     ?/spec] {EXPECTED_CONTEXTS[0]}" in out
     assert "UNREADABLE" in out
     assert "requires NO status checks at all" not in out
@@ -1526,7 +1542,8 @@ def test_check_reads_an_unprotected_branch_as_an_answer(
 ) -> None:
     code, out = _check(monkeypatch, capsys, {PROTECTION: (False, NOT_PROTECTED)})
     assert code == 0
-    assert f"{'branch protection (main)':34} not set\n" in out
+    assert f"    {'branch protection (main)':34} not set" in out.splitlines()
+    assert f"    {'required status checks':34} ABSENT" in out
     assert "could not be read" not in out
     assert "requires NO status checks at all" in out
 
@@ -1551,8 +1568,10 @@ def test_a_run_that_cannot_read_protection_does_not_write_it(
     assert harden_github.main(["kphutt/gdmutant"]) == 1
     assert not [sent for sent, _ in fake.sent if PROTECTION in sent]
     out = capsys.readouterr().out
-    assert "Branch protection NOT written: the live checks could not be read" in out
-    assert "Fix the read, then re-run." in out
+    assert out.endswith(
+        f"{SKIP}Branch protection NOT written: the live checks could not be read, so this run "
+        "can't\n         tell whether the write would drop one. Fix the read, then re-run.\n"
+    )
 
 
 @pytest.mark.usefixtures("_has_gh")
