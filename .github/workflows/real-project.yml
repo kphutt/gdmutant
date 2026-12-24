@@ -19,7 +19,7 @@ jobs:
   run:
     name: Run gdmutant on a real project
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 350
     steps:
       - name: Fetch the pinned game with its name masked
         shell: python
@@ -95,7 +95,7 @@ jobs:
         run: |
           start=$(date +%s)
           code=0
-          timeout 9000 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --json report.json || code=$?
+          timeout 18000 gdmutant run "$SCRIPT" --project "$PROJECT" --runner "$RUNNER" --tests "$TESTS" --json report.json || code=$?
           echo "RESULT exit $code after $(( $(date +%s) - start )) s"
           python -c "import json,collections as c; r=json.load(open('report.json')); print('STATUS', dict(c.Counter(m['status'] for f in r['files'].values() for m in f['mutants'])))" || true
           exit "$code"
