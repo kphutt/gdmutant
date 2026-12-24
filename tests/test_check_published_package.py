@@ -460,8 +460,11 @@ def test_a_healthy_check_runs_exactly_these_commands_and_says_what_each_proved(
         ("-m venv", check.Result(1, "no room"), "could not create a virtual environment", 1),
         ("pip", check.Result(-1, "killed"), "installing gdmutant==0.1.0 from the index failed", 2),
         ("--version", check.Result(0, "gdmutant 0.0.9"), "expected 'gdmutant 0.1.0'", 3),
+        ("--version", check.Result(1, "gdmutant 0.1.0"), "--version` exited 1", 3),
         ("__file__", check.Result(0, "/checkout/gdmutant/__init__.py"), "was imported from", 4),
+        ("__file__", check.Result(1, "ModuleNotFoundError"), "could not locate", 4),
         ("--dry-run", check.Result(0, "0 mutants for smoke.gd:"), "listed no mutants", 5),
+        ("--dry-run", check.Result(1, "3 mutants for smoke.gd:"), "--dry-run` exited 1", 5),
         ("example", check.Result(1, "Traceback"), "`gdmutant example` exited 1", 6),
     ],
 )
