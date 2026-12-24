@@ -1588,6 +1588,20 @@ def test_a_run_that_cannot_read_an_environment_says_why(
     ) in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("answer", "shown"), [("HTTP 403\nmore", "         gh: HTTP 403\n"), ("", "")]
+)
+def test_a_refused_write_says_what_github_answered(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    shown: str,
+) -> None:
+    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, answer))
+    assert not harden_github._apply("desc", ["x"], None, "Could not set it.", dry_run=False)
+    assert capsys.readouterr().out == f"{SKIP}Could not set it.\n{shown}"
+
+
 def test_an_answer_carries_no_error() -> None:
     assert harden_github.LiveRequiredChecks(readable=True, configured=False).error == ""
     assert harden_github.LiveEnvironmentPolicy(readable=True, absent=True).error == ""
