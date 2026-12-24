@@ -78,6 +78,8 @@ _OUTCOME: dict[str, tuple[str, str, str]] = {
     # word: "no test reaches this line" calls for a different fix than "no test checks it".
     _NO_COVERAGE: ("no coverage", "sv", "no test reaches this line, so none could fail"),
 }
+#: The phrase for a timeout that carries a reason: it was stopped for its memory, not its time.
+_OVER_MEMORY = "stopped for using too much memory, which counts as caught"
 
 #: The rare statuses, surfaced in the header only when non-zero. ``Undetected`` (identical to
 #: ``Survived`` here) is omitted entirely. ``NoCoverage`` only appears with coverage analysis on,
@@ -378,6 +380,8 @@ def _findings(
         if status in _RARE_STATUSES and status not in finding.rare:
             finding.rare.append(status)
         tag, cls, outcome = _OUTCOME.get(status, (status.lower(), "ot", status))
+        if status == "Timeout" and mutant.get("statusReason"):
+            outcome = _OVER_MEMORY
         finding.angles.append(
             Angle(
                 change=change_note(operator, original, str(mutant.get("replacement", ""))),
@@ -391,8 +395,8 @@ def _findings(
         # the copy whenever a killed mutant happened to be grouped ahead of a surviving one on the
         # same token (`0 -> 1` killed, `0 -> -1` survived), leaving a finding tagged SURVIVED with
         # nothing to say. Other statuses can carry a `statusReason` that is not a narrative: an
-        # ignored mutant's reason, or why an invalid mutant never ran or an errored one's run
-        # failed.
+        # ignored mutant's reason, why an invalid mutant never ran, why an errored one's run
+        # failed, or that a timeout was stopped for its memory.
         if not finding.gap and status in _NARRATED:
             finding.gap, finding.risk, finding.start = _narrative(mutant)
     for finding in findings:

@@ -5,8 +5,11 @@ The real-process tests, which run whichever platform this is, are in test_bounde
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +34,7 @@ class _FakeWin32:
     job: int | None = 9
     assigns: bool = True
     terminates: bool = True
+    peak: int | None = 123
     calls: list[str] = field(default_factory=list)
 
     def new_job(self) -> int | None:
@@ -47,6 +51,10 @@ class _FakeWin32:
     def terminate(self, job: int) -> bool:
         self.calls.append(f"terminate {job}")
         return self.terminates
+
+    def peak_memory(self, job: int) -> int | None:
+        self.calls.append(f"peak_memory {job}")
+        return self.peak
 
     def close(self, job: int) -> None:
         self.calls.append(f"close {job}")
@@ -348,3 +356,105 @@ def test_on_windows_closing_waits_for_a_kill_that_is_using_the_job(
     killer.join(10)
     closer.join(10)
     assert windows.calls == ["terminate 9", "terminated", "close 9"]
+
+
+# --- how much memory the tree uses ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("peak", [123, None])
+def test_on_windows_the_memory_is_the_peak_of_the_job(
+    windows: _FakeWin32, peak: int | None
+) -> None:
+    windows.peak = peak
+    assert ProcessTree(_FakeProcess(), 9).memory() == peak  # type: ignore[arg-type]
+    assert windows.calls == ["peak_memory 9"]
+
+
+@pytest.mark.parametrize(("answered", "peak"), [(1, 5 << 30), (0, None)])
+def test_windows_is_asked_for_the_job_s_own_peak(answered: int, peak: int | None) -> None:
+    # Runs the real call on every system, against a stand-in for the Windows library.
+    asked: list[tuple[object, ...]] = []
+
+    def query(job: int, kind: int, limits: SimpleNamespace, *rest: object) -> int:
+        asked.append((job, kind, *rest))
+        limits.PeakJobMemoryUsed = 5 << 30
+        return answered
+
+    win32 = object.__new__(process_tree._Win32)
+    win32._kernel32 = SimpleNamespace(QueryInformationJobObject=query)
+    win32._ctypes = SimpleNamespace(byref=lambda limits: limits, sizeof=lambda _: 144)
+    win32._limits = SimpleNamespace
+    assert win32.peak_memory(9) == peak
+    assert asked == [(9, process_tree._EXTENDED_LIMIT_INFORMATION, 144, None)]
+
+
+def test_on_windows_the_memory_without_a_job_is_unknown(windows: _FakeWin32) -> None:
+    assert ProcessTree(_FakeProcess()).memory() is None  # type: ignore[arg-type]
+    assert windows.calls == []
+
+
+def test_on_linux_the_memory_is_read_for_the_command_s_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(process_tree.sys, "platform", "linux")
+    monkeypatch.setattr(process_tree, "_group_memory", lambda group: group * 2)
+    assert ProcessTree(_FakeProcess()).memory() == 8484  # type: ignore[arg-type]
+
+
+def test_on_other_systems_the_memory_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(process_tree.sys, "platform", "darwin")
+    assert ProcessTree(_FakeProcess()).memory() is None  # type: ignore[arg-type]
+
+
+def _stat(pid: int, name: str, group: int, pages: int) -> str:
+    """One line of /proc/<pid>/stat, whose fields 5 and 24 are the group and the resident pages."""
+    fields = ["0"] * 52
+    fields[0], fields[1], fields[2] = str(pid), f"({name})", "S"
+    fields[4], fields[23] = str(group), str(pages)
+    return " ".join(fields) + "\n"
+
+
+def test_a_group_s_memory_adds_up_its_members_and_no_one_else(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(process_tree, "_page_size", lambda: 4096)
+    for pid, name, group, pages in [
+        (42, "godot", 42, 10),
+        (43, "a ) S 1 (b", 42, 5),  # a name may hold spaces and brackets
+        (44, "other", 7, 1000),
+    ]:
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_text(_stat(pid, name, group, pages), encoding="utf-8")
+    (tmp_path / "45").mkdir()  # exited since the listing: no stat
+    (tmp_path / "self").mkdir()
+    assert process_tree._group_memory(42, tmp_path) == 15 * 4096
+
+
+def test_reading_a_group_s_memory_shares_no_pid_string(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Python keeps shared strings in one table and rebuilds it as they come and go. In the mutation
+    # sweep, where that table is large, a rebuild took 3.8 MB in the middle of a run.
+    monkeypatch.setattr(process_tree, "_page_size", lambda: 4096)
+    (tmp_path / "4242").mkdir()
+    (tmp_path / "4242" / "stat").write_text(_stat(4242, "godot", 42, 3), encoding="utf-8")
+    shared: list[str] = []
+
+    def intern(text: str) -> str:
+        shared.append(text)
+        return text
+
+    monkeypatch.setattr(sys, "intern", intern)
+    assert process_tree._group_memory(42, tmp_path) == 3 * 4096
+    assert shared == []
+
+
+def test_a_group_s_memory_is_unknown_without_a_process_list(tmp_path: Path) -> None:
+    assert process_tree._group_memory(42, tmp_path / "missing") is None
+
+
+def test_the_page_size_is_the_system_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        process_tree.os, "sysconf", {"SC_PAGE_SIZE": 16384}.__getitem__, raising=False
+    )
+    assert process_tree._page_size() == 16384
