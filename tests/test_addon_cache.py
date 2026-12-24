@@ -149,6 +149,9 @@ def test_each_installer_prints_a_key_of_its_pinned_commit_and_tree_hash(
     script: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _script(monkeypatch, script)
+    shared = _script(monkeypatch, "_addon_install")
+    # Asking for the key must not install anything.
+    monkeypatch.setattr(shared, "install_addon", lambda **kwargs: pytest.fail("it installed"))
     assert module.main(["--print-cache-key"]) == 0
     key = capsys.readouterr().out.strip()
     assert module.PIN_SHA in key and module.PIN_TREE_HASH in key

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -110,3 +111,85 @@ def test_a_download_is_tried_five_times_then_says_so(
         assert str(raised.value.__cause__) == "failure 5"
         assert not dest.exists()
     assert asked == [url] * min(failures + 1, 5)
+
+
+def _install(shared: Any, tmp_path: Path, pin: str, cache: Path) -> tuple[int, list[str]]:
+    """Install from a cached archive whose addon has a neighbour, and say what was unpacked."""
+    source = _tree(tmp_path / "source")
+    cache.mkdir()
+    with tarfile.open(cache / "abc.tar.gz", "w:gz") as tar:
+        for folder in ("addons/x", "addons/x-other", "docs"):
+            tar.add(source, arcname=f"Repo-abc/{folder}")
+    unpacked: list[str] = []
+
+    def tree_hash(root: Path) -> str:
+        unpacked.extend(p.relative_to(root.parent.parent).as_posix() for p in root.rglob("*.gd"))
+        unpacked.extend(p.name for p in [*root.parent.iterdir(), *root.parent.parent.iterdir()])
+        return "the real hash"
+
+    code = shared.install_addon(
+        name="X",
+        version="v1",
+        sha="abc",
+        repo="o/r",
+        archive_member="Repo-abc/addons/x",
+        dest_relpath="corpus/addons/x",
+        tree_hash_pin=pin,
+        tree_hash=tree_hash,
+        cache_dir=cache,
+    )
+    return code, sorted(unpacked)
+
+
+@pytest.mark.parametrize("pin", ["the real hash", "another hash"])
+def test_only_the_addon_is_unpacked_and_only_a_matching_one_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pin: str
+) -> None:
+    shared = _installer("_addon_install", monkeypatch)
+    # No `repo_root` is passed, so the installer works it out from where its own file is.
+    monkeypatch.setattr(
+        shared, "__file__", str(tmp_path / "repo" / "scripts" / "_addon_install.py")
+    )
+    cache = tmp_path / "cache"
+    code, unpacked = _install(shared, tmp_path, pin, cache)
+    assert unpacked == ["addons", "addons/x/a-b/x.gd", "addons/x/a.gd", "addons/x/a/x.gd", "x"]
+    installed = tmp_path / "repo" / "corpus" / "addons" / "x" / "a.gd"
+    err = capsys.readouterr().err
+    if pin == "the real hash":
+        assert (code, installed.read_bytes(), err) == (0, FILES["a.gd"], "")
+        return
+    assert (code, installed.exists()) == (1, False)
+    assert err.splitlines() == [
+        "ERROR: X addon hash mismatch.",
+        "  expected: another hash",
+        "  got:      the real hash",
+        "If you deliberately changed PIN_SHA/PIN_VERSION, update PIN_TREE_HASH to the value above.",
+        "If you did NOT, the download may be corrupt or tampered \u2014 do not install.",
+        f"The archive came through the cache at {cache / 'abc.tar.gz'}: a poisoned cache fails "
+        "here exactly as a tampered download does.",
+    ]
+
+
+def test_without_a_cache_a_mismatch_does_not_mention_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shared = _installer("_addon_install", monkeypatch)
+    archive = tmp_path / "x.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(_tree(tmp_path / "source"), arcname="Repo-abc/x")
+    monkeypatch.setattr(
+        shared, "_download", lambda url, dest: dest.write_bytes(archive.read_bytes())
+    )
+    code = shared.install_addon(
+        name="X",
+        version="v1",
+        sha="abc",
+        repo="o/r",
+        archive_member="Repo-abc/x",
+        dest_relpath="x",
+        tree_hash_pin="another hash",
+        tree_hash=lambda root: "the real hash",
+        repo_root=tmp_path / "repo",
+    )
+    err = capsys.readouterr().err
+    assert (code, "hash mismatch" in err, "cache" in err) == (1, True, False)
