@@ -2057,6 +2057,30 @@ def test_check_run_says_what_it_found(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "it generated 4 file(s) and kept 2, where it should have kept all 2" in (
         capsys.readouterr().out
     )
+    for text, problem in (
+        ("nothing useful\n", "mutmut's log does not say how it got its mutated tree"),
+        (KEPT + "failed to collect stats\n", "mutmut never reached its mutation phase"),
+        (KEPT + "Running mutation testing\n", "mutmut started testing mutants but did not finish"),
+    ):
+        log.write_text(text, encoding="utf-8")
+        assert shards.cmd_check_run(log, plan) == 1
+        assert problem in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("settings", ["", "source_paths = []\n", 'source_paths = "pkg"\n'])
+def test_the_tree_record_needs_source_paths(tmp_path: Path, settings: str) -> None:
+    root = _tree_root(tmp_path)
+    (root / "pyproject.toml").write_text("[tool.mutmut]\n" + settings)
+    with pytest.raises(ValueError, match="names no .tool.mutmut. source_paths"):
+        shards.cmd_tree(tmp_path / "plan", root)
+
+
+def test_last_commit_sets_the_step_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    costs, output = tmp_path / "costs.json", tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    costs.write_text(json.dumps(_costs_file({}, commit="abc123")))
+    assert shards.cmd_last_commit(costs) == 0
+    assert output.read_text().split() == ["commit=abc123"]
 
 
 def test_check_tree_says_what_it_kept_and_why_a_record_is_refused(
