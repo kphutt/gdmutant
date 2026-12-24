@@ -308,11 +308,16 @@ TODAY_TAG_RULESET = {
 }
 
 
+#: How a printed warning starts.
+SKIP = "\033[1;33m[skip]\033[0m "
+PROTECTION = "/branches/main/protection"
+#: GitHub's own answer for a branch with no protection, as `gh` prints it.
+NOT_PROTECTED = "gh: Branch not protected (HTTP 404)"
 #: Every address the script reads, after `repos/<owner>/<repo>`.
 READS = {
     "",
     "/actions/permissions",
-    "/branches/main/protection",
+    PROTECTION,
     "/immutable-releases",
     "/private-vulnerability-reporting",
     "/rulesets",
@@ -456,8 +461,9 @@ def test_main_fails_when_every_gh_api_write_fails(
     """`main`'s only signal to the operator is its exit code, and until now `_apply` only warned
     on a failed write -- nothing recorded the failure anywhere `main` checked. Reproduces the
     exact demonstration: every `gh api` write refused, and the run must not still claim success.
+    The branch reads as unprotected, because a run that can't read it stops before that write.
     """
-    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, "boom"))
+    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, NOT_PROTECTED))
 
     assert harden_github.main(["kphutt/gdmutant"]) == 1
     out = capsys.readouterr().out
@@ -703,8 +709,8 @@ def test_an_unreadable_protection_endpoint_is_its_own_state(
 ) -> None:
     monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, "404"))
     checks = harden_github.live_required_checks("kphutt/gdmutant")
-    assert checks.readable is False
-    assert "UNREADABLE" in checks.describe()
+    assert checks == harden_github.LiveRequiredChecks(readable=False, configured=False, error="404")
+    assert checks.describe() == "UNREADABLE: 404"
     assert not checks.gates_nothing, "we do not know that it gates nothing; we could not ask"
 
 
@@ -1127,6 +1133,7 @@ def test_check_prints_each_watched_setting_and_finds_no_drift_at_todays_values(
         assert label in out
     assert "DRIFTED" not in out
     assert "could not be read" not in out
+    assert f"    {'branch protection (main)':34} ENABLED" in out.splitlines()
 
 
 _DRIFTS = [
@@ -1462,7 +1469,7 @@ def test_a_dry_run_prints_each_write_a_real_run_would_send(
 
 
 @pytest.mark.parametrize(
-    ("code", "expected"), [(0, (True, "answer")), (1, (False, "answer")), (-1, (False, "answer"))]
+    ("code", "expected"), [(0, (True, "answer")), (1, (False, "noise")), (-1, (False, "noise"))]
 )
 def test_gh_reports_success_only_for_exit_code_zero(
     monkeypatch: pytest.MonkeyPatch, code: int, expected: tuple[bool, str]
@@ -1477,10 +1484,25 @@ def test_gh_reports_success_only_for_exit_code_zero(
     assert harden_github._gh(["api", "x"], stdin="body") == expected
 
 
-def test_gh_falls_back_to_the_error_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    failed = subprocess.CompletedProcess(["gh"], 1, "", "HTTP 403\n")
-    monkeypatch.setattr(harden_github.subprocess, "run", lambda *_a, **_k: failed)
-    assert harden_github._gh(["api", "x"]) == (False, "HTTP 403")
+@pytest.mark.parametrize(
+    ("code", "stdout", "stderr", "expected"),
+    [
+        (0, "", "text\n", (True, "text")),
+        (1, "", "gh: HTTP 403\n", (False, "gh: HTTP 403")),
+        (1, "text\n", "", (False, "text")),
+        (1, "<html>\n<h1>502</h1>\n", "gh: HTTP 502\n", (False, "gh: HTTP 502")),
+    ],
+)
+def test_gh_returns_the_reason_of_a_failure_and_falls_back_to_the_other_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    stdout: str,
+    stderr: str,
+    expected: tuple[bool, str],
+) -> None:
+    done = subprocess.CompletedProcess(["gh"], code, stdout, stderr)
+    monkeypatch.setattr(harden_github.subprocess, "run", lambda *_a, **_k: done)
+    assert harden_github._gh(["api", "x"]) == expected
 
 
 @pytest.mark.parametrize("unread", ["/environments/pypi", "/pypi/deployment-branch-policies"])
@@ -1489,7 +1511,7 @@ def test_an_environment_that_cannot_be_read_is_neither_absent_nor_satisfied(
 ) -> None:
     monkeypatch.setattr(harden_github, "_gh", _FakeGh(None, overrides={unread: (False, "boom")}))
     policy = harden_github.live_environment_policy("kphutt/gdmutant", "pypi")
-    assert policy == harden_github.LiveEnvironmentPolicy(readable=False, absent=False)
+    assert policy == harden_github.LiveEnvironmentPolicy(readable=False, absent=False, error="boom")
 
 
 def test_an_environment_with_no_policy_reads_as_absent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1518,10 +1540,91 @@ def test_check_names_the_refs_that_may_publish_and_any_it_does_not_manage(
 def test_check_does_not_call_unreadable_protection_absent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _, out = _check(monkeypatch, capsys, {"/branches/main/protection": (False, "404")})
+    # A bare 404 can also mean a wrong name or a token that may not look.
+    code, out = _check(monkeypatch, capsys, {PROTECTION: (False, "gh: Not Found (HTTP 404)")})
+    assert code == 1
+    lines = [line.removeprefix(SKIP) for line in out.splitlines()]
+    assert f"    {'branch protection (main)':34} ?" in lines
+    assert "Branch protection on 'main' could not be read, so this run fails." in lines
     assert f"[     ?/spec] {EXPECTED_CONTEXTS[0]}" in out
-    assert "UNREADABLE" in out
+    assert f"    {'required status checks':34} UNREADABLE: gh: Not Found (HTTP 404)" in lines
     assert "requires NO status checks at all" not in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_check_reads_an_unprotected_branch_as_an_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = _check(monkeypatch, capsys, {PROTECTION: (False, NOT_PROTECTED)})
+    assert code == 0
+    assert f"    {'branch protection (main)':34} not set" in out.splitlines()
+    assert f"    {'required status checks':34} ABSENT" in out
+    assert "could not be read" not in out
+    assert "requires NO status checks at all" in out
+
+
+@pytest.mark.usefixtures("_has_gh")
+@pytest.mark.parametrize("environment", ["pypi", "testpypi"])
+def test_check_fails_when_a_publish_environment_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], environment: str
+) -> None:
+    path = f"/{environment}/deployment-branch-policies"
+    code, out = _check(monkeypatch, capsys, {path: (False, "HTTP 502")})
+    assert code == 1
+    assert f"    {environment:34} UNREADABLE: HTTP 502" in out.splitlines()
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_a_run_that_cannot_read_protection_does_not_write_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh(["A check this spec lacks"], overrides={PROTECTION: (False, "HTTP 502")})
+    monkeypatch.setattr(harden_github, "_gh", fake)
+    assert harden_github.main(["kphutt/gdmutant"]) == 1
+    assert not [sent for sent, _ in fake.sent if PROTECTION in sent]
+    out = capsys.readouterr().out
+    assert out.endswith(
+        f"{SKIP}Branch protection NOT written: the live checks could not be read, so this run "
+        "can't\n         tell whether the write would drop one. Fix the read, then re-run.\n"
+        "         UNREADABLE: HTTP 502\n"
+    )
+
+
+@pytest.mark.usefixtures("_has_gh")
+def test_a_run_that_cannot_read_an_environment_says_why(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh([], overrides={"/environments/pypi": (False, "HTTP 502")})
+    monkeypatch.setattr(harden_github, "_gh", fake)
+    assert harden_github.main(["kphutt/gdmutant"]) == 1
+    assert (
+        f"{SKIP}Could not read the 'pypi' environment; its policy was NOT verified.\n"
+        "         UNREADABLE: HTTP 502\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"), [("gh: HTTP 403\nmore", "         gh: HTTP 403\n"), ("", "")]
+)
+def test_a_refused_write_says_what_github_answered(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    shown: str,
+) -> None:
+    monkeypatch.setattr(harden_github, "_gh", lambda args, stdin=None: (False, answer))
+    assert not harden_github._apply("desc", ["x"], None, "Could not set it.", dry_run=False)
+    assert capsys.readouterr().out == f"{SKIP}Could not set it.\n{shown}"
+
+
+def test_an_answer_carries_no_error() -> None:
+    assert harden_github.LiveRequiredChecks(readable=True, configured=False).error == ""
+    assert harden_github.LiveEnvironmentPolicy(readable=True, absent=True).error == ""
+
+
+def test_a_failed_answer_is_cut_to_its_first_line() -> None:
+    assert harden_github._first_line("x" * 141 + "\nsecond") == "x" * 140
+    assert harden_github._first_line("") == "gh printed nothing"
 
 
 @pytest.mark.usefixtures("_has_gh")
