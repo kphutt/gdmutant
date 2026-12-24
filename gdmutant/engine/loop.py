@@ -1227,6 +1227,9 @@ def _run_baseline(
         uncompiled = [_relative_to(file, suite_dir) for file in baseline.uncompiled]
     if baseline.failed:
         detail = f":\n{baseline.detail}" if baseline.detail else ""
+        # "In its report", not "all": GdUnit4 stops at the first failing test unless told not to.
+        if failing := listed_files(failed_names(baseline)):
+            detail += f". Failing test files in its report: {failing}."
         raise BaselineFailed(f"the unmutated test suite failed for {project_dir!r}{detail}{where}")
     mutated = {_relative_to(path, project_dir) for path in sources}
     if broken := [file for file in uncompiled if file in mutated]:
