@@ -85,7 +85,7 @@ def _mutant_json(index: int, outcome: MutantOutcome, source_lines: list[str]) ->
     # statusReason — omitted when empty, so a bare `# gdmutant: ignore` adds no key.
     if outcome.verdict is Verdict.IGNORED and m.ignore_reason:
         mutant["statusReason"] = m.ignore_reason
-    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID) and outcome.error:
+    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID, Verdict.TIMEOUT) and outcome.error:
         mutant["statusReason"] = outcome.error
     # A survivor carries the same gap/risk/start narrative the console block shows, so the HTML
     # viewer explains *why it matters* and *where to start* — not just the diff. `description` gets

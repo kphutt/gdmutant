@@ -252,6 +252,7 @@ class _GodotJUnitRunner:
     godot: str
     report_path: str
     timeout: float
+    memory_limit: int | None
     _imported: bool
     #: Human name of the framework, for error messages ("<name> wrote no report", …).
     _framework: ClassVar[str] = ""
@@ -468,6 +469,7 @@ class _GodotJUnitRunner:
                 budget,
                 self._watch,
                 compile_errors.stream,
+                self.memory_limit,
             )
         except subprocess.TimeoutExpired as expired:
             # A mutation that makes the suite hang is a detection — surface it as a timeout so the
@@ -486,7 +488,12 @@ class _GodotJUnitRunner:
             if not uncompiled:
                 raise
             raise CompileFailed(str(failure), uncompiled, compile_errors.reasons()) from failure
-        result = replace(result, uncompiled=uncompiled, uncompiled_reasons=compile_errors.reasons())
+        result = replace(
+            result,
+            uncompiled=uncompiled,
+            uncompiled_reasons=compile_errors.reasons(),
+            peak_memory=completed.peak_memory,
+        )
         if not markers:
             return result
         return replace(result, runtime_error=completed.script_error())
@@ -535,6 +542,7 @@ class GdUnit4Runner(_GodotJUnitRunner):
     godot: str = "godot"
     timeout: float = DEFAULT_TIMEOUT
     exclude_tests: tuple[str, ...] = ()
+    memory_limit: int | None = None
     _imported: bool = field(default=False, init=False, repr=False)
     _framework: ClassVar[str] = "GdUnit4"
     _watch: ClassVar[tuple[str, ...]] = (_GDUNIT_NO_TESTS_MARKER,)
@@ -734,6 +742,7 @@ class GutRunner(_GodotJUnitRunner):
     report_path: str = DEFAULT_GUT_REPORT_PATH
     godot: str = "godot"
     timeout: float = DEFAULT_TIMEOUT
+    memory_limit: int | None = None
     _imported: bool = field(default=False, init=False, repr=False)
     #: The healthy baseline's test count, captured on the first run; a later run with fewer tests is
     #: a skipped (failed-to-load) suite → error. ``None`` until the first run establishes it.

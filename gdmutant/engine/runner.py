@@ -126,6 +126,19 @@ class SuiteTimeout(Exception):
         self.seconds = seconds
 
 
+class SuiteOverMemory(SuiteTimeout):
+    """The run was stopped for using more memory than its limit (docs/decisions/0033). A loop that
+    never ends and keeps allocating is a hang that can take the machine down before its time limit,
+    so it is counted as one, and `reason` says it was stopped for its memory."""
+
+    def __init__(self, used: int, limit: int, seconds: float) -> None:
+        self.reason = (
+            f"Stopped at {used / _GIB:.1f} GiB of memory. The limit for this run was "
+            f"{limit / _GIB:.1f} GiB, worked out from the unmutated suite."
+        )
+        super().__init__(self.reason, seconds)
+
+
 class CompileFailed(RuntimeError):
     """A run that failed after its output said `files` (absolute paths) did not compile. A mutant
     whose own file is among them never ran, so the engine scores it invalid, not an error."""
@@ -171,6 +184,8 @@ class SuiteResult:
     #: The first error the output gave for each file in `uncompiled`, where it gave one. Read only
     #: to say why a mutant is invalid, so it is not part of what makes two results equal.
     uncompiled_reasons: Mapping[str, str] = field(default_factory=dict, compare=False)
+    #: The most memory the run was seen using, in bytes, or 0 where nothing could measure it.
+    peak_memory: int = field(default=0, compare=False)
 
     @property
     def failed(self) -> bool:
@@ -275,6 +290,18 @@ class Preparable(Protocol):
 
 
 @runtime_checkable
+class MemoryLimited(Protocol):
+    """A runner that can stop a run for using too much memory (docs/decisions/0033).
+
+    Optional, like `Preparable`. The engine clears `memory_limit` for the unmutated suite, reads
+    that run's `SuiteResult.peak_memory`, and sets the limit in bytes before the first mutant. A
+    run that passes it raises `SuiteOverMemory`.
+    """
+
+    memory_limit: int | None
+
+
+@runtime_checkable
 class MarkerRunnable(Protocol):
     """A runner that can do the coverage marker run (docs/decisions/0017, step 2).
 
@@ -366,7 +393,7 @@ class RunWarning(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass
 class CommandRunner:
     """Runs an arbitrary test command and maps its **exit code** to a `SuiteResult`: exit 0 means
     the suite passed, any non-zero exit means it failed.
@@ -398,6 +425,7 @@ class CommandRunner:
 
     command: Sequence[str]
     timeout: float = 600.0
+    memory_limit: int | None = None
 
     def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
         """Run `self.command` in `project_dir` and map its result to a `SuiteResult`: exit 0 is a
@@ -408,7 +436,7 @@ class CommandRunner:
         """
         budget = self.timeout if timeout is None else timeout
         try:
-            run = run_bounded(self.command, project_dir, budget)
+            run = run_bounded(self.command, project_dir, budget, memory_limit=self.memory_limit)
         except subprocess.TimeoutExpired as expired:
             # A mutation-induced hang is a detection, not a crash — surface it distinctly so the
             # engine tallies Timeout (killed), not error. `run_bounded` has already killed
@@ -439,7 +467,7 @@ class CommandRunner:
                 runtime_error=run.script_error(),
             )
         if run.returncode == 0:
-            return SuiteResult(tests=1, failures=0, errors=0)
+            return SuiteResult(tests=1, failures=0, errors=0, peak_memory=run.peak_memory)
         # One suite as a single pass/fail unit — per-test counts aren't available without a report.
         # Keep the command's own output so a *baseline* failure (a first-run misconfiguration, the
         # common case) can be diagnosed instead of vanishing. Stderr if it said anything at all.
@@ -477,6 +505,10 @@ _EXCERPT_LINES: Final = 4
 _READ_BYTES: Final = 64 * 1024
 #: How long to wait for the pipes after a kill: a grandchild can hold them open for good.
 _KILL_GRACE_SECS: Final = 5.0
+#: How often a running command's memory is read. A loop measured on a real project grew about
+#: 100 MB a second, so it passes its limit by about 50 MB before it is stopped.
+_MEMORY_POLL_SECS: Final = 0.5
+_GIB: Final = 1 << 30
 
 
 def _ends_with_break(text: str) -> bool:
@@ -610,6 +642,8 @@ class BoundedOutput:
     returncode: int
     stdout: _StreamTail
     stderr: _StreamTail
+    #: The most memory the command and all it started were seen using, in bytes. 0 = not measured.
+    peak_memory: int = 0
 
     def detail(self) -> str:
         """The end of stderr if it said anything, else of stdout, stripped."""
@@ -676,11 +710,13 @@ def run_bounded(
     timeout: float,
     watch: Sequence[str] = (),
     lines: LineReaders | None = None,
+    memory_limit: int | None = None,
 ) -> BoundedOutput:
     """Run `command` in `cwd`, keeping a bounded part of each stream, and noting which of `watch`
     either one printed. `lines`, if given, sees every line of both. Raises ``TimeoutExpired``
     after stopping the child and everything it started, also when a grandchild holds the pipes
-    past `timeout`, and ``RuntimeError`` if a stream could not be read, since it could hide a
+    past `timeout`, `SuiteOverMemory` after stopping them all for using more than `memory_limit`
+    bytes, and ``RuntimeError`` if a stream could not be read, since it could hide a
     marker."""
     command = list(command)
     refused = CommandsStopped(f"gdmutant is stopping, so {command[0]} was not run")
@@ -702,11 +738,40 @@ def run_bounded(
             tree.close()
         raise refused
     try:
-        return _wait_bounded(tree, command, timeout, watch, lines)
+        return _wait_bounded(tree, command, timeout, watch, lines, memory_limit)
     finally:
         with _RUNNING_LOCK:
             _RUNNING.remove(tree)
         tree.close()
+
+
+class _MemoryWatch(threading.Thread):
+    """Reads how much memory `tree` uses while it runs, and stops it if that passes `limit`."""
+
+    def __init__(self, tree: process_tree.ProcessTree, limit: int | None) -> None:
+        super().__init__(daemon=True)
+        self._tree = tree
+        self._limit = limit
+        self._ended = threading.Event()
+        self.peak = 0
+        self.over = False
+
+    def run(self) -> None:
+        ended = False
+        while (used := self._tree.memory()) is not None:
+            self.peak = max(self.peak, used)
+            if ended:  # read once more after the end: Windows still knows the job's peak
+                return
+            if self._limit is not None and used > self._limit:
+                self.over = True
+                self._tree.kill()
+                return
+            ended = self._ended.wait(_MEMORY_POLL_SECS)
+
+    def finish(self) -> None:
+        self._ended.set()
+        with contextlib.suppress(RuntimeError):  # it never started
+            self.join()
 
 
 def _wait_bounded(
@@ -715,8 +780,10 @@ def _wait_bounded(
     timeout: float,
     watch: Sequence[str],
     lines: LineReaders | None,
+    memory_limit: int | None,
 ) -> BoundedOutput:
     process = tree.process
+    memory = _MemoryWatch(tree, memory_limit)
     # Made in order, so `lines` is called for stdout first.
     streams = (
         _StreamTail(watch, lines() if lines else None),
@@ -725,6 +792,7 @@ def _wait_bounded(
     readers: list[threading.Thread] = []
     deadline = time.monotonic() + timeout
     try:
+        memory.start()
         for stream, pipe in zip(streams, (process.stdout, process.stderr), strict=True):
             reader = threading.Thread(target=stream.drain, args=(pipe,), daemon=True)
             reader.start()
@@ -734,19 +802,25 @@ def _wait_bounded(
             reader.join(max(0.0, deadline - time.monotonic()))
         if any(reader.is_alive() for reader in readers):
             raise subprocess.TimeoutExpired(command, timeout)
-    except BaseException:
+    except BaseException as error:
         # A timeout, or Ctrl-C: never leave the child, or anything it started, running.
         tree.kill()
         process.wait()
         for reader in readers:
             reader.join(_KILL_GRACE_SECS)
+        if memory.over and isinstance(error, subprocess.TimeoutExpired):
+            raise SuiteOverMemory(memory.peak, memory_limit or 0, timeout) from None
         raise
+    finally:
+        memory.finish()  # before the caller closes the job this reads
+    if memory.over:
+        raise SuiteOverMemory(memory.peak, memory_limit or 0, timeout)
     for stream in streams:
         if stream.error is not None:
             raise RuntimeError(
                 f"could not read the command's output: {stream.error}"
             ) from stream.error
-    return BoundedOutput(process.returncode, *streams)
+    return BoundedOutput(process.returncode, *streams, peak_memory=memory.peak)
 
 
 def suite_seconds(raw: str | None) -> float:

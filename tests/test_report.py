@@ -98,6 +98,20 @@ def test_an_errored_mutant_carries_why_as_its_status_reason() -> None:
     assert "statusReason" not in mutants[1]
 
 
+def test_a_timeout_says_when_it_was_stopped_for_its_memory() -> None:
+    mutant = Mutant("f.gd", Span(2, 9, 2, 10), "comparison", ">", ">=")
+    run = MutationRun(
+        (
+            MutantOutcome(mutant, Verdict.TIMEOUT, error="Stopped at 3.0 GiB of memory."),
+            MutantOutcome(mutant, Verdict.TIMEOUT),
+        )
+    )
+    mutants = stryker_report(run, "f.gd", _SRC, "gdscript")["files"]["f.gd"]["mutants"]
+    assert [m["status"] for m in mutants] == ["Timeout", "Timeout"]
+    assert mutants[0]["statusReason"] == "Stopped at 3.0 GiB of memory."
+    assert "statusReason" not in mutants[1]
+
+
 def test_ignored_maps_to_ignored_status_with_reason_and_excluded_from_score() -> None:
     # An ignored mutant renders as "Ignored" and carries its reason as statusReason (omitted
     # when the reason is empty); it's excluded from the score like invalid/error.

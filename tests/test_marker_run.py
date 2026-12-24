@@ -356,7 +356,7 @@ def test_the_command_runner_marker_run_gets_the_runners_own_budget(
 ) -> None:
     seen: list[object] = []
 
-    def fake(command: list[str], cwd: str, timeout: float) -> Any:
+    def fake(command: list[str], cwd: str, timeout: float, memory_limit: int | None) -> Any:
         seen.append(timeout)
         return bounded_output(0)
 
