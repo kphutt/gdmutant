@@ -1913,6 +1913,8 @@ def test_the_merge_says_what_it_merged_and_ignored(
     stale.mkdir()
     (stale / shards.STAMP_NAME).write_text(json.dumps({"plan_sha256": "0" * 64, "shard": 7}))
     assert shards.cmd_merge(plan_dir, tmp_path / "out", [stale, *dirs]) == 0
+    # Every result file is written, not only the first.
+    assert shards._codes(tmp_path / "out") == {n: None if n == held else 1 for n in NAMES}
     assert capsys.readouterr().out.splitlines() == [
         "Ignoring mutmut-shard-7: results from another plan (an earlier attempt).",
         "Merged 6 mutants from 2 shards; 1 pending.",
@@ -1975,6 +1977,13 @@ def test_merge_compares_with_shard_0_and_drops_a_time_without_a_verdict() -> Non
     assert (
         "shard 1 has different result files than shard 0" in shards.merge(_plan(ASSIGN), results)[1]
     )
+    # A judged mutant keeps both of its shard's times.
+    results = _shard_results(ASSIGN)
+    judged = NAMES[1]
+    results[ASSIGN[judged]]["gdmutant/m.py.meta"]["estimated_durations_by_key"][judged] = 7.0
+    meta = shards.merge(_plan(ASSIGN), results)[0]["gdmutant/m.py.meta"]
+    assert meta["durations_by_key"][judged] == 0.5
+    assert meta["estimated_durations_by_key"][judged] == 7.0
     # A held-back mutant keeps no time from an earlier run, whichever field it is in.
     held = NAMES[0]
     results = _shard_results(ASSIGN, skip=(held,))
@@ -2056,7 +2065,11 @@ def test_check_tree_says_what_it_kept_and_why_a_record_is_refused(
     strays = [root / "mutants" / "pkg" / f"stray{i}.pyc" for i in range(2)]
     for stray in strays:
         stray.write_bytes(b"not recorded")
+    copies = [root / "mutants" / "pkg" / name for name in ("m.py", "n.py", "py.typed")]
+    for copy in copies:
+        shards.os.utime(copy, (1, 1))
     assert shards.cmd_check_tree(plan, root) == 0
+    assert all(copy.stat().st_mtime > 1 for copy in copies)  # an old copy is generated again
     out = capsys.readouterr().out
     assert "::warning::removed 2 bytecode file(s) the plan did not record" in out
     assert "Kept the plan's 3 mutated files" in out and "Kept 2 bytecode file(s)" in out
@@ -2108,6 +2121,24 @@ def test_a_plan_a_tree_and_a_cost_file_need_something_to_record(
     assert not out.exists()
 
 
+def test_check_tree_names_every_file_the_plan_does_not_know(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, plan = _tree_root(tmp_path), tmp_path / "plan"
+    assert shards.cmd_tree(plan, root) == 0
+    capsys.readouterr()
+    for name in ("a", "b"):
+        (root / "pkg" / f"{name}.txt").write_text("")
+        (root / "mutants" / "pkg" / f"{name}.py").write_text("")
+    assert shards.cmd_check_tree(plan, root) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "::error::pkg/a.txt is in this checkout but not in the plan's tree",
+        "::error::pkg/b.txt is in this checkout but not in the plan's tree",
+        "::error::pkg/a.py is in the mutated tree but is no source file the plan recorded",
+        "::error::pkg/b.py is in the mutated tree but is no source file the plan recorded",
+    ]
+
+
 def test_drift_prepare_counts_across_files_and_says_what_it_could_not_clear(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2118,11 +2149,14 @@ def test_drift_prepare_counts_across_files_and_says_what_it_could_not_clear(
     metas = {"gdmutant/m.py.meta": _meta({f: 1}), "gdmutant/n.py.meta": _meta({g: 1})}
     # A listed mutant with a verdict and no time is cleared too.
     metas["gdmutant/n.py.meta"]["durations_by_key"] = {}
+    metas["gdmutant/m.py.meta"]["estimated_durations_by_key"][f] = 0.5
     _write_tree(tmp_path, metas)
     listing.write_text(f"{f}\n{g}\n")
     assert shards.cmd_drift_prepare(tmp_path, listing) == 0
     assert capsys.readouterr().out == "Cleared 2 verdict(s) for the re-test to decide.\n"
     assert shards._codes(tmp_path) == {f: None, g: None}
+    left = json.loads((tmp_path / "mutants" / "gdmutant" / "m.py.meta").read_text())
+    assert left["durations_by_key"] == left["estimated_durations_by_key"] == {}
     listing.write_text(f"{f}\ngdmutant.gone.x_q__mutmut_1\n")
     assert shards.cmd_drift_prepare(tmp_path, listing) == 1
     assert capsys.readouterr().out == (
@@ -2160,6 +2194,21 @@ def test_drift_verify_counts_each_outcome_and_names_the_first_with_no_verdict(
     assert capsys.readouterr().out == (
         f"::error::{absent} lists no mutant, so the re-test judged nothing\n"
     )
+
+
+def test_drift_verify_rescores_an_unconfirmed_timeout_in_every_result_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    f, g = NAMES[0], NAMES[-1]
+    for tree, code in (("recheck", 0), ("merged", 36)):
+        metas = {"gdmutant/m.py.meta": _meta({f: code}), "gdmutant/n.py.meta": _meta({g: code})}
+        _write_tree(tmp_path / tree, metas)
+    listing = tmp_path / "lost.txt"
+    listing.write_text(f"{f}\n{g}\n")
+    listing.with_suffix(".json").write_text(json.dumps({f: "timeout", g: "timeout"}))
+    assert shards.cmd_drift_verify(tmp_path / "recheck", listing, tmp_path / "merged") == 0
+    assert _merged_codes(tmp_path) == {f: 0, g: 0}
 
 
 def test_drift_lists_every_lost_survivor_and_counts_the_new_kills(
