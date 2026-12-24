@@ -37,9 +37,9 @@ def stop_like_ctrl_c() -> Iterator[list[signal.Signals]]:
     usual_hook = sys.unraisablehook
 
     def dropped(unraisable: sys.UnraisableHookArgs) -> None:
-        if unraisable.exc_type is KeyboardInterrupt:
-            arrived.clear()
         usual_hook(unraisable)
+        if unraisable.exc_type is KeyboardInterrupt:  # last: Python drops one raised in here too
+            arrived.clear()
 
     defaults = {signal.SIGINT: signal.default_int_handler}
     defaults |= dict.fromkeys(_STOP_SIGNALS, signal.SIG_DFL)

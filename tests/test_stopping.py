@@ -111,6 +111,7 @@ def test_only_a_dropped_signal_lets_the_next_one_count(
     seen: list[object] = []
 
     def usual(unraisable: sys.UnraisableHookArgs) -> None:
+        signal.raise_signal(signal.SIGINT)  # one that lands during the report is ignored
         seen.append(unraisable.exc_type)
 
     monkeypatch.setattr(sys, "unraisablehook", usual)
