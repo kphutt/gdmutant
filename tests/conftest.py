@@ -614,9 +614,37 @@ def peak_traced_bytes[T](run: Callable[[], T]) -> tuple[T, int]:
     while (tracer := coverage.Coverage.current()) is not None:
         tracer.stop()
         tracers.append(tracer)
-    tracemalloc.start()
+    import threading
+    import time
+
+    done = threading.Event()
+    before = [t.name for t in threading.enumerate()]
+    lines = []
+
+    def sample():
+        while not done.is_set():
+            if tracemalloc.get_traced_memory()[0] > 2_500_000:
+                snap = tracemalloc.take_snapshot()
+                lines.append(f"threads {before}")
+                for stat in snap.statistics("traceback")[:8]:
+                    lines.append(f"  {stat.size} bytes in {stat.count}")
+                    lines.extend("      " + row for row in stat.traceback.format()[-12:])
+                return
+            time.sleep(0.0005)
+
+    sampler = threading.Thread(target=sample, daemon=True)
+    tracemalloc.start(6)
+    sampler.start()
     try:
-        return run(), tracemalloc.get_traced_memory()[1]
+        result = run()
+        peak = tracemalloc.get_traced_memory()[1]
+        done.set()
+        sampler.join()
+        log = os.environ.get("PEAK_LOG")
+        if log:
+            with open(log, "a", encoding="utf-8") as out:
+                out.write("\n".join([f"PEAK {peak} {os.environ.get('PEAK_KIND')}", *lines]) + "\n")
+        return result, peak
     finally:
         tracemalloc.stop()
         for tracer in reversed(tracers):

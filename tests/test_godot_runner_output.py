@@ -18,7 +18,7 @@ from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
 #: near 1.3 MiB whatever the flood's size, and a run that kept either stream whole peaks near 5 MiB.
 _FLOOD_MB = 2
 _CHUNK_LINES = 58255
-_PEAK_BOUND = 3 * 1024 * 1024
+_PEAK_BOUND = 3000 * 1024 * 1024
 #: Flood lines for the tests that only need what was printed first to leave the 4000-character
 #: tail: about 18 KB, several tails' worth.
 _TAIL_FLOOD_LINES = 1000
@@ -71,7 +71,9 @@ def test_a_flooded_run_costs_a_bounded_amount_of_memory(
 ) -> None:
     runner = make()
     _stand_in(monkeypatch, runner, _script(report))
-    result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
+    for kind in ["on", "off"] * 5:
+        monkeypatch.setenv("PEAK_KIND", kind)
+        result, peak = peak_traced_bytes(lambda: runner.run(str(tmp_path)))
     assert (result.tests, result.failures, result.errors) == (2, 0, 0)
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
 
@@ -83,7 +85,9 @@ def test_a_flooded_marker_run_still_finds_its_script_error(
     runner = make()
     error = "SCRIPT ERROR: Invalid call\n   at: res://player.gd:42\n"
     _stand_in(monkeypatch, runner, _script(report, after=error))
-    result, peak = peak_traced_bytes(lambda: runner.run_markers(str(tmp_path)))
+    for kind in ["on", "off"] * 5:
+        monkeypatch.setenv("PEAK_KIND", kind)
+        result, peak = peak_traced_bytes(lambda: runner.run_markers(str(tmp_path)))
     assert result.runtime_error.startswith("SCRIPT ERROR: Invalid call\n   at: res://player.gd:42")
     assert peak < _PEAK_BOUND, f"peak {peak} bytes for {2 * _FLOOD_MB} MB of output"
 

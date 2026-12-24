@@ -273,7 +273,10 @@ jobs:
         # stats, and then stops with "Filtered for specific mutants, but nothing matches" before it
         # tests anything. That stop is expected here; anything else is not.
         run: |
+          export PEAK_LOG="$PWD/peaks.txt"
           uv run mutmut run "gdmutant.__no_such_mutant__" 2>&1 | tee mutmut-plan.log || true
+          cat peaks.txt
+          exit 1
           if grep -qiE "failed to collect stats|failed to run clean test" mutmut-plan.log; then
             echo "::error::mutmut baseline failed while collecting stats; no shard could test anything."
             exit 1
