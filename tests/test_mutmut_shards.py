@@ -2075,6 +2075,39 @@ def test_check_tree_says_what_it_kept_and_why_a_record_is_refused(
     )
 
 
+def test_a_plan_a_tree_and_a_cost_file_need_something_to_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results, out = tmp_path / "results.txt", tmp_path / "out"
+    unread = tmp_path / "unread"  # the refusal comes before any other file is opened
+    results.write_text("")
+    assert shards.cmd_plan(results, unread, unread, tmp_path, out) == 1
+    assert capsys.readouterr().out == (
+        "::error::`mutmut results` listed no mutants, so there is nothing to shard\n"
+    )
+    results.write_text(f"    {NAMES[1]}: killed\n    {NAMES[0]}: survived\n")
+    assert shards.cmd_plan(results, unread, unread, tmp_path, out) == 1
+    assert capsys.readouterr().out == (
+        f"::error::2 mutant(s) already have a verdict before any shard ran (e.g. {NAMES[0]}); "
+        "a plan must start from nothing\n"
+    )
+    root = _tree_root(tmp_path)
+    (root / "mutants" / "pkg" / "m.py").unlink()
+    assert shards.cmd_tree(out, root) == 1
+    assert capsys.readouterr().out == (
+        f"::error::pkg/m.py has no mutated copy under {root / 'mutants'}\n"
+    )
+    for name in ("m.py", "py.typed"):
+        (root / "pkg" / name).unlink()
+    assert shards.cmd_tree(out, root) == 1
+    assert capsys.readouterr().out == (
+        "::error::no source file under ['pkg'], so there is no mutated tree to record\n"
+    )
+    assert shards.cmd_costs(tmp_path / "gone", out) == 1
+    assert capsys.readouterr().out == "::error::no measured mutant to record a cost for\n"
+    assert not out.exists()
+
+
 def test_drift_prepare_counts_across_files_and_says_what_it_could_not_clear(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
