@@ -8,7 +8,8 @@ ecosystem's HTML viewer. Verdicts map to the schema's ``MutantStatus``:
 
 A suppressed (ignored) mutant carries its ``# gdmutant: ignore`` reason as the schema's optional
 ``statusReason`` field, so the viewer shows *why* it was ignored. An invalid or errored mutant
-carries the reason it never ran or its run failed the same way. A **survivor** carries the same
+carries the reason it never ran or its run failed the same way, and so does a timeout that was
+stopped for its memory. A **survivor** carries the same
 gap/risk/start narrative the console block shows, split across the schema's ``description`` (the
 gap) and ``statusReason`` (the risk + where to start), so the HTML viewer explains it too.
 
@@ -85,12 +86,12 @@ def _mutant_json(index: int, outcome: MutantOutcome, source_lines: list[str]) ->
     # statusReason — omitted when empty, so a bare `# gdmutant: ignore` adds no key.
     if outcome.verdict is Verdict.IGNORED and m.ignore_reason:
         mutant["statusReason"] = m.ignore_reason
-    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID) and outcome.error:
+    if outcome.verdict in (Verdict.ERROR, Verdict.INVALID, Verdict.TIMEOUT) and outcome.error:
         mutant["statusReason"] = outcome.error
     # A survivor carries the same gap/risk/start narrative the console block shows, so the HTML
     # viewer explains *why it matters* and *where to start* — not just the diff. `description` gets
     # the gap; `statusReason` gets the risk + starting point. (Killed/timeout/invalid/error mutants
-    # need no such narrative; ignored, invalid and errored keep their own reasons above.)
+    # need no such narrative; those with a reason of their own keep it above.)
     if outcome.verdict is Verdict.SURVIVED:
         # The report carries the file's own source, so the narrative gets the mutated line for
         # free — which is what lets an assert survivor explain itself in the JSON and the HTML
@@ -359,7 +360,7 @@ _NAMED_COUPLED_SETS = 3
 def _budget_lines(run: MutationRun) -> list[str]:
     """What the per-mutant time budget did, when it did anything worth saying.
 
-    Two facts, and both are about trust rather than about the score. A **reprieved** mutant ran
+    Three facts, all about trust rather than about the score. A **reprieved** mutant ran
     past its first budget and then finished under the larger confirmation budget: it was never
     hanging, and a run that took the first budget's word for it would have recorded a kill that
     was not one. A **confirmed** timeout is the opposite: a hang that a second, much longer run
@@ -368,7 +369,8 @@ def _budget_lines(run: MutationRun) -> list[str]:
     Nothing is printed when neither happened, so a run with no timeouts stays as quiet as it
     always was. But a run that *had* timeouts always says how many of them were checked, including
     when the answer is none, because "no timeout was confirmed" is a real limit on what the tally
-    above means and silence would read as confirmation.
+    above means and silence would read as confirmation. A mutant stopped for its **memory** gets a
+    line too, or its reader would look for a time limit it never reached.
     """
     lines: list[str] = []
     if run.reprieved:
@@ -379,6 +381,9 @@ def _budget_lines(run: MutationRun) -> list[str]:
         checked = run.confirmed_timeouts
         how = "confirmed by a second, longer run" if checked else "not confirmed by a second run"
         lines.append(f"  of the timeouts, {checked} {how}")
+    over_memory = run.stopped_for_memory
+    if over_memory:
+        lines.append(f"  of the timeouts, {over_memory} stopped for using too much memory")
     return lines
 
 

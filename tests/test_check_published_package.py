@@ -8,7 +8,10 @@ upload (nothing else can see what the index serves) and must not be mistaken for
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
+import types
+import typing
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -399,6 +402,129 @@ def test_it_never_runs_a_command_that_could_publish_anything(tmp_path: Path) -> 
         joined = " ".join(call)
         for forbidden in ("twine", "upload", "git ", "gh ", "publish"):
             assert forbidden not in joined, joined
+
+
+# --- Every command, every answer ------------------------------------------------------------------
+
+
+def test_the_exit_codes_are_the_numbers_the_log_promises() -> None:
+    assert (check.OK, check.BROKEN, check.USAGE, check.NOT_PROPAGATED) == (0, 1, 2, 3)
+
+
+@pytest.mark.parametrize(
+    ("system", "folder", "suffix"), [("nt", "Scripts", ".exe"), ("posix", "bin", "")]
+)
+def test_the_venv_paths_are_right_on_each_system(
+    monkeypatch: pytest.MonkeyPatch, system: str, folder: str, suffix: str
+) -> None:
+    monkeypatch.setattr(check, "os", types.SimpleNamespace(name=system))
+    inside = Path("venv") / folder
+    assert check.venv_paths(Path("venv")) == (
+        inside / f"python{suffix}",
+        inside / f"gdmutant{suffix}",
+    )
+
+
+def test_a_healthy_check_runs_exactly_these_commands_and_says_what_each_proved(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workdir = tmp_path / "made" / "for it"  # the script makes the folder it was given
+    runner = FakeRunner(_healthy(workdir / "venv"), side_effects=_healthy_side_effects())
+    assert _main(workdir, runner) == check.OK
+    python, gdmutant = (str(path) for path in check.venv_paths(workdir / "venv"))
+    pip = ["-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--index-url"]
+    assert runner.calls == [
+        [sys.executable, "-m", "venv", str(workdir / "venv")],
+        [python, *pip, "https://pypi.org/simple", "gdmutant==0.1.0"],
+        [gdmutant, "--version"],
+        [python, "-c", "import gdmutant, sys; sys.stdout.write(gdmutant.__file__)"],
+        [gdmutant, "run", "smoke.gd", "--dry-run"],
+        [gdmutant, "example"],
+    ]
+    out, err = capsys.readouterr()
+    assert err == "" and out.splitlines() == [
+        "installing gdmutant==0.1.0 from https://pypi.org/simple into a clean environment",
+        "  gdmutant 0.1.0 reports its own version correctly",
+        "  the running gdmutant is the installed one, not a copy on the path",
+        "  it parsed real GDScript and listed mutants - entry point, dependencies and parser "
+        "all arrived",
+        "  `gdmutant example` wrote gdmutant-hello-world.gd - the packaged example data "
+        "arrived too",
+        "the published gdmutant 0.1.0 installs from https://pypi.org/simple and runs",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "answer", "said", "commands_run"),
+    [
+        ("-m venv", check.Result(1, "no room"), "could not create a virtual environment", 1),
+        ("pip", check.Result(-1, "killed"), "installing gdmutant==0.1.0 from the index failed", 2),
+        ("--version", check.Result(0, "gdmutant 0.0.9"), "expected 'gdmutant 0.1.0'", 3),
+        ("--version", check.Result(1, "gdmutant 0.1.0"), "--version` exited 1", 3),
+        ("__file__", check.Result(0, "/checkout/gdmutant/__init__.py"), "was imported from", 4),
+        ("__file__", check.Result(1, "ModuleNotFoundError"), "could not locate", 4),
+        ("--dry-run", check.Result(0, "0 mutants for smoke.gd:"), "listed no mutants", 5),
+        ("--dry-run", check.Result(1, "3 mutants for smoke.gd:"), "--dry-run` exited 1", 5),
+        ("example", check.Result(1, "Traceback"), "`gdmutant example` exited 1", 6),
+    ],
+)
+def test_each_bad_answer_stops_the_check_and_is_reported_as_an_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    answer: check.Result,
+    said: str,
+    commands_run: int,
+) -> None:
+    """Each check is worth having only if its answer reaches the exit code."""
+    others = {k: v for k, v in _healthy(tmp_path / "venv").items() if k != command}
+    runner = FakeRunner({command: answer, **others}, side_effects=_healthy_side_effects())
+    assert _main(tmp_path, runner) == 1
+    assert len(runner.calls) == commands_run
+    out, err = capsys.readouterr()
+    assert err.startswith("error: ") and said in err and said not in out
+
+
+def test_the_default_wait_is_ten_attempts_half_a_minute_apart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    waits: list[float] = []
+    runner = FakeRunner({"pip": check.Result(1, "ERROR: No matching distribution found")})
+    args = ["check_published_package.py", "--version", "v0.1.0", "--workdir", str(tmp_path)]
+    assert check.main(args, run=runner, sleep=waits.append) == 3
+    assert waits == [30.0] * 9
+    out, err = capsys.readouterr()
+    assert "  gdmutant==0.1.0 not on the index yet (attempt 9/10); waiting 30s\n" in out
+    assert "after 10 attempts" in err
+
+
+def test_no_attempt_at_all_is_a_failure_not_a_pass(tmp_path: Path) -> None:
+    runner = FakeRunner(_healthy(tmp_path / "venv"), side_effects=_healthy_side_effects())
+    assert _main(tmp_path, runner, attempts=0) == check.BROKEN
+    assert len(runner.calls) == 1  # only the environment was made
+
+
+def test_the_real_runner_merges_both_streams_and_never_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, typing.Any] = {}
+
+    def fake(argv: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs, argv=argv)
+        return subprocess.CompletedProcess(argv, 7, "it broke")
+
+    monkeypatch.setattr(check.subprocess, "run", fake)
+    assert check.run_command(("gdmutant", "--version"), tmp_path) == check.Result(7, "it broke")
+    assert seen == {
+        "argv": ["gdmutant", "--version"],
+        "cwd": str(tmp_path),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "check": False,
+    }
 
 
 # --- The wiring ---------------------------------------------------------------------------------

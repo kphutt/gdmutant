@@ -1,0 +1,49 @@
+name: Mutation of scripts/ (manual)
+
+# Mutates every line of `scripts/` with poodle (`scripts/mutate_scripts.py`). mutation.yml sweeps
+# only `gdmutant/`, and mutation-changed.yml only the lines a branch changes. Surviving mutants do
+# not fail the run: read them in each share's log. A script that got no score does fail it.
+#
+# Dispatch only:
+#   gh workflow run mutation-scripts.yml --ref <branch>
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Mutate scripts/ (poodle)
+    strategy:
+      fail-fast: false # a share that fails must not cancel the others' scores
+      matrix:
+        share: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # a run cut off here lists no survivors for the script it was on
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Mutate this share of the scripts
+        env:
+          PYTHONUNBUFFERED: "1"
+          SHARE: ${{ matrix.share }}
+        run: uv run python scripts/mutate_scripts.py "$SHARE" 4

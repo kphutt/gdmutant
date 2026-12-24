@@ -37,7 +37,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from gdmutant.engine.adapter import Adapter
 from gdmutant.engine.coverage import (
@@ -69,8 +69,10 @@ from gdmutant.engine.runner import (
     FileSelecting,
     KnownTests,
     MarkerRunnable,
+    MemoryLimited,
     Preparable,
     Runner,
+    SuiteOverMemory,
     SuiteResult,
     SuiteTimeout,
     TestId,
@@ -278,13 +280,14 @@ class MutantOutcome:
 
     `over_budget` marks a mutant that ran past its first time budget and was re-run under the
     larger confirmation budget (`TimeBudget.confirmation`). Paired with `verdict` it says which of
-    two very different things happened. A `TIMEOUT` that is `over_budget` is a hang gdmutant
-    **checked**, not one it assumed. Anything else that is `over_budget` is a mutant the first
+    three very different things happened. A `TIMEOUT` that is `over_budget` and has no `error` is a
+    hang gdmutant **checked**, not one it assumed. With an `error`, the second run was stopped for
+    its memory, which confirms nothing. Anything else that is `over_budget` is a mutant the first
     budget would have called a hang and which turned out to be merely slow — the count that says
     out loud how often the tight budget was about to be wrong.
 
-    `error` is why an `ERROR` run failed or why an `INVALID` mutant never ran, and ``None`` for
-    every other verdict.
+    `error` is why an `ERROR` run failed, why an `INVALID` mutant never ran, or that a `TIMEOUT`
+    was stopped for its memory, and ``None`` for every other verdict.
 
     `elapsed_secs` is the wall time this run spent evaluating the mutant, unrounded, including any
     confirmation re-run and whole-suite fallback. It is ``None`` for a mutant that did not run in
@@ -410,8 +413,15 @@ class MutationRun:
     def confirmed_timeouts(self) -> int:
         """Of the timeouts, how many were re-run under the confirmation budget and hung there too.
         The rest are timeouts nothing checked: an explicit ``--timeout``, a baseline whose report
-        gave no durations, or a budget already on the floor or the cap."""
-        return sum(1 for o in self.outcomes if o.over_budget and o.verdict is Verdict.TIMEOUT)
+        gave no durations, a budget already on the floor or the cap, or a stop for its memory."""
+        timeouts = (o for o in self.outcomes if o.verdict is Verdict.TIMEOUT)
+        return sum(1 for o in timeouts if o.over_budget and not o.error)
+
+    @property
+    def stopped_for_memory(self) -> int:
+        """Of the timeouts, how many were stopped for their memory (docs/decisions/0033): the only
+        timeouts that carry a reason."""
+        return sum(1 for o in self.outcomes if o.error and o.verdict is Verdict.TIMEOUT)
 
     @property
     def order_coupled(self) -> int:
@@ -893,6 +903,7 @@ def run(
         saved,
     )
     _budget_note(budget, plans, progress)
+    _limit_memory(runner, baseline.peak_memory)
     clock = _Progress(emit=progress, style=progress_style)
     # One per run, not one per file: a set of test files confirmed while mutating one file is
     # still confirmed while mutating the next.
@@ -1209,6 +1220,8 @@ def _run_baseline(
     # inflates the baseline wall-clock that derives per-mutant timeouts and the ETA.
     _LINKS_NAMED.clear()
     _prepare_runner(runner, project_dir, progress)
+    if isinstance(runner, MemoryLimited):
+        runner.memory_limit = None  # a runner used before still has that run's
     if progress is not None:
         progress("running the unmutated (baseline) suite ...")
     # The note names the isolated copy in every failure below. Built once here so no branch can
@@ -1241,7 +1254,13 @@ def _run_baseline(
             # Raises BaselineFailed when the red report cannot be split per test (ADR-0032).
             known = _known_tests(baseline, project_dir, where)
         else:
-            detail = f":\n{baseline.detail}" if baseline.detail else ""
+            detail = ""
+            if baseline.detail:
+                detail = f":\n{baseline.detail}"
+            # "In its report", not "all": GdUnit4 stops at the first failing test unless told
+            # not to.
+            elif failing := listed_files(failed_names(baseline)):
+                detail = f". Failing test files in its report: {failing}."
             raise BaselineFailed(
                 f"the unmutated test suite failed for {project_dir!r}{detail}{where}"
             )
@@ -1287,6 +1306,7 @@ def _run_baseline(
         reported_time=baseline.reported_time,
         file_times=baseline.file_times,
         known=known,
+        peak_memory=baseline.peak_memory,
     )
 
 
@@ -1321,7 +1341,7 @@ class Baseline:
     `wall` is its wall-clock, `reported_time` the test time its own report gave, and `file_times`
     that report's time per test file: the per-mutant time budget is worked out from these three.
     `tests` is how many tests it ran, which the coverage marker run must match, and so must a
-    loaded map's.
+    loaded map's. `peak_memory` is the most memory it used, in bytes, or 0 if nothing measured it.
     """
 
     tests: int
@@ -1329,6 +1349,21 @@ class Baseline:
     reported_time: float
     file_times: Mapping[str, float]
     known: KnownTests | None = None
+    peak_memory: int = 0
+
+
+#: A mutant's memory limit: this many times what the unmutated suite used, and never less than the
+#: floor (docs/decisions/0033). A limit that is too low scores a mutant that would have finished as
+#: detected, so both numbers are generous.
+_MEMORY_FACTOR: Final = 4
+_MEMORY_FLOOR: Final = 2 << 30
+
+
+def _limit_memory(runner: Runner, baseline_peak: int) -> None:
+    """Give `runner` the memory limit every mutant runs under, if it can hold a run to one. Called
+    after the marker run, which is not a mutant and has no limit."""
+    if isinstance(runner, MemoryLimited):
+        runner.memory_limit = max(_MEMORY_FLOOR, _MEMORY_FACTOR * baseline_peak)
 
 
 class _Timed(Protocol):
@@ -2422,8 +2457,9 @@ _DETECTED = (Verdict.KILLED, Verdict.TIMEOUT)
 
 @dataclass(frozen=True)
 class _Ran:
-    """One suite run's answer, why it failed if it is `ERROR` (or why it never ran if it is
-    `INVALID`), and whether the confirmation pass had to be used to get it."""
+    """One suite run's answer, why it failed if it is `ERROR`, why it never ran if it is
+    `INVALID` or how it was stopped for its memory if it is `TIMEOUT`, and whether the
+    confirmation pass had to be used to get it."""
 
     verdict: Verdict
     over_budget: bool = False
@@ -2471,7 +2507,7 @@ class _Evaluation:
             files,
             known,
         )
-        if verdict is not Verdict.TIMEOUT:
+        if verdict is not Verdict.TIMEOUT or error is not None:  # a stop for memory: no re-run
             return _Ran(verdict, error=error)
         confirmation = self.budget.confirmation(files)
         if confirmation is None:
@@ -3143,6 +3179,7 @@ def run_paths(
         saved,
     )
     _budget_note(budget, plans, progress)
+    _limit_memory(runner, baseline.peak_memory)
     clock = _Progress(emit=progress, style=progress_style)
     # One per run, not one per file: a set of test files confirmed while mutating one file is
     # still confirmed while mutating the next.
@@ -3432,8 +3469,9 @@ def _run_one(
     files: tuple[str, ...] | None = None,
     known: KnownTests | None = None,
 ) -> tuple[Verdict, str | None]:
-    """One mutant's verdict, and why the run failed if it is `ERROR` or why it never ran if it is
-    `INVALID`: write it, run the suite, read the result, put the original back.
+    """One mutant's verdict, and why the run failed if it is `ERROR`, why it never ran if it is
+    `INVALID`, or that it was stopped for its memory if it was: write it, run the suite, read the
+    result, put the original back.
 
     `files` restricts the run to those test files (`engine.runner.FileSelecting.run_selected`); it
     is ``None`` for the whole suite, which is every run unless ``--coverage-analysis per-file``
@@ -3454,6 +3492,8 @@ def _run_one(
                 # per-file coverage analysis up front for one that is not (`_coverage_plans`).
                 assert isinstance(runner, FileSelecting)
                 result = runner.run_selected(project_dir, files, timeout=timeout)
+        except SuiteOverMemory as stopped:  # a hang that also allocates
+            return Verdict.TIMEOUT, stopped.reason
         except SuiteTimeout:
             # The mutation hung the suite — a detection, not a crash. Count it as killed
             # (the schema's Timeout status), distinct from ERROR below.

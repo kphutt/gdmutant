@@ -586,6 +586,7 @@ def patch_run(monkeypatch: pytest.MonkeyPatch, module: Any, fake: Callable[..., 
         timeout: float,
         watch: Sequence[str] = (),
         lines: LineReaders | None = None,
+        memory_limit: int | None = None,
     ) -> BoundedOutput:
         done = fake(list(command), cwd=cwd, timeout=timeout)
         if not isinstance(done, subprocess.CompletedProcess):  # a fake with nothing to print
