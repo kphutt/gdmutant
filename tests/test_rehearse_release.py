@@ -1,10 +1,11 @@
-"""scripts/rehearse_release.py: the pure half, which decides what every runbook edit writes and what
-the rehearsal's exit code says.
+"""scripts/rehearse_release.py: what every runbook edit writes, which commands the walk runs and in
+what order, and what the rehearsal's exit code says.
 
-The impure half (a throwaway clone, git, uv) is exercised by running the script itself, which is
-what `.github/workflows/rehearse-release.yml` does on every merge. These tests pin the decisions:
-which version gets rehearsed, that each runbook edit refuses a tree that has drifted from the
-runbook, and that a step which did not run can never add up to a pass.
+The walk's commands (git, uv, the image checker) are stood in for here. Whether they really work is
+shown by running the script itself, which is what `.github/workflows/rehearse-release.yml` does on
+every merge. These tests also pin the decisions: which version gets rehearsed, that each runbook
+edit refuses a tree that has drifted from the runbook, and that a step which did not run can never
+add up to a pass.
 """
 
 from __future__ import annotations
@@ -1002,6 +1003,7 @@ def test_a_command_that_fails_raises_unless_its_caller_said_it_may(
     monkeypatch.setattr(rehearse_release.subprocess, "run", fake)
     monkeypatch.setenv("VIRTUAL_ENV", "the checkout's own")
     monkeypatch.setenv("GDMUTANT_KEPT", "yes")
+    monkeypatch.setenv("PYTHONUTF8", "0")
     with pytest.raises(StepFailed, match=r"^`git tag` exited 3:\nwhy it failed$"):
         rehearse_release.run(["git", "tag"], tmp_path)
     assert rehearse_release.run(["git", "tag"], tmp_path, False).returncode == 3
