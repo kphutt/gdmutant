@@ -253,7 +253,7 @@ def test_the_config_key_turns_it_on_and_the_negative_flag_turns_it_off(
     path = tmp_path / "f.gd"
     path.write_text(SRC, encoding="utf-8")
     _cli_runner(path, monkeypatch)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(tmp_path / ".gdmutant.toml"))
     (tmp_path / ".gdmutant.toml").write_text("allow-failing-tests = true\n", encoding="utf-8")
     base = ["run", str(path), "--project", str(tmp_path), "--runner", "gdunit4"]
     assert main(base) == 0
@@ -558,6 +558,7 @@ def test_cli_resumes_a_run_under_the_flag_over_two_files(
     path, other = tmp_path / "f.gd", tmp_path / "g.gd"
     path.write_text(SRC, encoding="utf-8")
     other.write_text(SRC, encoding="utf-8")
+    monkeypatch.setattr(cli, "_godot_version", lambda godot, project: "4.7")
     _cli_runner(path, monkeypatch)
     args = ["run", str(path), str(other), "--project", str(tmp_path), "--runner", "gdunit4"]
     args += ["--allow-failing-tests", "--resume", str(tmp_path / "j.jsonl")]
@@ -597,7 +598,7 @@ def test_a_test_with_no_name_cannot_be_told_apart(tmp_path: Path) -> None:
 def test_a_config_value_that_is_not_true_or_false_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "_CONFIG_FILENAME", str(tmp_path / ".gdmutant.toml"))
     (tmp_path / ".gdmutant.toml").write_text('allow-failing-tests = "yes"\n', encoding="utf-8")
     assert main(["run", "f.gd"]) == 2
     assert "'allow-failing-tests' must be true or false" in capsys.readouterr().err
