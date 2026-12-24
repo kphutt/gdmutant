@@ -1,0 +1,68 @@
+name: Memory probe
+on:
+  push:
+    branches: [measure/gm189-memory]
+permissions:
+  contents: read
+jobs:
+  selftest-windows:
+    name: Memory probe
+    # Same path filter as the Linux workers.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        part: [GdUnit4]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job never uses git creds — don't leave them on the runner
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
+
+      - name: Install deps (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Set up Godot
+        uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      # The `godot` the action puts on PATH is a link with no `.exe`, which Windows can't start from
+      # Python. So this checks the program itself, and hands its path to the test step.
+      - name: Godot smoke check
+        env:
+          WANT: 4.7.2
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "GDMUTANT_GODOT=$(cygpath -w "$HOME/godot/Godot_v${WANT}-stable_win64.exe")" >> "$GITHUB_ENV"
+          else
+            echo "GDMUTANT_GODOT=$(command -v godot)" >> "$GITHUB_ENV"
+          fi
+
+      # Downloads each time (no cache), then checks the tree hash like every other install.
+      - name: Install the test addon (pinned commit + tree-hash verified)
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            GUT) python scripts/install_gut.py ;;
+            *) python scripts/install_gdunit4.py ;;
+          esac
+
+      - name: Probe
+        run: uv run python scripts/memory_probe.py
