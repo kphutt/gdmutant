@@ -5,6 +5,7 @@ The real-process tests, which run whichever platform this is, are in test_bounde
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -427,6 +428,25 @@ def test_a_group_s_memory_adds_up_its_members_and_no_one_else(
     (tmp_path / "45").mkdir()  # exited since the listing: no stat
     (tmp_path / "self").mkdir()
     assert process_tree._group_memory(42, tmp_path) == 15 * 4096
+
+
+def test_reading_a_group_s_memory_shares_no_pid_string(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Python keeps shared strings in one table and rebuilds it as they come and go. In the mutation
+    # sweep, where that table is large, a rebuild took 3.8 MB in the middle of a run.
+    monkeypatch.setattr(process_tree, "_page_size", lambda: 4096)
+    (tmp_path / "4242").mkdir()
+    (tmp_path / "4242" / "stat").write_text(_stat(4242, "godot", 42, 3), encoding="utf-8")
+    shared: list[str] = []
+
+    def intern(text: str) -> str:
+        shared.append(text)
+        return text
+
+    monkeypatch.setattr(sys, "intern", intern)
+    assert process_tree._group_memory(42, tmp_path) == 3 * 4096
+    assert shared == []
 
 
 def test_a_group_s_memory_is_unknown_without_a_process_list(tmp_path: Path) -> None:

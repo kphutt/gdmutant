@@ -197,7 +197,11 @@ def _group_memory(group: int, proc: Path = Path("/proc")) -> int | None:
     pages = 0
     for entry in entries:
         try:
-            stat = (proc / entry / "stat").read_bytes()
+            # Not a `Path`, which puts each part it is given in Python's table of shared strings.
+            # A pid every half second makes Python rebuild that table, which costs megabytes in a
+            # process that holds many names.
+            with open(f"{proc}/{entry}/stat", "rb") as file:
+                stat = file.read()
         except OSError:  # it exited since the listing
             continue
         # The command name is in brackets and may hold spaces or brackets, so count from the last
