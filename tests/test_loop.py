@@ -767,7 +767,11 @@ def test_runner_error_on_a_later_mutant_preserves_earlier_verdicts(tmp_path: Pat
     assert Path(path).read_text(encoding="utf-8") == src
 
 
-def test_progress_has_no_per_mutant_line_only_plan_heartbeat_and_close(tmp_path: Path) -> None:
+def test_progress_has_no_per_mutant_line_only_plan_heartbeat_and_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A timed line on a slow machine would be one line too many.
+    monkeypatch.setattr("gdmutant.engine.loop._HEARTBEAT_SECS", float("inf"))
     # No "[i/N] path:line  a -> b  ... verdict" line per mutant anymore — on purpose. Progress is
     # just: the baseline notice, the pre-run plan, and the closing wall-clock. A single file's
     # forced end-of-file heartbeat is suppressed (`_mutate_file`'s `is_last_file`, default True): it
@@ -1056,7 +1060,11 @@ def test_a_multi_file_run_closes_once_for_the_whole_run(tmp_path: Path) -> None:
     assert sum(line.startswith("1 mutant to run.") for line in lines) == 2  # one plan line per file
 
 
-def test_only_a_non_last_file_gets_the_forced_end_of_file_beat(tmp_path: Path) -> None:
+def test_only_a_non_last_file_gets_the_forced_end_of_file_beat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A timed line on a slow machine would be one line too many.
+    monkeypatch.setattr("gdmutant.engine.loop._HEARTBEAT_SECS", float("inf"))
     # The first file's forced beat still fires (it closes out that file before "mutating <next> ..."
     # announces the next one), but the last file's would only restate what `finish` is about to say,
     # so `_mutate_file` skips it there.
