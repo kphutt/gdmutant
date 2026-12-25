@@ -429,8 +429,11 @@ def _other_program_warning(program: str, pass_it_in: str) -> str | None:
     skip too."""
     if sys.platform != "win32" or os.path.dirname(program) or os.path.splitext(program)[1]:
         return None
-    in_a_shell, here = shutil.which(program), shutil.which(f"{program}.exe")
-    if in_a_shell is None or here is None or not in_a_shell.lower().endswith((".bat", ".cmd")):
+    # Folder by folder, because one `which` over the whole PATH stops at a Unix script.
+    matches = [shutil.which(program, path=folder) for folder in os.get_exec_path()]
+    in_a_shell = next((match for match in matches if match and os.path.splitext(match)[1]), None)
+    here = shutil.which(f"{program}.exe")
+    if in_a_shell is None or here is None or in_a_shell.lower().endswith(".exe"):
         return None
     return (
         f"warning: your shell runs {in_a_shell} for `{program}`, but gdmutant runs {here}.\n"
