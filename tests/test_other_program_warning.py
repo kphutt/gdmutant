@@ -6,100 +6,92 @@ without a shell, so it skips that file and runs a later `godot.exe`, maybe anoth
 
 from __future__ import annotations
 
-import sys
+import os
 from pathlib import Path
 
 import pytest
 
 from gdmutant import cli
 
-_WARNING = (
-    "warning: your shell runs C:/shims/tool.CMD for `tool`, but gdmutant runs C:/bin/tool.exe.\n"
-    "  To choose, pass the full path of the .exe you want with --godot."
-)
 
+def _on_windows(monkeypatch: pytest.MonkeyPatch, root: Path, *files: str) -> None:
+    """Act as Windows with `files`, each "folder/name", their folders on PATH in that order.
 
-def _on_windows(monkeypatch: pytest.MonkeyPatch, *files: str) -> None:
-    """Act as Windows does with `files`, each "folder/name", their folders on PATH in that order."""
-    folders = list(dict.fromkeys(file.split("/")[0] for file in files))
-
-    def which(program: str, path: str | None = None) -> str | None:
-        for folder in folders if path is None else [path]:
-            for extension in (".exe", ".bat", ".cmd", ""):
-                for file in files:
-                    if file.lower() == f"{folder}/{program}{extension}".lower():
-                        return f"C:/{file}"
-        return None
-
+    The folder called "current" stands for the one the user is in, which is not on PATH."""
+    for file in files:
+        (root / file).parent.mkdir(exist_ok=True)
+        (root / file).write_bytes(b"")
+    folders = dict.fromkeys(file.split("/")[0] for file in files)
+    on_path = [str(root / folder) for folder in folders if folder != "current"]
     monkeypatch.setattr(cli.sys, "platform", "win32")
-    monkeypatch.setattr(cli.os, "get_exec_path", lambda: folders)
-    monkeypatch.setattr(cli.shutil, "which", which)
+    monkeypatch.setattr(cli.os, "curdir", str(root / "current"))
+    monkeypatch.setenv("PATH", os.pathsep.join(on_path))
+    monkeypatch.delenv("PATHEXT", raising=False)
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("files", "shell", "here"),
     [
-        ("shims/tool.CMD", "bin/tool.exe"),
-        ("shims/tool", "shims/tool.CMD", "bin/tool.exe"),
-        # cmd.exe and PowerShell skip the Unix script, and so reach the .cmd.
-        ("unix/tool", "shims/tool.CMD", "bin/tool.exe"),
-        ("empty/other", "shims/tool.CMD", "bin/tool.exe", "last/tool.BAT"),
+        (("shims/tool.CMD", "bin/tool.EXE"), "shims/tool.CMD", "bin/tool.EXE"),
+        (("shims/tool.BAT", "bin/tool.EXE"), "shims/tool.BAT", "bin/tool.EXE"),
+        (("shims/tool", "shims/tool.CMD", "bin/tool.EXE"), "shims/tool.CMD", "bin/tool.EXE"),
+        # cmd.exe and PowerShell skip a Unix script, and so reach the .cmd.
+        (("unix/tool", "shims/tool.CMD", "bin/tool.EXE"), "shims/tool.CMD", "bin/tool.EXE"),
+        (("current/tool", "shims/tool.CMD", "bin/tool.EXE"), "shims/tool.CMD", "bin/tool.EXE"),
+        (("current/tool.CMD", "bin/tool.EXE"), "current/tool.CMD", "bin/tool.EXE"),
+        (("a/tool.CMD", "b/tool.CMD", "c/tool.EXE", "d/tool.EXE"), "a/tool.CMD", "c/tool.EXE"),
     ],
 )
 def test_a_script_ahead_of_the_exe_is_named_with_the_exe(
-    monkeypatch: pytest.MonkeyPatch, files: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: tuple[str, ...], shell: str, here: str
 ) -> None:
-    _on_windows(monkeypatch, *files)
-    assert cli._other_program_warning("tool", "with --godot") == _WARNING
+    _on_windows(monkeypatch, tmp_path, *files)
+    assert cli._other_program_warning("tool", "with --godot") == (
+        f"warning: your shell runs {tmp_path / shell} for `tool`, "
+        f"but gdmutant runs {tmp_path / here}.\n"
+        "  To choose, pass the full path of the .exe you want with --godot."
+    )
 
 
 @pytest.mark.parametrize(
     ("program", "files"),
     [
-        ("tool", ("bin/tool.EXE", "shims/tool.cmd")),
-        ("tool", ("shims/tool.cmd",)),  # nothing starts: the "not found" error says so
+        ("tool", ("bin/tool.EXE", "shims/tool.CMD")),
+        ("tool", ("bin/tool.EXE", "bin/tool.CMD")),
+        ("tool", ("current/tool.EXE", "shims/tool.CMD")),
+        ("tool", ("shims/tool.CMD",)),  # nothing starts: the "not found" error says so
         ("tool", ()),
-        # A Unix script, which cmd.exe and PowerShell skip as gdmutant does.
-        ("tool", ("unix/tool", "bin/tool.exe")),
-        ("tool", ("unix/tool",)),
+        ("tool", ("unix/tool", "bin/tool.EXE")),
         # Windows adds no .exe to a name with a dot, so nothing starts.
-        ("tool4.7", ("shims/tool4.7.cmd", "bin/tool4.7.exe")),
+        ("tool4.7", ("shims/tool4.7.CMD", "bin/tool4.7.EXE")),
     ],
 )
 def test_nothing_is_said_when_the_shell_agrees_or_nothing_starts(
-    monkeypatch: pytest.MonkeyPatch, program: str, files: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, program: str, files: tuple[str, ...]
 ) -> None:
-    _on_windows(monkeypatch, *files)
+    _on_windows(monkeypatch, tmp_path, *files)
     assert cli._other_program_warning(program, "with --godot") is None
 
 
-def test_nothing_is_said_for_a_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    _on_windows(monkeypatch, "shims/tool.cmd", "bin/tool.exe")
-    monkeypatch.setattr(cli.shutil, "which", lambda name, path=None: f"C:/{name}.cmd")
+def test_the_extensions_come_from_pathext(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _on_windows(monkeypatch, tmp_path, "shims/tool.PY", "bin/tool.exe")
+    assert cli._other_program_warning("tool", "with --godot") is None
+    monkeypatch.setenv("PATHEXT", ".exe;.PY")
+    warning = cli._other_program_warning("tool", "with --godot")
+    assert warning is not None and "tool.PY for `tool`" in warning
+
+
+def test_nothing_is_said_for_a_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _on_windows(monkeypatch, tmp_path, "shims/x", "bin/x")
+    for name in ("shims/here/tool.CMD", "bin/here/tool.EXE"):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_bytes(b"")
     assert cli._other_program_warning("here/tool", "with --godot") is None
 
 
-def test_nothing_is_said_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    _on_windows(monkeypatch, "shims/tool.cmd", "bin/tool.exe")
+def test_nothing_is_said_off_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _on_windows(monkeypatch, tmp_path, "shims/tool.CMD", "bin/tool.EXE")
     monkeypatch.setattr(cli.sys, "platform", "linux")
-    assert cli._other_program_warning("tool", "with --godot") is None
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="only Windows looks for .cmd files on PATH")
-def test_real_files_on_a_real_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    for name in ("unix/tool", "shims/tool.cmd", "bin/tool.exe"):
-        (tmp_path / name).parent.mkdir()
-        (tmp_path / name).write_bytes(b"")
-    monkeypatch.setenv(
-        "PATH", ";".join(str(tmp_path / folder) for folder in ("unix", "shims", "bin"))
-    )
-    warning = cli._other_program_warning("tool", "with --godot")
-    assert warning is not None
-    assert str(tmp_path / "shims" / "tool.cmd").lower() in warning.lower()
-    assert str(tmp_path / "bin" / "tool.exe").lower() in warning.lower()
-    monkeypatch.setenv(
-        "PATH", ";".join(str(tmp_path / folder) for folder in ("unix", "bin", "shims"))
-    )
     assert cli._other_program_warning("tool", "with --godot") is None
 
 

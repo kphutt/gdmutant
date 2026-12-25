@@ -13,7 +13,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
@@ -425,18 +424,19 @@ def _other_program_warning(program: str, pass_it_in: str) -> str | None:
     Running the ``.cmd`` instead is no fix: cmd.exe rewrites arguments that hold ``&`` or ``%``.
 
     A name with a dot, like ``godot4.7``, never gets ``.exe`` added, so nothing starts and the "not
-    found" error speaks. A match with no extension is a Unix script, which cmd.exe and PowerShell
-    skip too."""
+    found" error speaks. A file named just ``godot`` is a Unix script. A Windows shell skips it,
+    so it isn't looked for."""
     if sys.platform != "win32" or os.path.dirname(program) or os.path.splitext(program)[1]:
         return None
-    # Folder by folder, because one `which` over the whole PATH stops at a Unix script.
-    matches = [shutil.which(program, path=folder) for folder in os.get_exec_path()]
-    in_a_shell = next((match for match in matches if match and os.path.splitext(match)[1]), None)
-    here = shutil.which(f"{program}.exe")
-    if in_a_shell is None or here is None or in_a_shell.lower().endswith(".exe"):
+    folders = [os.curdir, *os.get_exec_path()]
+    extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
+    names = (os.path.join(folder, program + end) for folder in folders for end in extensions)
+    found = [name for name in names if os.path.isfile(name)]
+    here = next((name for name in found if name.lower().endswith(".exe")), None)
+    if here is None or found[0] == here:
         return None
     return (
-        f"warning: your shell runs {in_a_shell} for `{program}`, but gdmutant runs {here}.\n"
+        f"warning: your shell runs {found[0]} for `{program}`, but gdmutant runs {here}.\n"
         f"  To choose, pass the full path of the .exe you want {pass_it_in}."
     )
 
