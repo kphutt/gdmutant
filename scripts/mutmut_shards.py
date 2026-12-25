@@ -488,9 +488,9 @@ def cmd_plan(results: Path, stats_path: Path, costs_path: Path, root: Path, out:
     names = sorted(statuses)
     costs, classes, info = costs_for(names, stats, last, function_hashes(_metas(root)))
     # The defaults are mutation.yml's own settings (a test holds them equal).
-    cap = _env_int("MUTATION_MAX_SHARDS", 10)
+    cap = _env_int("MUTATION_MAX_SHARDS", 14)
     target = _env_float("MUTATION_TARGET_MINUTES", 12)
-    plan_min = _env_float("MUTATION_PLAN_MINUTES", 6)
+    plan_min = _env_float("MUTATION_PLAN_MINUTES", 8)
     merge_min = _env_float("MUTATION_MERGE_MINUTES", 2)
     shard_min = _env_float("MUTATION_SHARD_OVERHEAD_MINUTES", 1.5)
     timeout_cap = _env_int("MUTATION_MAX_TIMEOUT_SHARDS", 2)
