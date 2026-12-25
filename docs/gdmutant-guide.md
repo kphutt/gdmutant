@@ -1021,6 +1021,8 @@ mutant is killable, it usually is. Write the test.
   the project has no `.godot/` directory), but the wait itself is silent: that's Godot importing
   every asset in the project, once, which gdmutant can't see into or report on. Run `godot
   --headless --path <project> --import` yourself first so every later run starts in seconds.
+- On Windows, gdmutant starts `godot.exe`, even when your shell finds a `godot.cmd` first. It warns
+  you and names both files. Pass the full path of the `.exe` you want with `--godot`.
 - No JUnit XML? Point the exit-code runner at any headless command that exits non-zero on failure.
   `--godot <path>` only applies to the GUT/gdUnit4 runners above. Under `--runner command`, gdmutant
   runs your `--command` string exactly as given and never edits it, so if `godot` isn't on your

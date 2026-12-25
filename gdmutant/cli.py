@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -414,6 +415,23 @@ def _missing_executable_hint(filename: str, command: Sequence[str] | None = None
     if sys.platform == "darwin" and "godot" in executable.lower():
         lines.append(_MISSING_GODOT_MACOS_COMMAND_HINT)
     return "\n".join(lines)
+
+
+def _other_program_warning(program: str, pass_it_in: str) -> str | None:
+    """A warning when a Windows shell runs another program than gdmutant for the bare `program`.
+
+    A shell takes the first match on PATH, a ``godot.cmd`` included. Starting a process without a
+    shell finds only ``godot.exe``, so a run could use another Godot version and never say so.
+    Running the ``.cmd`` instead is no fix: cmd.exe rewrites arguments that hold ``&`` or ``%``."""
+    if sys.platform != "win32" or os.path.dirname(program):
+        return None
+    in_a_shell, here = shutil.which(program), shutil.which(f"{program}.exe")
+    if in_a_shell is None or here is None or in_a_shell.lower().endswith(".exe"):
+        return None
+    return (
+        f"warning: your shell runs {in_a_shell} for `{program}`, but gdmutant runs {here}.\n"
+        f"  To choose, pass the full path of the .exe you want {pass_it_in}."
+    )
 
 
 #: The JUnit adapters' addon locations inside a Godot project (relative to the project dir).
@@ -2813,6 +2831,7 @@ def _main(argv: Sequence[str] | None) -> int:
         # historical default so a legitimately slow baseline still completes.
         baseline_timeout = DEFAULT_TIMEOUT if args.timeout is None else args.timeout
         runner: Runner
+        started = [(args.godot, "with --godot")]
         if args.exclude_tests and args.runner != "gdunit4":
             print(
                 f"error: --exclude-tests needs --runner gdunit4 (got {args.runner})",
@@ -2841,6 +2860,9 @@ def _main(argv: Sequence[str] | None) -> int:
                 print("error: --runner command requires a non-empty --command", file=sys.stderr)
                 return 2
             runner = CommandRunner(command=test_command, timeout=baseline_timeout)
+            if args.coverage_analysis == CoverageAnalysis.OFF.value:
+                started = []  # only the marker run starts Godot here
+            started.append((test_command[0], "in --command"))
             # The JUnit runners warm Godot's import cache themselves (Preparable.prepare, which the
             # engine announces). This mode can't, so an un-imported project gets told up front
             # rather than looking hung for minutes on its very first run.
@@ -2876,6 +2898,10 @@ def _main(argv: Sequence[str] | None) -> int:
                     )
         progress_style = _resolve_progress_style(args.progress_style)
         coverage = CoverageAnalysis(args.coverage_analysis)
+        for program, pass_it_in in started:
+            warning = _other_program_warning(program, pass_it_in)
+            if warning is not None:
+                print(warning, file=sys.stderr)
         # Coverage analysis runs Godot once to register its recorder in the marked copy, with
         # every runner, so it takes the executable from --godot even under --runner command.
         marker = GDScriptMarker(godot=args.godot)
