@@ -94,8 +94,8 @@ env:
   # The whole sweep's wall time, from its start to the merged score. Set below the 15 minutes the
   # sweep aims for (GM-51's budget is 20), so with free runner minutes the plan picks the cap.
   MUTATION_TARGET_MINUTES: "12"
-  MUTATION_PLAN_MINUTES: "8" # the plan job, measured: the median of 13 sweeps on 2026-12-24
-  MUTATION_MERGE_MINUTES: "2" # the merge job with a drift re-test, measured: 1.9 min in the same run
+  MUTATION_PLAN_MINUTES: "8" # the plan job, measured: median of 13 sweeps up to run 51671758590
+  MUTATION_MERGE_MINUTES: "2" # the merge job with a drift re-test, measured: 1.9 min in run 46387726905
   # What a shard spends before its first mutant, now that it keeps the plan's mutated tree and
   # bytecode (setup, checking the tree, listing tests, the clean run): 1.2 to 1.4 minutes measured
   # in run 46387726905, where it was 2.8 in run 46379816778, plus a margin.
