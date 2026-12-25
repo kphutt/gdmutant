@@ -428,9 +428,11 @@ def _other_program_warning(program: str, pass_it_in: str) -> str | None:
     so it isn't looked for."""
     if sys.platform != "win32" or os.path.dirname(program) or os.path.splitext(program)[1]:
         return None
+    # cmd.exe looks in the current folder first, as starting a process does. PowerShell doesn't, and
+    # which shell the user has can't be told from here.
     folders = [os.curdir, *os.get_exec_path()]
-    extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
-    names = (os.path.join(folder, program + end) for folder in folders for end in extensions)
+    extensions = (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";")
+    names = (os.path.join(folder, program + end) for folder in folders for end in extensions if end)
     found = [name for name in names if os.path.isfile(name)]
     here = next((name for name in found if name.lower().endswith(".exe")), None)
     if here is None or found[0] == here:

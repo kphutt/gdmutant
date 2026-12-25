@@ -81,6 +81,16 @@ def test_the_extensions_come_from_pathext(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert warning is not None and "tool.PY for `tool`" in warning
 
 
+@pytest.mark.parametrize("pathext", ["", ".COM;.EXE;.BAT;.CMD;", ";.EXE;;.CMD"])
+def test_a_blank_in_pathext_does_not_match_a_unix_script(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pathext: str
+) -> None:
+    _on_windows(monkeypatch, tmp_path, "unix/tool", "shims/tool.CMD", "bin/tool.EXE")
+    monkeypatch.setenv("PATHEXT", pathext)
+    warning = cli._other_program_warning("tool", "with --godot")
+    assert warning is not None and f"{tmp_path / 'shims/tool.CMD'} for `tool`" in warning
+
+
 def test_nothing_is_said_for_a_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _on_windows(monkeypatch, tmp_path, "shims/x", "bin/x")
     for name in ("shims/here/tool.CMD", "bin/here/tool.EXE"):
