@@ -416,6 +416,33 @@ def _missing_executable_hint(filename: str, command: Sequence[str] | None = None
     return "\n".join(lines)
 
 
+def _other_program_warning(program: str, pass_it_in: str) -> str | None:
+    """A warning when a Windows shell runs another program than gdmutant for the bare `program`.
+
+    A shell takes the first match on PATH, a ``godot.cmd`` included. Starting a process without a
+    shell finds only ``godot.exe``, so a run could use another Godot version and never say so.
+    Running the ``.cmd`` instead is no fix: cmd.exe rewrites arguments that hold ``&`` or ``%``.
+
+    A name with a dot, like ``godot4.7``, never gets ``.exe`` added, so nothing starts and the "not
+    found" error speaks. A file named just ``godot`` is a Unix script. A Windows shell skips it,
+    so it isn't looked for."""
+    if sys.platform != "win32" or os.path.dirname(program) or os.path.splitext(program)[1]:
+        return None
+    # cmd.exe looks in the current folder first, as starting a process does. PowerShell doesn't, and
+    # which shell the user has can't be told from here.
+    folders = [os.curdir, *os.get_exec_path()]
+    extensions = (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";")
+    names = (os.path.join(folder, program + end) for folder in folders for end in extensions if end)
+    found = [name for name in names if os.path.isfile(name)]
+    here = next((name for name in found if name.lower().endswith(".exe")), None)
+    if here is None or found[0] == here:
+        return None
+    return (
+        f"warning: your shell runs {found[0]} for `{program}`, but gdmutant runs {here}.\n"
+        f"  To choose, pass the full path of the .exe you want {pass_it_in}."
+    )
+
+
 #: The JUnit adapters' addon locations inside a Godot project (relative to the project dir).
 _GDUNIT_ADDON_REL = Path("addons") / "gdUnit4"
 _GUT_ADDON_REL = Path("addons") / "gut"
@@ -2813,6 +2840,7 @@ def _main(argv: Sequence[str] | None) -> int:
         # historical default so a legitimately slow baseline still completes.
         baseline_timeout = DEFAULT_TIMEOUT if args.timeout is None else args.timeout
         runner: Runner
+        started = [(args.godot, "with --godot")]
         if args.exclude_tests and args.runner != "gdunit4":
             print(
                 f"error: --exclude-tests needs --runner gdunit4 (got {args.runner})",
@@ -2841,6 +2869,9 @@ def _main(argv: Sequence[str] | None) -> int:
                 print("error: --runner command requires a non-empty --command", file=sys.stderr)
                 return 2
             runner = CommandRunner(command=test_command, timeout=baseline_timeout)
+            if args.coverage_analysis == CoverageAnalysis.OFF.value:
+                started = []  # only the marker run starts Godot here
+            started.append((test_command[0], "in --command"))
             # The JUnit runners warm Godot's import cache themselves (Preparable.prepare, which the
             # engine announces). This mode can't, so an un-imported project gets told up front
             # rather than looking hung for minutes on its very first run.
@@ -2876,6 +2907,10 @@ def _main(argv: Sequence[str] | None) -> int:
                     )
         progress_style = _resolve_progress_style(args.progress_style)
         coverage = CoverageAnalysis(args.coverage_analysis)
+        for program, pass_it_in in started:
+            warning = _other_program_warning(program, pass_it_in)
+            if warning is not None:
+                print(warning, file=sys.stderr)
         # Coverage analysis runs Godot once to register its recorder in the marked copy, with
         # every runner, so it takes the executable from --godot even under --runner command.
         marker = GDScriptMarker(godot=args.godot)
