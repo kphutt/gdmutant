@@ -88,7 +88,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--load-baseline <file>` | off | Take the coverage map from a file `--save-baseline` wrote, instead of running the marker runs. The baseline still runs and must pass. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
 | `--exclude <glob>` | *(none)* | Skip matching files when expanding a directory (repeatable). |
 | `--exclude-tests <entry>` | *(none)* | Leave a test out of every run, as gdUnit4's `-i` takes it: a suite name, any part of a suite's `res://` path, or `suite:test` for one test (repeatable; `--runner gdunit4` only). |
-| `--allow-failing-tests` / `--no-allow-failing-tests` | refuse | Run even when some of your tests already fail. Those tests are left out and listed. See [Failing tests](#failing-tests). |
+| `--allow-failing-tests` / `--no-allow-failing-tests` | refuse | Run even when some of your tests already fail. Those tests are left out and listed. Needs a gdmutant newer than 0.1.13. See [Failing tests](#failing-tests). |
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
@@ -145,7 +145,8 @@ path inside `--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnos
 
 gdmutant refuses to run when your unmutated suite fails. A test that already fails would seem to
 catch every mutant. If you can't fix the tests yet, pass `--allow-failing-tests`. In the project
-config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT.
+config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT, and needs a
+gdmutant newer than 0.1.13.
 
 - gdmutant runs the unmutated suite twice. A test that fails either time is left out of every
   verdict. A mutant counts as caught only when a test that passed both times now fails.
@@ -799,11 +800,11 @@ named a number, so gdmutant uses it. The same number limits the unmutated suite 
 marker run, so set it higher than your whole suite takes. Unset, those two get 600 seconds.
 
 A loop that never ends can also fill your machine's memory before its time runs out. On Linux and
-Windows, gdmutant stops a mutant that uses more than four times the memory your unmutated suite
-used, or more than 2 GiB if that is higher. It counts as a timeout, with no second run, and
-`--timeout` does not turn this off. The summary counts these stops, and the JSON report's
-`statusReason` says how much each one used. With
-`--jobs N`, each of the N workers can use that much.
+Windows, a gdmutant newer than 0.1.13 stops a mutant that uses more than four times the memory your
+unmutated suite used, or more than 2 GiB if that is higher. It counts as a timeout, with no second
+run, and `--timeout` does not turn this off. The summary counts these stops, and the JSON report's
+`statusReason` says how much each one used. With `--jobs N`, each of the N workers can use that
+much.
 
 ### How gdmutant writes to your files
 
@@ -1085,7 +1086,8 @@ already matches gdmutant's own default, `res://test`. For GUT, whose stock layou
 
 It sets up Python and Godot, installs gdmutant, runs it, and writes every survivor (with its `gap`
 / `risk` / `start` explanation) to the workflow's job summary, where reviewers already look
-(`job-summary: false` skips that). The job summary reads like this (a real run against this repo's
+(`job-summary: false` skips that). With `since`, the summary shows at most 7 survivors for each
+changed file and counts the rest. The job summary reads like this (a real run against this repo's
 own bundled corpus, trimmed to one survivor):
 
 ````markdown
