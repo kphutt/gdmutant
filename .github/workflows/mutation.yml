@@ -89,7 +89,8 @@ env:
   # The cap on normal shards. Timeout-only shards are capped apart (below), so one sweep can use up
   # to MUTATION_MAX_SHARDS + MUTATION_MAX_TIMEOUT_SHARDS runners. GitHub runs a limited number of
   # an account's jobs at once (20 on the Free plan, 40 on Pro) and queues the rest. Measured on
-  # 2026-12-24, three sweeps each: 16 shards took 18.2 to 19.1 min, 14 took 17.0 to 20.9.
+  # 2026-12-25 (UTC), three sweeps each: 16 shards took 18.2 to 19.1 min (runs 51694420406,
+  # 51699612709 and 51704754549), 14 took 17.0 to 20.9 (51691620990, 51696843589 and 51702407719).
   MUTATION_MAX_SHARDS: "16"
   # The whole sweep's wall time, from its start to the merged score. Set below the 15 minutes the
   # sweep aims for (GM-51's budget is 20), so with free runner minutes the plan picks the cap.

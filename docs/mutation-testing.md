@@ -93,7 +93,7 @@ assigned to before it scores the whole. The only thing kept between runs is each
 cost, which decides where it runs and never what it is judged to be. The plan picks the fewest
 shards that should finish within a target wall time, capped at a runner limit, and balances them by
 cost. Known timeouts get shards of their own, as few as hold their measured cost, so one sweep can
-use up to 12 runners. GitHub runs a limited number of an account's jobs at once (20 on the Free
+use up to 18 runners. GitHub runs a limited number of an account's jobs at once (20 on the Free
 plan, 40 on Pro) and queues the rest. The plan also hands its mutated copy of the source, and the
 bytecode compiled for it, to every shard, which checks each file against the plan's record and keeps
 it rather than generating and compiling it again. `scripts/mutmut_shards.py` has the details,
