@@ -56,7 +56,7 @@ jobs:
           def show(title, text):
               print(f"\n===== {title}\n{text}", flush=True)
           def run(name, extra, sig, stop_after=9.0):
-              cmd = ["gdmutant", "run", "corpus/turn_order.gd", "--project", "corpus", *extra]
+              cmd = ["gdmutant", "run", "corpus/turn_order.gd", "--project", "corpus", "--runner", "gdunit4", *extra]
               start = time.monotonic()
               out = open(f"{name}.txt", "w")
               proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
