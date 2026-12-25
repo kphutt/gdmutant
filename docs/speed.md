@@ -333,9 +333,9 @@ its kept verdicts turn out wrong.
 
 Each sits inside the next: Δ ≤ A ≤ n. Re-running about Δ is fast but leaves the gap between Δ and
 A. Re-running n leaves no gap but costs a full sweep. Re-running exactly A is the least any
-gap-free method can do. How big A is here hasn't been measured; GM-70 will measure it. The strict
-rule overshoots A because it asks what a change could reach through imports, not what each test
-actually ran.
+gap-free method can do. How big A is here hasn't been measured, and GM-70, which would
+measure it, is on hold. The strict rule overshoots A because it asks what a change could reach
+through imports, not what each test actually ran.
 
 A sound technique has been published before: Regression Mutation Testing (Zhang et al.,
 [ISSTA 2012](https://lingming.cs.illinois.edu/publications/issta2012.pdf)). Across 30 revisions of
