@@ -40,23 +40,6 @@ jobs:
           use-dotnet: false
           cache: true
 
-      # VHS drives a terminal (ttyd) in the runner's Chrome and encodes with ffmpeg. Its release
-      # archive is checked against the sha256 GitHub records for that asset. Chrome runs without its
-      # sandbox, which Ubuntu 24.04's AppArmor rules can block; the only page it loads is VHS's own
-      # local terminal.
-      - name: Install VHS
-        env:
-          VHS_VERSION: 0.12.1
-          VHS_SHA256: eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg ttyd
-          curl -fsSLo "$RUNNER_TEMP/vhs.tar.gz" "https://github.com/charmbracelet/vhs/releases/download/v${VHS_VERSION}/vhs_${VHS_VERSION}_Linux_x86_64.tar.gz"
-          echo "${VHS_SHA256}  $RUNNER_TEMP/vhs.tar.gz" | sha256sum --check
-          mkdir "$RUNNER_TEMP/vhs"
-          tar -xzf "$RUNNER_TEMP/vhs.tar.gz" -C "$RUNNER_TEMP/vhs"
-          dirname "$(find "$RUNNER_TEMP/vhs" -type f -name vhs)" >> "$GITHUB_PATH"
-
       # The quickstart's setup, with gdmutant from this checkout's lockfile instead of PyPI, so the
       # GIF shows the code being reviewed.
       - name: Set up the quickstart folder
@@ -66,16 +49,44 @@ jobs:
           uv sync --frozen --no-dev --project gdmutant
           echo "$GITHUB_WORKSPACE/gdmutant/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Record the demo
-        env:
-          VHS_NO_SANDBOX: "true"
+      - name: Stop runs part way and look at what is left
         run: |
-          vhs gdmutant/.github/assets/demo.tape
-          ls gdmutant-report-turn_order-*.html
-          test -s demo.gif
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: demo-gif
-          path: demo.gif
-          if-no-files-found: error
+          cat > stop.py <<'PY'
+          import pathlib, signal, subprocess, sys, time
+          def show(title, text):
+              print(f"\n===== {title}\n{text}", flush=True)
+          def run(name, extra, sig, stop_after=9.0):
+              cmd = ["gdmutant", "run", "corpus/turn_order.gd", "--project", "corpus", *extra]
+              start = time.monotonic()
+              out = open(f"{name}.txt", "w")
+              proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+              if sig is not None:
+                  wanted = time.monotonic() + stop_after
+                  while proc.poll() is None and time.monotonic() < wanted:
+                      time.sleep(0.1)
+                  if proc.poll() is None:
+                      proc.send_signal(sig)
+              code = proc.wait()
+              out.close()
+              show(f"{name}: {' '.join(cmd)}; signal {sig}; exit {code}; {time.monotonic() - start:.1f} s",
+                   pathlib.Path(f"{name}.txt").read_text())
+              diff = subprocess.run(["diff", "gdmutant/corpus/turn_order.gd", "corpus/turn_order.gd"], capture_output=True, text=True).stdout
+              show(f"{name}: source changed?", diff or "no")
+          def journal(name):
+              f = pathlib.Path("journal")
+              show(f"{name}: journal", f.read_text() if f.exists() else "none")
+          began = time.monotonic()
+          run("full", [], None)
+          secs = (time.monotonic() - began) * 0.7
+          run("plain-term", [], signal.SIGTERM, secs)
+          run("plain-int", [], signal.SIGINT, secs)
+          run("progress-term", ["--progress", "plain"], signal.SIGTERM, secs)
+          run("journal-term", ["--resume", "journal"], signal.SIGTERM, secs)
+          journal("after stop")
+          run("journal-kill", ["--resume", "journal"], signal.SIGKILL, secs)
+          journal("after kill")
+          subprocess.run(["cp", "gdmutant/corpus/turn_order.gd", "corpus/turn_order.gd"], check=True)
+          run("journal-finish", ["--resume", "journal"], None)
+          subprocess.run("ls -la; ls -la corpus corpus/reports", shell=True)
+          PY
+          python stop.py
