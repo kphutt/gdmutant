@@ -422,11 +422,15 @@ def _other_program_warning(program: str, pass_it_in: str) -> str | None:
 
     A shell takes the first match on PATH, a ``godot.cmd`` included. Starting a process without a
     shell finds only ``godot.exe``, so a run could use another Godot version and never say so.
-    Running the ``.cmd`` instead is no fix: cmd.exe rewrites arguments that hold ``&`` or ``%``."""
-    if sys.platform != "win32" or os.path.dirname(program):
+    Running the ``.cmd`` instead is no fix: cmd.exe rewrites arguments that hold ``&`` or ``%``.
+
+    A name with a dot, like ``godot4.7``, never gets ``.exe`` added, so nothing starts and the "not
+    found" error speaks. A match with no extension is a Unix script, which cmd.exe and PowerShell
+    skip too."""
+    if sys.platform != "win32" or os.path.dirname(program) or os.path.splitext(program)[1]:
         return None
     in_a_shell, here = shutil.which(program), shutil.which(f"{program}.exe")
-    if in_a_shell is None or here is None or in_a_shell.lower().endswith(".exe"):
+    if in_a_shell is None or here is None or not in_a_shell.lower().endswith((".bat", ".cmd")):
         return None
     return (
         f"warning: your shell runs {in_a_shell} for `{program}`, but gdmutant runs {here}.\n"

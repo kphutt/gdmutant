@@ -25,9 +25,14 @@ def _on_windows(monkeypatch: pytest.MonkeyPatch, found: dict[str, str]) -> None:
     monkeypatch.setattr(cli.shutil, "which", found.get)
 
 
-def test_a_script_ahead_of_the_exe_is_named_with_the_exe(monkeypatch: pytest.MonkeyPatch) -> None:
-    _on_windows(monkeypatch, {"tool": "C:\\shims\\tool.CMD", "tool.exe": "C:\\bin\\tool.exe"})
-    assert cli._other_program_warning("tool", "with --godot") == _WARNING
+@pytest.mark.parametrize("extension", ["CMD", "cmd", "BAT"])
+def test_a_script_ahead_of_the_exe_is_named_with_the_exe(
+    monkeypatch: pytest.MonkeyPatch, extension: str
+) -> None:
+    script = f"C:\\shims\\tool.{extension}"
+    _on_windows(monkeypatch, {"tool": script, "tool.exe": "C:\\bin\\tool.exe"})
+    expected = _WARNING.replace("C:\\shims\\tool.CMD", script)
+    assert cli._other_program_warning("tool", "with --godot") == expected
 
 
 @pytest.mark.parametrize(
@@ -36,6 +41,10 @@ def test_a_script_ahead_of_the_exe_is_named_with_the_exe(monkeypatch: pytest.Mon
         ("tool", {"tool": "C:\\bin\\tool.EXE", "tool.exe": "C:\\bin\\tool.exe"}),
         ("tool", {"tool": "C:\\shims\\tool.CMD"}),  # nothing starts: the "not found" error says so
         ("tool", {}),
+        # A Unix script, which cmd.exe and PowerShell skip as gdmutant does.
+        ("tool", {"tool": "C:\\shims\\tool", "tool.exe": "C:\\bin\\tool.exe"}),
+        # Windows adds no .exe to a name with a dot, so nothing starts.
+        ("tool4.7", {"tool4.7": "C:\\shims\\tool4.7.CMD", "tool4.7.exe": "C:\\bin\\tool4.7.exe"}),
         ("tool", {"tool.exe": "C:\\bin\\tool.exe"}),
         ("shims/tool", {"shims/tool": "shims\\tool.CMD", "shims/tool.exe": "shims\\tool.exe"}),
     ],
