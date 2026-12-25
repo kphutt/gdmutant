@@ -82,8 +82,8 @@ gdmutant is at 0.x. Issues are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) s
 - [Python](https://www.python.org/downloads/) 3.12+ (check with `python --version`).
 - A test suite that already passes. gdmutant reruns your tests once per mutant and reports the
   ones they miss, so it needs a green baseline to compare against, not a red one. If some tests
-  fail and you can't fix them yet, `--allow-failing-tests` runs without them. See
-  [Failing tests](docs/gdmutant-guide.md#failing-tests).
+  fail and you can't fix them yet, `--allow-failing-tests` runs without them. It needs a gdmutant
+  newer than 0.1.13. See [Failing tests](docs/gdmutant-guide.md#failing-tests).
 
 ## Quickstart
 
@@ -242,7 +242,8 @@ jobs:
 ```
 
 It sets up Godot, installs gdmutant, and writes each survivor's `gap` / `risk` / `start` explanation
-into the job summary. The step only fails on a real error, like an already-red suite, not on
+into the job summary. With `since`, it shows at most 7 survivors for each changed file and counts the
+rest. The step only fails on a real error, like an already-red suite, not on
 survivors. It needs a suite that already passes, and your GUT or gdUnit4 addon committed to the
 repo, since the job sees only what git holds.
 

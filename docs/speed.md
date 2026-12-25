@@ -333,9 +333,9 @@ its kept verdicts turn out wrong.
 
 Each sits inside the next: Δ ≤ A ≤ n. Re-running about Δ is fast but leaves the gap between Δ and
 A. Re-running n leaves no gap but costs a full sweep. Re-running exactly A is the least any
-gap-free method can do. How big A is here hasn't been measured; GM-70 will measure it. The strict
-rule overshoots A because it asks what a change could reach through imports, not what each test
-actually ran.
+gap-free method can do. How big A is here hasn't been measured, and GM-70, which would
+measure it, is on hold. The strict rule overshoots A because it asks what a change could reach
+through imports, not what each test actually ran.
 
 A sound technique has been published before: Regression Mutation Testing (Zhang et al.,
 [ISSTA 2012](https://lingming.cs.illinois.edu/publications/issta2012.pdf)). Across 30 revisions of
@@ -349,7 +349,7 @@ hits here.
 |---|---|---|
 | Sharded full sweeps | split a full sweep across machines, sized from the last run's per-mutant times | merged, [#423](https://github.com/kphutt/gdmutant/pull/423), with [#427](https://github.com/kphutt/gdmutant/pull/427) and [#432](https://github.com/kphutt/gdmutant/pull/432) after it; five runs on `main` after #452 at a median of 12.5 min (latest of the five 12.4 min, run 47306832568); over budget again from #503 to #527, see [Open problems](#open-problems) |
 | Kill **witnesses** | remember the test that killed each mutant and run it first next time; a repeat kill is proof, and a miss falls back to the full run | measured and not built (GM-69): a repeat kill cost about 59% of a cold one; [ADR-0024](decisions/0024-kill-witnesses-for-the-self-sweep.md#step-3s-measurement-no-go) |
-| Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | planned (GM-70) |
+| Affected-set re-runs | record which code each mutant-and-test pair ran, and after a change re-run only the pairs that touched it, which is A | on hold (GM-70): deferred on 2026-12-05 on measured data |
 | **Pending**, never stale | a result not yet re-proven shows as pending, never as its old verdict | designed into [#423](https://github.com/kphutt/gdmutant/pull/423)'s merge step, which defers nothing yet |
 
 Witnesses look cheap. In a one-off check of 500 killed mutants picked at random from the same
@@ -402,9 +402,6 @@ between sweeps and re-tested only what a change could reach. The decision to dro
   measured 434 s before and 225 s after on one Windows development machine, one run each, where each
   `git` launch costs about a second. Nothing has been measured there since, so its 100 s budget is
   unchecked.
-- **Two small fixes to the guard code** (GM-64): a helper that crashes instead of skipping outside
-  a git repository, and a log reader that should parse the source instead of matching it with a
-  regular expression.
 - **mutmut's two speed settings were measured on this sweep and both rejected** (GM-61). Each ran
   3 times on mutmut 3.8.1 in the sharded sweep, started by hand on a scratch branch with no saved
   shard costs, next to 3 runs of the same commit with no setting. Time is the first job's start to

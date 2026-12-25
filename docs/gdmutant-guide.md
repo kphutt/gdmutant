@@ -81,14 +81,14 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
 | `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
 | `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
-| `--report step-summary` | off | Also write survivors, and any invalid or errored mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). |
+| `--report step-summary` | off | Also write survivors, and any invalid or errored mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). The reasons for errored mutants need a gdmutant newer than 0.1.13. |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
 | `--save-baseline <file>` | off | Run the baseline (and coverage analysis's marker runs) once, save what they found in `<file>`, and stop without running any mutant. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
 | `--load-baseline <file>` | off | Take the coverage map from a file `--save-baseline` wrote, instead of running the marker runs. The baseline still runs and must pass. See [Sharing one coverage map between slices](#sharing-one-coverage-map-between-slices). |
 | `--exclude <glob>` | *(none)* | Skip matching files when expanding a directory (repeatable). |
 | `--exclude-tests <entry>` | *(none)* | Leave a test out of every run, as gdUnit4's `-i` takes it: a suite name, any part of a suite's `res://` path, or `suite:test` for one test (repeatable; `--runner gdunit4` only). |
-| `--allow-failing-tests` / `--no-allow-failing-tests` | refuse | Run even when some of your tests already fail. Those tests are left out and listed. See [Failing tests](#failing-tests). |
+| `--allow-failing-tests` / `--no-allow-failing-tests` | refuse | Run even when some of your tests already fail. Those tests are left out and listed. Needs a gdmutant newer than 0.1.13. See [Failing tests](#failing-tests). |
 | `--jobs N` / `-j N` | `1` | Run N mutants in parallel, each in its own project copy. `auto` picks a worker count from your CPU count and throttles under load instead of a fixed N. |
 | `--godot-file-logging` | off | Under `--jobs`, let each worker's Godot write `user://logs/godot.log`. See [Parallelism](#parallelism). |
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
@@ -145,7 +145,8 @@ path inside `--command`. See [`docs/decisions/0011`](decisions/0011-runner-agnos
 
 gdmutant refuses to run when your unmutated suite fails. A test that already fails would seem to
 catch every mutant. If you can't fix the tests yet, pass `--allow-failing-tests`. In the project
-config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT.
+config, the key is `allow-failing-tests = true`. It works with gdUnit4 and GUT, and needs a
+gdmutant newer than 0.1.13.
 
 - gdmutant runs the unmutated suite twice. A test that fails either time is left out of every
   verdict. A mutant counts as caught only when a test that passed both times now fails.
@@ -668,7 +669,7 @@ command = "godot --headless --script res://tests/run_tests.gd"
 # godot = "/Applications/Godot.app/Contents/MacOS/Godot"
 # exclude = ["*_generated.gd", "*/vendor/*"]
 # exclude-tests = ["slow_test"]  # --runner gdunit4 only
-# allow-failing-tests = true  # --runner gdunit4 or gut only
+# allow-failing-tests = true  # --runner gdunit4 or gut only, newer than 0.1.13
 ```
 
 `gdmutant init` writes a starter version of that file for you, so the first one you ever see
@@ -751,7 +752,8 @@ leads anywhere else. `command` and `godot` always need it.
   - `gdmutant merge-reports` was given neither `--json` nor `--html`, or reports that cannot be
     merged (see [Merging the slices' reports](#merging-the-slices-reports))
 - `128` plus the signal's number: something stopped gdmutant before it finished, such as Ctrl-C
-  (`130`) or a time limit that sends SIGTERM (`143`). Expect no summary and no report.
+  (`130`) or a time limit that sends SIGTERM (`143`). Expect no summary and no report. A gdmutant
+  newer than 0.1.13 ends Ctrl-C with one line, where earlier ones print a traceback.
 
 ### How long a mutant gets
 
@@ -799,19 +801,20 @@ named a number, so gdmutant uses it. The same number limits the unmutated suite 
 marker run, so set it higher than your whole suite takes. Unset, those two get 600 seconds.
 
 A loop that never ends can also fill your machine's memory before its time runs out. On Linux and
-Windows, gdmutant stops a mutant that uses more than four times the memory your unmutated suite
-used, or more than 2 GiB if that is higher. It counts as a timeout, with no second run, and
-`--timeout` does not turn this off. The summary counts these stops, and the JSON report's
-`statusReason` says how much each one used. With
-`--jobs N`, each of the N workers can use that much.
+Windows, a gdmutant newer than 0.1.13 stops a mutant that uses more than four times the memory your
+unmutated suite used, or more than 2 GiB if that is higher. It counts as a timeout, with no second
+run, and `--timeout` does not turn this off. The summary counts these stops, and the JSON report's
+`statusReason` says how much each one used. With `--jobs N`, each of the N workers can use that
+much.
 
 ### How gdmutant writes to your files
 
 What gdmutant does to the file you point it at depends on `--jobs`.
 
 With `--jobs 1`, the default, gdmutant mutates the source file in place and writes the original back
-in a `finally`, after every mutant and on a normal exit or Ctrl-C. The same goes when the system
-asks gdmutant to stop, such as at a time limit (SIGTERM) or when you close the terminal (SIGHUP).
+in a `finally`, after every mutant and on a normal exit or Ctrl-C. A gdmutant newer than 0.1.13 also
+does this when a time limit stops it (SIGTERM) or you close the terminal (SIGHUP). In 0.1.13 and
+earlier, either one can leave a mutant in your file.
 
 With `--jobs` above 1, each worker copies the whole project except every `.git` and any link that can't be followed, and mutates the file inside its own
 copy. The file you point at is never written at all, so nothing in your working tree can change and
@@ -1021,8 +1024,8 @@ mutant is killable, it usually is. Write the test.
   the project has no `.godot/` directory), but the wait itself is silent: that's Godot importing
   every asset in the project, once, which gdmutant can't see into or report on. Run `godot
   --headless --path <project> --import` yourself first so every later run starts in seconds.
-- On Windows, gdmutant starts `godot.exe`, even when your shell finds a `godot.cmd` first. It warns
-  you and names both files. Pass the full path of the `.exe` you want with `--godot`, or inside
+- On Windows, gdmutant starts `godot.exe`, even when your shell finds a `godot.cmd` first. A gdmutant
+  newer than 0.1.13 warns you and names both files. Pass the full path of the `.exe` you want with `--godot`, or inside
   `--command` under `--runner command`.
 - No JUnit XML? Point the exit-code runner at any headless command that exits non-zero on failure.
   `--godot <path>` only applies to the GUT/gdUnit4 runners above. Under `--runner command`, gdmutant
@@ -1085,7 +1088,8 @@ already matches gdmutant's own default, `res://test`. For GUT, whose stock layou
 
 It sets up Python and Godot, installs gdmutant, runs it, and writes every survivor (with its `gap`
 / `risk` / `start` explanation) to the workflow's job summary, where reviewers already look
-(`job-summary: false` skips that). The job summary reads like this (a real run against this repo's
+(`job-summary: false` skips that). With `since`, the summary shows at most 7 survivors for each
+changed file and counts the rest. The job summary reads like this (a real run against this repo's
 own bundled corpus, trimmed to one survivor):
 
 ````markdown
