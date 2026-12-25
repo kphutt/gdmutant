@@ -37,7 +37,8 @@ def _main(
         jobs.append(job)
         return STEPS
 
-    def run(command: str, **_options: object) -> SimpleNamespace:
+    def run(command: str, **options: object) -> SimpleNamespace:
+        assert options == {"cwd": verify_local.REPO_ROOT, "shell": True}
         ran.append(command)
         return SimpleNamespace(returncode=(codes or {}).get(command, 0))
 
@@ -107,7 +108,8 @@ def test_a_bash_step_keeps_its_shell_and_stops_at_the_first_failed_command(
     monkeypatch.setattr(verify_local, "WORKFLOW", workflow)
     ran: list[list[str]] = []
 
-    def run(command: list[str], **_options: object) -> SimpleNamespace:
+    def run(command: list[str], **options: object) -> SimpleNamespace:
+        assert options == {"cwd": verify_local.REPO_ROOT}
         ran.append(command)
         return SimpleNamespace(returncode=exit_code)
 
