@@ -234,7 +234,7 @@ def _refuse_taken_names(copy: Path, settings: Path) -> None:
                 "analysis needs for its recorder. Rename it to use coverage analysis"
             )
     for script in sorted(copy.rglob("*.gd")):
-        if _TAKEN_CLASS.search(script.read_text(encoding="utf-8", errors="replace")):
+        if _TAKEN_CLASS.search(script.read_text(encoding="utf-8-sig", errors="replace")):
             raise RuntimeError(
                 f"{script.relative_to(copy).as_posix()} already declares class_name "
                 f"{MARKER_AUTOLOAD}, the name coverage analysis needs for its recorder. Rename it "

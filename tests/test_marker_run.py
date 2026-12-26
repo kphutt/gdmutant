@@ -457,6 +457,7 @@ def test_a_name_only_mentioned_in_a_value_is_not_an_autoload(
         f"class_name {MARKER_AUTOLOAD} extends Object\n",  # one-line form, GDScript 4
         f"@tool class_name {MARKER_AUTOLOAD}\n",  # an annotation on the same line
         f'@icon("res://i.svg") @tool class_name {MARKER_AUTOLOAD} extends Node\n',
+        f"\ufeffclass_name {MARKER_AUTOLOAD}\n",  # after a byte-order mark, which Godot skips
     ],
 )
 def test_a_real_declaration_of_the_recorder_class_is_refused(tmp_path: Path, script: str) -> None:

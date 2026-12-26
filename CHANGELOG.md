@@ -53,6 +53,9 @@ All notable changes to gdmutant are recorded here. The format follows
   line that starts with `[`, had the same effect.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
+- A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
+  editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
+  file, and left it out of a directory run.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no

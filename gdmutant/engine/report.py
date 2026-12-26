@@ -878,6 +878,6 @@ def _read_source_lines(path: str) -> list[str] | None:
     NEL, and U+2028/U+2029, which desyncs this list's line numbers from the parser's whenever any
     of those appear earlier in the file."""
     try:
-        return Path(path).read_text(encoding="utf-8").split("\n")
+        return Path(path).read_text(encoding="utf-8-sig").split("\n")
     except OSError:
         return None
