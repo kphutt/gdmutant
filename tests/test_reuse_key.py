@@ -362,6 +362,15 @@ def test_the_walk_follows_a_literal_load_or_a_class_name(tmp_path: Path, line: s
     assert _reached(tmp_path, files) == {"start.gd", "lib/a.gd"}
 
 
+def test_the_walk_reads_a_script_that_starts_with_a_byte_order_mark(tmp_path: Path) -> None:
+    files = {
+        "start.gd": '\ufeffextends Node\nvar a = load("res://lib/a.gd")\n',
+        "lib/a.gd": "extends Node\n",
+        "other.gd": "extends Node\n",
+    }
+    assert _reached(tmp_path, files) == {"start.gd", "lib/a.gd"}
+
+
 @pytest.mark.parametrize("extends", ['extends "res://lib/a.gd"', "extends A2", "extends A2.Inner"])
 def test_the_walk_follows_extends(tmp_path: Path, extends: str) -> None:
     files = {

@@ -24,6 +24,7 @@ applied in isolation and the original restored in a ``finally`` — see docs/dec
 
 from __future__ import annotations
 
+import codecs
 import math
 import os
 import queue
@@ -3389,6 +3390,16 @@ def _line_endings(target: Path) -> list[str]:
         return []
 
 
+def _byte_order_mark(target: Path) -> str:
+    """The mark `target` starts with, to put back on each write, or nothing. Source is read without
+    it, because the parser refuses it."""
+    try:
+        with open(target, "rb") as handle:
+            return "\ufeff" if handle.read(3) == codecs.BOM_UTF8 else ""
+    except OSError:
+        return ""
+
+
 def _with_endings(text: str, source: str, endings: Sequence[str]) -> str:
     """`text`, which is `source` or one mutant of it, with the line endings `source` has on disk.
 
@@ -3571,8 +3582,9 @@ def _run_one(
     target = Path(path)
     # Sample before the first write, while the file still holds the unmutated source.
     endings = _line_endings(target)
+    mark = _byte_order_mark(target)
     try:
-        _write_source(target, _with_endings(mutated, source, endings))
+        _write_source(target, mark + _with_endings(mutated, source, endings))
         try:
             if files is None:
                 result = runner.run(project_dir, timeout=timeout)
@@ -3622,7 +3634,7 @@ def _run_one(
         interrupted: KeyboardInterrupt | None = None
         while True:  # never leave the project mutated
             try:
-                _write_source(target, _with_endings(source, source, endings))
+                _write_source(target, mark + _with_endings(source, source, endings))
                 break
             except KeyboardInterrupt as stopped:  # it can land inside this write, each time
                 interrupted = stopped
