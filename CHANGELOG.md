@@ -38,6 +38,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
+- `--since` now finds the changed lines whatever your git settings are. Before, `color.ui=always`, an
+  external diff tool or a file marked as binary hid them, so the run said nothing had changed, tested
+  nothing and exited 0.
 
 ## [0.1.13] - 2026-12-23
 

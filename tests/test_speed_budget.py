@@ -204,6 +204,12 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
         "read and that it is stopped for passing its limit, that a run's result carries what the "
         "watch saw, and that a watch that cannot start leaves no command running.",
     ),
+    (
+        "2026-12-26",
+        {"posix": (434, 2, 82), "nt": (434, 2, 82)},
+        "Five more git diffs by tests, one for each git setting that used to hide or widen the "
+        "lines --since reads. Only a real git shows that a flag undoes its setting.",
+    ),
 )
 
 _PLATFORM = "nt" if os.name == "nt" else "posix"
