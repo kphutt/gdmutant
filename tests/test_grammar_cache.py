@@ -1,10 +1,11 @@
 """Two gdmutant processes starting together must not race on gdtoolkit's grammar cache folder.
 
-gdtoolkit builds its grammars from a cache folder it makes on first use, and it checks that the
-folder is missing before it creates it, without ``exist_ok``. Two processes that both see it
+gdtoolkit builds its grammars from a cache folder it makes on first use. Version 4.5.0 checks that
+the folder is missing before it creates it, without ``exist_ok``. Two processes that both see it
 missing both try to create it, and the second one crashes with `FileExistsError`. gdmutant now
-makes that folder itself, idempotently, when the GDScript adapter is imported, so gdtoolkit always
-finds it and never reaches its own create.
+makes that folder itself, idempotently, when the GDScript adapter is imported, so 4.5.0 always
+finds it and never reaches its own create. Version 4.8.0 makes the folder with ``exist_ok`` every
+time, so it is safe on its own.
 """
 
 from __future__ import annotations
