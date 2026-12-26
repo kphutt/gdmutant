@@ -228,7 +228,7 @@ def test_an_override_file_that_is_not_utf_8_keeps_its_bytes(tmp_path: Path) -> N
 @pytest.mark.parametrize("named_in", ["project.godot", "override.cfg"])
 @pytest.mark.parametrize("key", ["", ".windows"])
 @pytest.mark.parametrize(
-    "value", ['"res://ci/test.cfg"', '"ci/test.cfg"', '"ci/test.cfg" ; "mine"', '&"ci/test.cfg"']
+    "value", ['"res://ci/test.cfg"', '"ci/test.cfg"', ' "ci/test.cfg" ; "mine"', '&"ci/test.cfg"']
 )
 def test_a_settings_file_the_project_names_is_overruled(
     tmp_path: Path, named_in: str, key: str, value: str
@@ -307,6 +307,22 @@ def test_every_spelling_godot_takes_for_a_setting_is_replaced(before: str, after
     names = {"key": "config/custom_user_dir_name", "tail": "custom_user_dir_name"}
     settings = with_setting(before.format(**names), "application", names["key"], '"ours"')
     assert settings == after.format(**names)
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "x=[\n[\n1\n],\n[2]\n]\n",
+        'x=[\n[\n1\n],\n["a"]\n]\n',
+        *(f'smile:{bracket}=[\n["a"]\n]\n' for bracket in "[({)}"),
+        'x=1)\ny=[\n["a"]\n]\n',
+    ],
+)
+def test_only_the_brackets_of_a_value_decide_where_it_ends(above: str) -> None:
+    # Godot writes a bracket in a key without quotes, and an array inside an array over many lines.
+    before = f'smile:(=1\n[application]\n{above}config/name="theirs"\n'
+    after = with_setting(before, "application", "config/name", '"ours"')
+    assert after == before.replace("theirs", "ours")
 
 
 def test_an_unusual_spelling_does_not_reach_a_shared_folder(tmp_path: Path) -> None:

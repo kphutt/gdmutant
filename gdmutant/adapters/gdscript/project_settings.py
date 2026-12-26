@@ -44,8 +44,8 @@ _DEBUG = "debug"
 _FILE_LOGGING = "file_logging/enable_file_logging"
 
 #: What decides where a value ends: a quoted string, which may span lines, a comment, whose quotes
-#: and brackets open nothing, a bracket or a line feed.
-_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*|[][(){}\n]', re.DOTALL)
+#: and brackets open nothing, an equals sign, a bracket or a line feed.
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*|[][(){}=\n]', re.DOTALL)
 
 #: Every isolated worker directory is nested under this one name inside the machine's data
 #: directory, rather than scattered beside the user's own Godot projects. It is what makes the
@@ -94,10 +94,15 @@ def _inside_values(settings: str) -> set[int]:
     project description or of an array. Such a line is no header or key, whatever it looks like."""
     inside: set[int] = set()
     line = depth = 0
+    in_value = False  # A bracket in a key or a header opens nothing.
     for token in _TOKEN.findall(settings):
-        if token in ("[", "(", "{"):
+        if token == "=":
+            in_value = True
+        elif token == "\n" and depth <= 0:
+            in_value, depth = False, 0
+        elif in_value and token in ("[", "(", "{"):
             depth += 1
-        elif token in ("]", ")", "}"):
+        elif in_value and token in ("]", ")", "}"):
             depth -= 1
         first = line + 1
         line += token.count("\n")
