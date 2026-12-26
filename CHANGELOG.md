@@ -41,6 +41,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
+- With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
+  Before, every run stopped with `GUT wrote no report`.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
