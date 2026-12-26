@@ -42,6 +42,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
+- gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
+  survivor, though no test had checked anything. Tests that need a window can skip themselves this
+  way, because gdmutant runs Godot without one.
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.

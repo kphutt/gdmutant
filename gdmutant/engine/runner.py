@@ -221,8 +221,22 @@ class SuiteResult:
     peak_memory: int = field(default=0, compare=False)
     #: Every test case the report names, as ((file, suite, test), outcome), in report order.
     #: Empty for a runner with no per-test report (the exit-code `CommandRunner`). Read only under
-    #: ``--allow-failing-tests`` (docs/decisions/0032).
+    #: ``--allow-failing-tests`` (docs/decisions/0032), and by `checked_nothing`.
     cases: tuple[tuple[TestId, str], ...] = field(default=(), compare=False)
+    #: True when the report shows a skipped test that made assertions before it skipped itself.
+    skipped_after_asserting: bool = False
+
+    @property
+    def checked_nothing(self) -> bool:
+        """True when every test was skipped, and none made an assertion first.
+
+        Read from the cases where the report has them: `skipped` can count calls that skip, not
+        tests, so one parameterized test can add several."""
+        if self.cases:
+            all_skipped = all(outcome == SKIPPED for _, outcome in self.cases)
+        else:
+            all_skipped = self.skipped >= self.tests
+        return all_skipped and not self.skipped_after_asserting
 
     @property
     def cases_unreadable(self) -> bool:
@@ -919,6 +933,7 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
     tests = failures = errors = skipped = 0
     named: list[ReportedSuite] = []
     cases: list[tuple[TestId, str]] = []
+    asserted = False
     for suite in suites:
         name = suite.get("name", "")
         suite_failures = int(suite.get("failures", "0"))
@@ -943,6 +958,7 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
                 outcome = FAILING
             elif case.find("skipped") is not None:
                 outcome = SKIPPED
+                asserted = asserted or case.get("assertions", "0") != "0"
             else:
                 outcome = PASSING
             cases.append(((one.file, name, case.get("name", "")), outcome))
@@ -953,4 +969,5 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
         skipped=skipped,
         suites=tuple(named),
         cases=tuple(cases),
+        skipped_after_asserting=asserted,
     )
