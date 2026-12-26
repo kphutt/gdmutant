@@ -2927,6 +2927,43 @@ def test_changed_lines_maps_the_modified_line(tmp_path: Path) -> None:
     assert changed == {str(Path(path).resolve()): {2}}  # the +side of the diff, line 2 only
 
 
+@pytest.mark.parametrize(
+    ("config", "attributes"),
+    [
+        ("[color]\n\tui = always\n", ""),
+        ("[diff]\n\texternal = echo\n", ""),
+        ("[diff]\n\tinterHunkContext = 5\n", ""),
+        ('[diff "gd"]\n\ttextconv = echo\n', "*.gd diff=gd\n"),
+        ("", "*.gd -diff\n"),
+    ],
+    ids=["color", "external tool", "joined hunks", "text converter", "binary attribute"],
+)
+def test_changed_lines_ignores_the_users_git_diff_settings(
+    tmp_path: Path, config: str, attributes: str
+) -> None:
+    """Each setting used to hide the changed lines, so ``--since`` passed with nothing tested, or
+    (joined hunks) to add the unchanged line between two changes."""
+    path = _repo_with_committed(tmp_path, "f.gd", _TWO_LINE_SRC)
+    git_dir = Path(path).parent / ".git"
+    with (git_dir / "config").open("a", encoding="utf-8") as file:
+        file.write("\n" + config)
+    (git_dir / "info").mkdir(exist_ok=True)
+    (git_dir / "info" / "attributes").write_text(attributes, encoding="utf-8")
+    changed_source = _TWO_LINE_SRC.replace("x > 0", "x > 1").replace("x < 0", "x < 1")
+    Path(path).write_text(changed_source, encoding="utf-8")
+    assert cli._changed_lines("HEAD", [path]) == {str(Path(path).resolve()): {2, 4}}
+
+
+def test_changed_lines_ignores_diff_options_in_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # git lets this variable win over --unified=0, and every line near a change then looked changed.
+    path = _repo_with_committed(tmp_path, "f.gd", _TWO_LINE_SRC)
+    Path(path).write_text(_TWO_LINE_SRC.replace("x > 0", "x > 1"), encoding="utf-8")
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+    assert cli._changed_lines("HEAD", [path]) == {str(Path(path).resolve()): {2}}
+
+
 def test_changed_lines_reads_a_diff_whose_content_the_code_page_cannot_decode(
     tmp_path: Path,
 ) -> None:
