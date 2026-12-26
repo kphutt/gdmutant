@@ -223,18 +223,18 @@ def test_a_copy_without_an_override_file_does_not_gain_one(tmp_path: Path) -> No
     ],
     ids=["bracket", "this-header", "escaped-quote", "looks-like-the-key"],
 )
-def test_text_in_a_long_description_is_not_read_as_settings(description: str) -> None:
+@pytest.mark.parametrize("first", ["", "\n"], ids=["at-the-top", "after-a-blank-line"])
+def test_text_in_a_long_description_is_not_read_as_settings(first: str, description: str) -> None:
     # Taking such a line for a header ended the section early, so the key was added a second time
     # above the project's own, and Godot uses the last one.
-    top = f'; a "comment\n[application]\n\nconfig/description={description}\n'
+    top = f'{first}; a "comment\n[application]\n\nconfig/description={description}\n'
     before = f'{top}config/custom_user_dir_name="theirs"\n\n[debug]\n\nx=1\n'
     after = with_setting(before, "application", "config/custom_user_dir_name", '"ours"')
     assert after == before.replace('"theirs"', '"ours"')
 
 
-@pytest.mark.parametrize("top", ["", "\n"], ids=["header-first", "blank-line-first"])
-def test_a_header_inside_an_earlier_string_is_not_the_section(top: str) -> None:
-    before = top + '[a]\n\ntext="One\n[debug]"\n\n[debug]\n\nx=1\n'
+def test_a_header_inside_an_earlier_string_is_not_the_section() -> None:
+    before = '[a]\n\ntext="One\n[debug]\nTwo"\n\n[debug]\n\nx=1\n'
     assert with_setting(before, "debug", "x", "2") == before.replace("x=1", "x=2")
 
 
