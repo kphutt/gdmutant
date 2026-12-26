@@ -2057,7 +2057,7 @@ def test_main_gut_runner_builds_from_tests_and_godot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # --runner gut builds a GutRunner from --tests (-> test_dir) and --godot, threading no
-    # report_path (no --report-path flag; GUT's own dataclass default, reports/gut_results.xml,
+    # report_path (no --report-path flag; GUT's own dataclass default, reports/gut_results,
     # applies), and must NOT build a GdUnit4Runner. Pins the peer-adapter
     # wiring (ADR-0011).
     path = _gd(tmp_path)
