@@ -74,6 +74,17 @@ def _files(copy: Path, rel: str = "a.gd") -> dict[str, tuple[str, list[Any]]]:
     return {rel: (_SOURCE, generate_mutants(str(copy / rel), _SOURCE))}
 
 
+def test_mark_keeps_a_settings_byte_that_is_not_utf_8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = _copy(tmp_path)
+    settings = copy / "project.godot"
+    settings.write_bytes(b"; caf\xe9\n" + _SETTINGS.encode())
+    patch_run(monkeypatch, marker_mod, _registers([]))
+    GDScriptMarker(godot="my-godot").mark(str(copy), _files(copy))
+    assert settings.read_bytes().startswith(b"; caf\xe9\n")
+
+
 def test_mark_writes_the_marked_source_the_recorder_and_the_autoload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

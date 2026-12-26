@@ -260,13 +260,58 @@ def test_a_named_settings_file_outside_the_copy_is_neither_edited_nor_loaded(
     assert f'{key}=""\n{key}.windows=""\n' in _read(settings)
 
 
-def test_a_named_settings_file_that_is_missing_changes_nothing(tmp_path: Path) -> None:
+def test_a_named_settings_file_that_is_missing_does_not_stop_the_run(tmp_path: Path) -> None:
     # Godot goes on without it, and so must the run.
-    line = 'config/project_settings_override="res://gone.cfg"'
-    settings = _settings(tmp_path, f"{_PLAIN}{line}\n")
+    key = "config/project_settings_override"
+    settings = _settings(tmp_path, f'{_PLAIN}{key}="res://gone.cfg"\n')
     isolate_user_dir(str(settings.parent), "run-w0")
-    assert line in _read(settings)
+    assert f'{key}=""\n' in _read(settings)
     assert not settings.with_name("gone.cfg").exists()
+
+
+def test_a_named_settings_file_behind_a_looping_link_is_not_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Resolving a link that points to itself fails, which must not end the run.
+    key = "config/project_settings_override"
+    settings = _settings(tmp_path, f'{_PLAIN}{key}="res://loop/x.cfg"\n')
+    monkeypatch.setattr(project_settings, "resolve_or_none", lambda path: None)
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert f'{key}=""\n' in _read(settings)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('application/{key}="theirs"\n', 'application/{key}="ours"\n'),
+        ('[application/config]\n{tail}="theirs"\n', '[application/config]\n{tail}="ours"\n'),
+        ('[application]\n"{key}" = "theirs"\n', '[application]\n"{key}"="ours"\n'),
+        ('[ application ] ; mine\n{key}="theirs"\n', '[ application ] ; mine\n{key}="ours"\n'),
+        ("x=1\n[ application ] ; mine\n", 'x=1\n[ application ] ; mine\n{key}="ours"\n'),
+    ],
+    ids=["no-section", "longer-section", "quoted-key", "header-comment", "absent"],
+)
+def test_every_spelling_godot_takes_for_a_setting_is_replaced(before: str, after: str) -> None:
+    names = {"key": "config/custom_user_dir_name", "tail": "custom_user_dir_name"}
+    settings = with_setting(before.format(**names), "application", names["key"], '"ours"')
+    assert settings == after.format(**names)
+
+
+def test_an_unusual_spelling_does_not_reach_a_shared_folder(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_text(
+        'application/config/custom_user_dir_name.linuxbsd="theirs"\n'
+        '[application/config]\nproject_settings_override="res://ci\\\\l.cfg"\nname.web=""\n',
+        encoding="utf-8",
+    )
+    named = settings.with_name("ci") / "l.cfg"
+    named.parent.mkdir()
+    named.write_text("[application]\n" + _THEIRS, encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert "theirs" not in _read(override) + _read(named)
+    assert 'name.web="run-w0"' in _read(override)
+    assert '"res://ci\\\\l.cfg"' in _read(override)
 
 
 def test_a_section_written_twice_is_set_in_both_places() -> None:

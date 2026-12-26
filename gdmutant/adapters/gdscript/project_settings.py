@@ -27,6 +27,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from gdmutant.engine.loop import warn_if_left_behind
+from gdmutant.engine.paths import resolve_or_none, resolved
 
 #: The section and keys that decide where Godot resolves ``user://``.
 _APPLICATION = "application"
@@ -34,11 +35,8 @@ _USE_CUSTOM_USER_DIR = "config/use_custom_user_dir"
 _CUSTOM_USER_DIR_NAME = "config/custom_user_dir_name"
 _PROJECT_NAME = "config/name"
 
-#: The key naming one more settings file, which Godot loads after every other, and its value. A
-#: feature tag can end the key.
-_NAMES_A_FILE = re.compile(
-    r'^[ \t]*(config/project_settings_override(?:\.[^\s=]+)?)[ \t]*=[ \t]*"([^"]*)"', re.MULTILINE
-)
+#: The key naming one more settings file, which Godot loads after every other.
+_NAMES_A_FILE = "config/project_settings_override"
 
 #: Godot's own log, ``user://logs/godot.log``. A mutant that floods it, such as endless recursion
 #: printing an error each time, can fill the disk (`isolate_user_dir`'s `file_logging`).
@@ -55,11 +53,11 @@ _STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*', re.DOTALL)
 #: evidence that `godot_data_path` computed the same location Godot itself used.
 _WORKER_PARENT = "gdmutant"
 
-#: A ``config/name`` that Godot will actually use: the key, then at least one character inside the
-#: quotes. An empty name is the case that matters -- see `isolate_user_dir`. The key
-#: ``config/name_localized`` does not match it, because ``=`` has to follow the name itself.
-_NAMED = re.compile(rf'^[ \t]*{_PROJECT_NAME}[ \t]*=[ \t]*"[^"]', re.MULTILINE)
-_EMPTY_NAME = re.compile(rf'^[ \t]*{_PROJECT_NAME}[ \t]*=[ \t]*""', re.MULTILINE)
+#: A section header, alone on its line but for a comment.
+_HEADER = re.compile(r"\s*\[([^\]]*)\]\s*(?:;.*)?")
+
+#: The start of a value that is a string with something in it, which may go on over more lines.
+_NOT_EMPTY = re.compile(r'\s*&?"(?!")')
 
 #: The file beside a worker's ``user://`` whose operating-system lock says its run is alive:
 #: ``gdmutant/<token>.lock`` for ``gdmutant/<token>``. Beside it, never inside, so no test sees it.
@@ -97,43 +95,57 @@ def _inside_strings(settings: str) -> set[int]:
     return inside
 
 
-def _with_overrides(settings: str, key: str) -> list[str]:
+def _assignments(settings: str) -> list[tuple[int, str, str]]:
+    """Each line of `settings` that sets something: its index, the full name and the value.
+
+    The full name is the section, a slash and the key, as Godot joins them. Godot drops spaces and
+    quotes around a key, and lets the section hold part of it or be left out, so every spelling of
+    one setting comes back under one name."""
+    text = _inside_strings(settings)
+    section = ""
+    found = []
+    for index, line in enumerate(settings.split("\n")):
+        if index in text:
+            continue
+        if header := _HEADER.fullmatch(line):
+            section = header[1].strip()
+            continue
+        key, equals, value = line.partition("=")
+        if equals:
+            name = re.sub(r'[\s"]', "", key)
+            found.append((index, f"{section}/{name}" if section else name, value))
+    return found
+
+
+def _with_overrides(settings: str, section: str, key: str) -> list[str]:
     """`key` and each feature-tag override of it (``.pc``, ``.windows``, ...) `settings` holds.
     Godot uses the first matching override and not the plain key, so a caller sets every one."""
-    tagged = re.findall(rf"^[ \t]*({re.escape(key)}\.[^\s=]+)[ \t]*=", settings, re.MULTILINE)
-    return sorted({key, *tagged})
+    plain = f"{section}/{key}"
+    names = {name for _, name, _ in _assignments(settings) if name.startswith(f"{plain}.")}
+    return sorted({key, *(name.removeprefix(f"{section}/") for name in names)})
 
 
 def with_setting(settings: str, section: str, key: str, value: str) -> str:
     """`settings` (a project.godot) with ``key=value`` set first in ``[section]``.
 
     First in the section, because the one caller that cares about position needs it: an autoload
-    registered first is freed last. A key already in that section is replaced where it stands, each
-    time it stands there: a section may be written twice, and Godot uses the last value. A section
-    that is not there at all is added at the end.
+    registered first is freed last. A setting the file already has is replaced where it stands,
+    each time it stands there and however it is spelled (`_assignments`), because Godot uses the
+    last value. A section that is not there at all is added at the end.
     """
-    entry = f"{key}={value}"
     lines = settings.split("\n")
-    header = f"[{section}]"
+    places = [index for index, name, _ in _assignments(settings) if name == f"{section}/{key}"]
+    for index in places:
+        lines[index] = f"{lines[index].partition('=')[0].strip()}={value}"
+    if places:
+        return "\n".join(lines)
     text = _inside_strings(settings)
-    start = None
-    inside = replaced = False
     for index, line in enumerate(lines):
-        if index in text:
-            continue
-        if line.strip() == header:
-            start = index if start is None else start
-            inside = True
-        elif line.startswith("["):
-            inside = False
-        elif inside and line.split("=", 1)[0].strip() == key:
-            lines[index] = entry
-            replaced = True
-    if start is None:
-        return settings.rstrip("\n") + f"\n\n{header}\n\n{entry}\n"
-    if not replaced:
-        lines.insert(start + 1, entry)
-    return "\n".join(lines)
+        header = _HEADER.fullmatch(line)
+        if header and header[1].strip() == section and index not in text:
+            lines.insert(index + 1, f"{key}={value}")
+            return "\n".join(lines)
+    return settings.rstrip("\n") + f"\n\n[{section}]\n\n{key}={value}\n"
 
 
 def worker_user_dir_name(token: str) -> str:
@@ -218,7 +230,7 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     _hold(token)
     sweep_dead_user_dirs()
     try:
-        for file in _settings_files(Path(copy_dir).resolve()):
+        for file in _settings_files(Path(copy_dir)):
             _write_isolation(file, token, file_logging)
     except BaseException:
         _let_go(token, delete=True)  # the engine releases only a copy that was isolated
@@ -230,27 +242,37 @@ def _settings_files(copy: Path) -> list[Path]:
     ``override.cfg``, then one that ``config/project_settings_override`` in either of them names.
 
     A named file outside the copy is the user's own, so it is not listed and must not be edited.
-    The key naming it is emptied instead, or it would send every worker to one folder again."""
+    The key naming it is emptied instead, or it would send every worker to one folder again. So is
+    a key whose file is not found, which Godot skips anyway, in case Godot reads the path another
+    way."""
     files = [file for file in (copy / "project.godot", copy / "override.cfg") if file.is_file()]
     for file in tuple(files):
-        text = _read(file)
-        for key, value in _NAMES_A_FILE.findall(text):
-            named = (copy / value.removeprefix("res://")).resolve()
-            if not named.is_relative_to(copy):
-                text = with_setting(text, _APPLICATION, key, '""')
-            elif named.is_file():
+        text = read_settings(file)
+        naming = _with_overrides(text, _APPLICATION, _NAMES_A_FILE)
+        for _, name, value in _assignments(text):
+            key = name.removeprefix(f"{_APPLICATION}/")
+            if key not in naming:
+                continue
+            # Godot takes a backslash, written twice in a string, for a slash.
+            path = value.strip().strip('"').replace("\\\\", "/").removeprefix("res://")
+            named = resolve_or_none(copy / path)
+            if named and named.is_file() and named.is_relative_to(resolved(copy)):
                 files.append(named)
-        _write(file, text)
+            else:
+                text = with_setting(text, _APPLICATION, key, '""')
+        write_settings(file, text)
     return files
 
 
-def _read(settings: Path) -> str:
+def read_settings(settings: Path) -> str:
     """The text of `settings`. A byte that is not UTF-8, as an older editor can leave in a comment,
-    comes back unchanged from `_write`: Godot reads such a file, so it must not end the run."""
+    comes back unchanged from `write_settings`: Godot reads such a file, so it must not end the
+    run."""
     return settings.read_text(encoding="utf-8", errors="surrogateescape")
 
 
-def _write(settings: Path, text: str) -> None:
+def write_settings(settings: Path, text: str) -> None:
+    """Write `text`, from `read_settings`, with line feeds only."""
     settings.write_text(text, encoding="utf-8", errors="surrogateescape", newline="")
 
 
@@ -265,22 +287,24 @@ def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
     # Windows turns a file this function changed two lines of into a file with every line
     # changed. Godot reads either ending and the copy is deleted when the worker finishes, so
     # LF here is a safe answer rather than a preserved one -- `scripts/rehearse_release.py` is
-    # where preserving matters, because it edits the repository's own files. `marker_run.py`'s
-    # settings write is the other half of this pair and behaves identically, for the same
-    # reason. `tests/test_project_settings.py` pins it.
-    text = _read(settings)
-    for key in _with_overrides(text, _USE_CUSTOM_USER_DIR):
+    # where preserving matters, because it edits the repository's own files. `marker_run.py`
+    # uses the same pair, `read_settings` and `write_settings`.
+    # `tests/test_project_settings.py` pins it.
+    text = read_settings(settings)
+    for key in _with_overrides(text, _APPLICATION, _USE_CUSTOM_USER_DIR):
         text = with_setting(text, _APPLICATION, key, "true")
-    for key in _with_overrides(text, _CUSTOM_USER_DIR_NAME):
+    for key in _with_overrides(text, _APPLICATION, _CUSTOM_USER_DIR_NAME):
         text = with_setting(text, _APPLICATION, key, f'"{worker_user_dir_name(token)}"')
     # A later file without a name leaves the project's own name standing. An empty one clears it.
-    unnamed = settings.name == "project.godot" and not _NAMED.search(text)
-    if unnamed or _EMPTY_NAME.search(text):
-        text = with_setting(text, _APPLICATION, _PROJECT_NAME, f'"{token}"')
+    values = {name.removeprefix(f"{_APPLICATION}/"): value for _, name, value in _assignments(text)}
+    for key in _with_overrides(text, _APPLICATION, _PROJECT_NAME):
+        absent = "" if settings.name == "project.godot" else '"kept"'
+        if not _NOT_EMPTY.match(values.get(key, absent)):
+            text = with_setting(text, _APPLICATION, key, f'"{token}"')
     if not file_logging:  # the log is deleted with the worker's user:// anyway
-        for key in sorted({f"{_FILE_LOGGING}.pc", *_with_overrides(text, _FILE_LOGGING)}):
+        for key in sorted({f"{_FILE_LOGGING}.pc", *_with_overrides(text, _DEBUG, _FILE_LOGGING)}):
             text = with_setting(text, _DEBUG, key, "false")
-    _write(settings, text)
+    write_settings(settings, text)
 
 
 def release_user_dir(token: str) -> None:

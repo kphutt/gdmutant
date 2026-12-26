@@ -42,7 +42,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gdmutant.adapters.gdscript.markers import MARKER_AUTOLOAD, place_markers
-from gdmutant.adapters.gdscript.project_settings import with_setting
+from gdmutant.adapters.gdscript.project_settings import (
+    read_settings,
+    with_setting,
+    write_settings,
+)
 from gdmutant.engine.coverage import MarkedCopy
 from gdmutant.engine.mutants import Mutant
 from gdmutant.engine.paths import resolved
@@ -179,11 +183,7 @@ class GDScriptMarker:
         recorder.mkdir()
         (recorder / "marks.gd").write_text(_RECORDER_SOURCE, encoding="utf-8", newline="")
         (recorder / "writer.gd").write_text(_WRITER_SOURCE, encoding="utf-8", newline="")
-        settings.write_text(
-            _prepared_settings(settings.read_text(encoding="utf-8")),
-            encoding="utf-8",
-            newline="",
-        )
+        write_settings(settings, _prepared_settings(read_settings(settings)))
         self._register(copy)
         return MarkedCopy(
             hits_path=str(copy / HITS_FILE), placements=placements, recorder_dir=RECORDER_DIR
@@ -225,7 +225,7 @@ def _refuse_taken_names(copy: Path, settings: Path) -> None:
             f"the project already has a {RECORDER_DIR}/ directory, which coverage analysis needs "
             "for its recorder. Rename it to use coverage analysis"
         )
-    text = settings.read_text(encoding="utf-8")
+    text = read_settings(settings)
     for name in (MARKER_AUTOLOAD, WRITER_AUTOLOAD):
         # A key at the start of its line. A commented-out entry starts with `;`, so it is not one.
         if re.search(rf"^[ \t]*{name}[ \t]*=", text, re.MULTILINE):
