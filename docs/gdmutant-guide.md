@@ -490,6 +490,8 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
   first. Every clean-run rule above applies to both, plus two more: at least one test
   file must open a window, and the number of test files that opened one must match the number the
   run's own report names. A hook that never fires would otherwise make every line look unreached.
+- With GUT, both passes run your project's own pre-run hook too, the `pre_run_script` in
+  `res://.gutconfig.json`. If the hook doesn't load, or errors, the run stops and names it.
 - A line is only run against a chosen few test files when both passes credit it to exactly the same
   ones. A line reached while no test file was running (code that runs when a script loads, a timer
   that fires after the suite's summary), and a line the two passes credit differently, both run the

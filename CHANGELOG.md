@@ -24,6 +24,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
+  Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
+  mutants, so its score can change.
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
 - The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
@@ -38,9 +41,10 @@ All notable changes to gdmutant are recorded here. The format follows
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
-- Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
-  Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
-  mutants, so its score can change.
+- With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
+  `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
+  Before, that recording left the hook out, so a line only the hook reaches could read as `no
+  coverage`. A hook that fails to load or errors stops the run, and the error names it.
 
 ## [0.1.13] - 2026-12-23
 
