@@ -230,8 +230,9 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
-        run: uv lock --upgrade-package gdtoolkit==4.8.0 && uv sync --frozen
+        run: uv sync --frozen
 
       - name: Lint (ruff)
         # Force bash: this is the only multi-command step, and GitHub's default Windows shell
@@ -418,8 +419,9 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
-        run: uv lock --upgrade-package gdtoolkit==4.8.0 && uv sync --frozen
+        run: uv sync --frozen
 
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
@@ -629,8 +631,9 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
-        run: uv lock --upgrade-package gdtoolkit==4.8.0 && uv sync --frozen
+        run: uv sync --frozen
 
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
@@ -718,8 +721,9 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
-        run: uv lock --upgrade-package gdtoolkit==4.8.0 && uv sync --frozen
+        run: uv sync --frozen
 
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
