@@ -38,6 +38,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
+- A file that mixes line endings now gets back each one it had. Before, a run left every line ending
+  in CRLF, and tested the mutants that way too.
 
 ## [0.1.13] - 2026-12-23
 
