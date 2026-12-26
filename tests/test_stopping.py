@@ -86,11 +86,11 @@ def test_an_interrupt_inside_the_restore_still_restores(
 ) -> None:
     write, writes = loop._write_source, []
 
-    def interrupted(target: Path, body: str, eol: str) -> None:
+    def interrupted(target: Path, body: str) -> None:
         writes.append(body)
         if 2 <= len(writes) < 2 + times:  # the first mutant's restore, and each new try
             raise KeyboardInterrupt
-        write(target, body, eol)
+        write(target, body)
 
     monkeypatch.setattr(loop, "_write_source", interrupted)
     runner = StoppedMidSuite(signal.SIGINT, [b"", b""])  # past the call that raises a signal
