@@ -2125,11 +2125,13 @@ def test_a_file_that_mixes_line_endings_gets_each_one_back(tmp_path: Path) -> No
 
 
 def test_a_mutant_that_deletes_lines_keeps_the_endings_of_the_others() -> None:
-    source = "one\ntwo(\n\t2)\nthree\nfour"
-    endings = ["\r\n", "\r", "\n", "\r\n"]
-    mutant = "one\npass\nthree\nfour"
-    assert _with_endings(mutant, source, endings) == "one\r\npass\nthree\r\nfour"
-    assert _with_endings("one\ntwo(", source, endings) == "one\r\ntwo("  # the end is gone
+    # The two `k` lines are alike on purpose: a line that happens to match again after the deleted
+    # part must not count as part of the unchanged start.
+    source = "a\nb\nx(\n\t2)\nk\nk\nend"
+    endings = ["\r\n", "\n", "\r", "\r\n", "\n", "\r"]
+    mutant = "a\nb\npass\nk\nk\nend"
+    assert _with_endings(mutant, source, endings) == "a\r\nb\npass\r\nk\nk\rend"
+    assert _with_endings("a\nb\nx(", source, endings) == "a\r\nb\nx("  # the end is gone
 
 
 def test_a_mutant_that_adds_a_line_gets_one_kind_of_ending() -> None:
