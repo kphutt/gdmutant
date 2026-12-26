@@ -669,10 +669,16 @@ def _matches_glob(path: str, patterns: list[str]) -> bool:
     """True if `path` matches any of `patterns` (`fnmatch` — ``*`` spans ``/``, so ``*.gd`` matches
     everything and ``*/vendor/*`` any file under a ``vendor`` dir). Each pattern is tried against
     both the full path and the bare filename, so ``foo.gd`` skips that file anywhere without needing
-    the leading directories. The path is also tried with a slash in front: scanning ``.`` gives
-    ``vendor/lib.gd``, which ``*/vendor/*`` would otherwise miss."""
-    forms = (path, f"/{path}", Path(path).name)
-    return any(fnmatch.fnmatch(form, pattern) for form in forms for pattern in patterns)
+    the leading directories. A pattern that starts with ``*`` is also tried with a slash in front of
+    the path: scanning ``.`` gives ``vendor/lib.gd``, which ``*/vendor/*`` would otherwise miss.
+    Only such a pattern, because the added slash would also match ``[!g]`` in ``[!g]*/*``."""
+    name = Path(path).name
+    return any(
+        fnmatch.fnmatch(path, pattern)
+        or fnmatch.fnmatch(name, pattern)
+        or (pattern.startswith("*") and fnmatch.fnmatch(f"/{path}", pattern))
+        for pattern in patterns
+    )
 
 
 def _expand_sources(paths: list[str], exclude: list[str] | None = None) -> list[str] | None:

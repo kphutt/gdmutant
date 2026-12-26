@@ -2577,6 +2577,7 @@ def test_expand_sources_exclude_glob_drops_matching_files_and_notes_count(
         ("my_vendor/lib.gd", "*/vendor/*", False),
         ("game/vendor/lib.gd", "vendor/*", False),
         ("game/lib.gd", "lib.gd", True),
+        ("game/lib.gd", "[!g]*/*", False),  # the slash we add is itself not a `g`
     ],
 )
 def test_an_exclude_glob_finds_a_folder_at_any_depth(
