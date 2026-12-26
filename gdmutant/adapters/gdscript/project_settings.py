@@ -43,8 +43,9 @@ _NAMES_A_FILE = "config/project_settings_override"
 _DEBUG = "debug"
 _FILE_LOGGING = "file_logging/enable_file_logging"
 
-#: A quoted string, which may span lines, or a comment, whose quotes open nothing.
-_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*', re.DOTALL)
+#: What decides where a value ends: a quoted string, which may span lines, a comment, whose quotes
+#: and brackets open nothing, a bracket or a line feed.
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*|[][(){}\n]', re.DOTALL)
 
 #: Every isolated worker directory is nested under this one name inside the machine's data
 #: directory, rather than scattered beside the user's own Godot projects. It is what makes the
@@ -58,6 +59,9 @@ _HEADER = re.compile(r"\s*\[([^\]]*)\]\s*(?:;.*)?")
 
 #: The start of a value that is a string with something in it, which may go on over more lines.
 _NOT_EMPTY = re.compile(r'\s*&?"(?!")')
+
+#: A value that is one string, whatever follows it, such as a comment.
+_STRING = re.compile(r'\s*&?"((?:[^"\\]|\\.)*)"')
 
 #: The file beside a worker's ``user://`` whose operating-system lock says its run is alive:
 #: ``gdmutant/<token>.lock`` for ``gdmutant/<token>``. Beside it, never inside, so no test sees it.
@@ -85,13 +89,20 @@ class _NoLocking(Exception):
     another run holds. Not an `OSError`, so no handler meant for a busy or missing file eats it."""
 
 
-def _inside_strings(settings: str) -> set[int]:
-    """The index of each line of `settings` that starts inside a quoted string, such as the later
-    lines of a project description. Such a line is text, even if it looks like a header or a key."""
+def _inside_values(settings: str) -> set[int]:
+    """The index of each line of `settings` that starts inside a value, such as the later lines of a
+    project description or of an array. Such a line is no header or key, whatever it looks like."""
     inside: set[int] = set()
-    for match in _STRING_OR_COMMENT.finditer(settings):
-        first = settings.count("\n", 0, match.start())
-        inside.update(range(first + 1, first + 1 + match.group().count("\n")))
+    line = depth = 0
+    for token in _TOKEN.findall(settings):
+        if token in ("[", "(", "{"):
+            depth += 1
+        elif token in ("]", ")", "}"):
+            depth -= 1
+        first = line + 1
+        line += token.count("\n")
+        if depth > 0 or token != "\n":
+            inside.update(range(first, line + 1))
     return inside
 
 
@@ -101,7 +112,7 @@ def _assignments(settings: str) -> list[tuple[int, str, str]]:
     The full name is the section, a slash and the key, as Godot joins them. Godot drops spaces and
     quotes around a key, and lets the section hold part of it or be left out, so every spelling of
     one setting comes back under one name."""
-    text = _inside_strings(settings)
+    text = _inside_values(settings)
     section = ""
     found = []
     for index, line in enumerate(settings.split("\n")):
@@ -139,7 +150,7 @@ def with_setting(settings: str, section: str, key: str, value: str) -> str:
         lines[index] = f"{lines[index].partition('=')[0].strip()}={value}"
     if places:
         return "\n".join(lines)
-    text = _inside_strings(settings)
+    text = _inside_values(settings)
     for index, line in enumerate(lines):
         header = _HEADER.fullmatch(line)
         if header and header[1].strip() == section and index not in text:
@@ -254,7 +265,8 @@ def _settings_files(copy: Path) -> list[Path]:
             if key not in naming:
                 continue
             # Godot takes a backslash, written twice in a string, for a slash.
-            path = value.strip().strip('"').replace("\\\\", "/").removeprefix("res://")
+            string = _STRING.match(value)
+            path = string[1].replace("\\\\", "/").removeprefix("res://") if string else ""
             named = resolve_or_none(copy / path)
             if named and named.is_file() and named.is_relative_to(resolved(copy)):
                 files.append(named)

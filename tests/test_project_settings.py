@@ -227,13 +227,15 @@ def test_an_override_file_that_is_not_utf_8_keeps_its_bytes(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("named_in", ["project.godot", "override.cfg"])
 @pytest.mark.parametrize("key", ["", ".windows"])
-@pytest.mark.parametrize("value", ["res://ci/test.cfg", "ci/test.cfg"])
+@pytest.mark.parametrize(
+    "value", ['"res://ci/test.cfg"', '"ci/test.cfg"', '"ci/test.cfg" ; "mine"', '&"ci/test.cfg"']
+)
 def test_a_settings_file_the_project_names_is_overruled(
     tmp_path: Path, named_in: str, key: str, value: str
 ) -> None:
     # Godot loads the file this key names after every other one.
     settings = _settings(tmp_path)
-    line = f'config/project_settings_override{key}="{value}"\n'
+    line = f"config/project_settings_override{key}={value}\n"
     settings.with_name("override.cfg").write_text("[application]\n", encoding="utf-8")
     with settings.with_name(named_in).open("a", encoding="utf-8") as file:
         file.write(f"\n[application]\n{line}")
@@ -288,8 +290,18 @@ def test_a_named_settings_file_behind_a_looping_link_is_not_loaded(
         ('[application]\n"{key}" = "theirs"\n', '[application]\n"{key}"="ours"\n'),
         ('[ application ] ; mine\n{key}="theirs"\n', '[ application ] ; mine\n{key}="ours"\n'),
         ("x=1\n[ application ] ; mine\n", 'x=1\n[ application ] ; mine\n{key}="ours"\n'),
+        *(
+            (
+                f'[application]\nx={opens}\n["a"]\n{closes}\n' + '{key}="theirs"\n',
+                f'[application]\nx={opens}\n["a"]\n{closes}\n' + '{key}="ours"\n',
+            )
+            for opens, closes in (("[", "]"), ("Array(", ")"), ("{{", "}}"))
+        ),
     ],
-    ids=["no-section", "longer-section", "quoted-key", "header-comment", "absent"],
+    ids=[
+        *("no-section", "longer-section", "quoted-key", "header-comment", "absent"),
+        *("array", "call", "dictionary"),
+    ],
 )
 def test_every_spelling_godot_takes_for_a_setting_is_replaced(before: str, after: str) -> None:
     names = {"key": "config/custom_user_dir_name", "tail": "custom_user_dir_name"}
