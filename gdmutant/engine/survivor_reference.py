@@ -45,7 +45,7 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
     "boolean": (
         (
             "The change",
-            "gdmutant swapped `and` ↔ `or`.",
+            "gdmutant swapped `and` ↔ `or` (or `&&` ↔ `||`).",
         ),
         (
             "Why it survived",
@@ -139,7 +139,7 @@ SURVIVOR_REFERENCE: dict[str, tuple[tuple[str, str], ...]] = {
     "logical-not": (
         (
             "The change",
-            "gdmutant removed a `not`, inverting a condition.",
+            "gdmutant removed a `not` (or `!`), inverting a condition.",
         ),
         (
             "Why it survived",
