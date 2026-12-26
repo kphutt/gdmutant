@@ -226,10 +226,11 @@ runs:
         import sys
 
         project = os.environ["INPUT_PROJECT"]
-        # Default the mutation target to the whole project when `paths` is empty.
-        paths = os.environ.get("INPUT_PATHS", "").strip() or project
+        # Default the mutation target to the whole project when `paths` is empty. Only `paths` is a
+        # list to split: a project path with a space in it is still one path.
+        targets = shlex.split(os.environ.get("INPUT_PATHS", "")) or [project]
 
-        cmd = ["gdmutant", "run", *shlex.split(paths)]
+        cmd = ["gdmutant", "run", *targets]
         cmd += ["--project", project]
         cmd += ["--runner", os.environ["INPUT_RUNNER"]]
         if os.environ.get("INPUT_TESTS", "").strip():

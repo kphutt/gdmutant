@@ -108,6 +108,19 @@ def test_minimal_inputs_default_to_the_whole_project(monkeypatch: pytest.MonkeyP
     ]
 
 
+@pytest.mark.parametrize("paths", ["", "  "])
+def test_a_project_path_with_a_space_stays_one_target(
+    monkeypatch: pytest.MonkeyPatch, paths: str
+) -> None:
+    cmd, _ = _assemble(monkeypatch, INPUT_PROJECT="My Game", INPUT_PATHS=paths)
+    assert cmd[:5] == ["gdmutant", "run", "My Game", "--project", "My Game"]
+
+
+def test_paths_are_split_on_spaces_unless_quoted(monkeypatch: pytest.MonkeyPatch) -> None:
+    cmd, _ = _assemble(monkeypatch, INPUT_PROJECT="My Game", INPUT_PATHS="a.gd 'My Game/src'")
+    assert cmd[:5] == ["gdmutant", "run", "a.gd", "My Game/src", "--project"]
+
+
 def test_command_input_adds_the_command_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     cmd, code = _assemble(
         monkeypatch,
