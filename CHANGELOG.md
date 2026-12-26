@@ -41,13 +41,16 @@ All notable changes to gdmutant are recorded here. The format follows
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
+- A file that mixes line endings now gets back each one it had. Before, a run left every line ending
+  in CRLF, and tested the mutants that way too.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
 - With `--jobs`, each worker now gets its own save folder (`user://`) even when your project names one
   for a single platform, such as `config/custom_user_dir_name.windows`. Before, the workers shared
   that folder, so tests that write files there could break each other. A name set in `override.cfg`,
-  or below a project description with a line that starts with `[`, had the same effect.
+  in the file that `config/project_settings_override` names, or below a project description with a
+  line that starts with `[`, had the same effect.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the

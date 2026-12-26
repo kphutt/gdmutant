@@ -34,6 +34,12 @@ _USE_CUSTOM_USER_DIR = "config/use_custom_user_dir"
 _CUSTOM_USER_DIR_NAME = "config/custom_user_dir_name"
 _PROJECT_NAME = "config/name"
 
+#: The key naming one more settings file, which Godot loads after every other, and its value. A
+#: feature tag can end the key.
+_NAMES_A_FILE = re.compile(
+    r'^[ \t]*(config/project_settings_override(?:\.[^\s=]+)?)[ \t]*=[ \t]*"([^"]*)"', re.MULTILINE
+)
+
 #: Godot's own log, ``user://logs/godot.log``. A mutant that floods it, such as endless recursion
 #: printing an error each time, can fill the disk (`isolate_user_dir`'s `file_logging`).
 _DEBUG = "debug"
@@ -53,6 +59,7 @@ _WORKER_PARENT = "gdmutant"
 #: quotes. An empty name is the case that matters -- see `isolate_user_dir`. The key
 #: ``config/name_localized`` does not match it, because ``=`` has to follow the name itself.
 _NAMED = re.compile(rf'^[ \t]*{_PROJECT_NAME}[ \t]*=[ \t]*"[^"]', re.MULTILINE)
+_EMPTY_NAME = re.compile(rf'^[ \t]*{_PROJECT_NAME}[ \t]*=[ \t]*""', re.MULTILINE)
 
 #: The file beside a worker's ``user://`` whose operating-system lock says its run is alive:
 #: ``gdmutant/<token>.lock`` for ``gdmutant/<token>``. Beside it, never inside, so no test sees it.
@@ -101,28 +108,31 @@ def with_setting(settings: str, section: str, key: str, value: str) -> str:
     """`settings` (a project.godot) with ``key=value`` set first in ``[section]``.
 
     First in the section, because the one caller that cares about position needs it: an autoload
-    registered first is freed last. A key already in that section is replaced where it stands, and a
-    section that is not there at all is added at the end.
+    registered first is freed last. A key already in that section is replaced where it stands, each
+    time it stands there: a section may be written twice, and Godot uses the last value. A section
+    that is not there at all is added at the end.
     """
     entry = f"{key}={value}"
     lines = settings.split("\n")
     header = f"[{section}]"
     text = _inside_strings(settings)
-    start = next(
-        (index for index, line in enumerate(lines) if line.strip() == header and index not in text),
-        None,
-    )
-    if start is None:
-        return settings.rstrip("\n") + f"\n\n{header}\n\n{entry}\n"
-    for index in range(start + 1, len(lines)):
+    start = None
+    inside = replaced = False
+    for index, line in enumerate(lines):
         if index in text:
             continue
-        if lines[index].startswith("["):
-            break
-        if lines[index].split("=", 1)[0].strip() == key:
+        if line.strip() == header:
+            start = index if start is None else start
+            inside = True
+        elif line.startswith("["):
+            inside = False
+        elif inside and line.split("=", 1)[0].strip() == key:
             lines[index] = entry
-            return "\n".join(lines)
-    lines.insert(start + 1, entry)
+            replaced = True
+    if start is None:
+        return settings.rstrip("\n") + f"\n\n{header}\n\n{entry}\n"
+    if not replaced:
+        lines.insert(start + 1, entry)
     return "\n".join(lines)
 
 
@@ -175,8 +185,8 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     Unless `file_logging` is set, it also turns off Godot's log file, ``user://logs/godot.log``:
     ``[debug] file_logging/enable_file_logging=false``, and every feature-tag override of it.
 
-    Godot reads the copy's ``override.cfg``, if there is one, after ``project.godot``, so all of
-    these but the name are written there too.
+    Godot reads more settings files after ``project.godot``, so the same is written into each one
+    the copy has (`_settings_files`), except a name where the file sets none.
 
     Before any of that, it locks ``gdmutant/<token>.lock`` and keeps the lock until
     `release_user_dir`, then deletes the folders of runs that died holding such a lock
@@ -208,18 +218,45 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     _hold(token)
     sweep_dead_user_dirs()
     try:
-        _write_isolation(settings, token, file_logging)
-        override = settings.with_name("override.cfg")
-        if override.is_file():
-            _write_isolation(override, token, file_logging)
+        for file in _settings_files(Path(copy_dir).resolve()):
+            _write_isolation(file, token, file_logging)
     except BaseException:
         _let_go(token, delete=True)  # the engine releases only a copy that was isolated
         raise
 
 
+def _settings_files(copy: Path) -> list[Path]:
+    """Each settings file Godot loads for the project copy at `copy`: ``project.godot``, then
+    ``override.cfg``, then one that ``config/project_settings_override`` in either of them names.
+
+    A named file outside the copy is the user's own, so it is not listed and must not be edited.
+    The key naming it is emptied instead, or it would send every worker to one folder again."""
+    files = [file for file in (copy / "project.godot", copy / "override.cfg") if file.is_file()]
+    for file in tuple(files):
+        text = _read(file)
+        for key, value in _NAMES_A_FILE.findall(text):
+            named = (copy / value.removeprefix("res://")).resolve()
+            if not named.is_relative_to(copy):
+                text = with_setting(text, _APPLICATION, key, '""')
+            elif named.is_file():
+                files.append(named)
+        _write(file, text)
+    return files
+
+
+def _read(settings: Path) -> str:
+    """The text of `settings`. A byte that is not UTF-8, as an older editor can leave in a comment,
+    comes back unchanged from `_write`: Godot reads such a file, so it must not end the run."""
+    return settings.read_text(encoding="utf-8", errors="surrogateescape")
+
+
+def _write(settings: Path, text: str) -> None:
+    settings.write_text(text, encoding="utf-8", errors="surrogateescape", newline="")
+
+
 def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
-    """Write `isolate_user_dir`'s settings into the ``project.godot`` or ``override.cfg`` at
-    `settings`."""
+    """Write `isolate_user_dir`'s settings into the ``project.godot``, or the file loaded after
+    it, at `settings`."""
     # What this pair of calls actually does, which an earlier version of this comment got
     # wrong: `read_text` reads with universal newlines, so a CRLF `project.godot` arrives here
     # as LF only, and `newline=""` on the write then puts exactly that back. The copy ends up
@@ -231,18 +268,19 @@ def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
     # where preserving matters, because it edits the repository's own files. `marker_run.py`'s
     # settings write is the other half of this pair and behaves identically, for the same
     # reason. `tests/test_project_settings.py` pins it.
-    text = settings.read_text(encoding="utf-8")
+    text = _read(settings)
     for key in _with_overrides(text, _USE_CUSTOM_USER_DIR):
         text = with_setting(text, _APPLICATION, key, "true")
     for key in _with_overrides(text, _CUSTOM_USER_DIR_NAME):
         text = with_setting(text, _APPLICATION, key, f'"{worker_user_dir_name(token)}"')
-    # An override.cfg without a name leaves the project's own name standing.
-    if settings.name == "project.godot" and not _NAMED.search(text):
+    # A later file without a name leaves the project's own name standing. An empty one clears it.
+    unnamed = settings.name == "project.godot" and not _NAMED.search(text)
+    if unnamed or _EMPTY_NAME.search(text):
         text = with_setting(text, _APPLICATION, _PROJECT_NAME, f'"{token}"')
     if not file_logging:  # the log is deleted with the worker's user:// anyway
         for key in sorted({f"{_FILE_LOGGING}.pc", *_with_overrides(text, _FILE_LOGGING)}):
             text = with_setting(text, _DEBUG, key, "false")
-    settings.write_text(text, encoding="utf-8", newline="")
+    _write(settings, text)
 
 
 def release_user_dir(token: str) -> None:
