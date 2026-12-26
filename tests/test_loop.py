@@ -337,6 +337,29 @@ def test_a_zero_test_baseline_is_refused(tmp_path: Path) -> None:
     assert Path(path).read_text(encoding="utf-8") == src
 
 
+def test_a_baseline_whose_tests_were_all_skipped_is_refused(tmp_path: Path) -> None:
+    # Such a suite reports no failure, so without this every mutant came back as a survivor.
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    runner = ScriptedRunner([SuiteResult(tests=4, failures=0, errors=0, skipped=4)])
+    with pytest.raises(BaselineFailed) as refused:
+        run(str(tmp_path), path, src, runner)
+    assert str(refused.value) == (
+        f"every test in the unmutated (baseline) suite for {str(tmp_path)!r} was skipped. Nothing "
+        "was checked, so every mutant would come back SURVIVED. Tests that need a window often "
+        "skip themselves when there is none, so point gdmutant at tests that run without one."
+    )
+
+
+def test_one_test_that_was_not_skipped_makes_a_baseline(tmp_path: Path) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    baseline = SuiteResult(tests=4, failures=0, errors=0, skipped=3)
+    killed = SuiteResult(tests=4, failures=1, errors=0, skipped=3)
+    result = run(str(tmp_path), path, src, ScriptedRunner([baseline, killed]))
+    assert result.killed == 1
+
+
 def test_the_zero_test_baseline_guard_is_language_neutral(tmp_path: Path) -> None:
     # It lives in the engine (NF-3), so its message must describe the CONDITION and never a
     # framework: naming GdUnit4/GUT/-gdir here would be a GDScript assumption in engine/, and the

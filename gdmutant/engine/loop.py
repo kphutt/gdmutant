@@ -1329,6 +1329,17 @@ def _run_baseline(
             "check that the runner is pointed at your tests (--tests, or --command for a "
             f"custom harness) and that the suite runs on its own.{second}{where}"
         )
+    # The same lie by another road: tests that all skip themselves, as a suite does that needs a
+    # window and finds itself headless, also report no failure. Only the baseline is judged: a
+    # mutant's run may hold only the test files that reach it, and if those skip every test, no test
+    # catches that mutant and it is a true survivor.
+    if any(run.skipped >= run.tests for run in runs):
+        raise BaselineFailed(
+            f"every test in the unmutated (baseline) suite for {project_dir!r} was skipped. "
+            "Nothing was checked, so every mutant would come back SURVIVED. Tests that need a "
+            "window often skip themselves when there is none, so point gdmutant at tests that run "
+            f"without one.{where}"
+        )
     _warn_uncompiled([file for file in uncompiled if file not in mutated])
     return Baseline(
         tests=baseline.tests,

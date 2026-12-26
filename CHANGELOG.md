@@ -35,6 +35,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
+- gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
+  survivor, though no test had checked anything. Tests that need a window can skip themselves this
+  way, because gdmutant runs Godot without one.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
