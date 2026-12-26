@@ -2568,6 +2568,24 @@ def test_expand_sources_exclude_glob_drops_matching_files_and_notes_count(
     assert "excluded 1 file(s) matching --exclude" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("path", "pattern", "matches"),
+    [
+        ("vendor/lib.gd", "*/vendor/*", True),  # scanning `.` puts nothing before the folder
+        ("vendor/lib.gd", "vendor/*", True),
+        ("game/vendor/lib.gd", "*/vendor/*", True),
+        ("my_vendor/lib.gd", "*/vendor/*", False),
+        ("game/vendor/lib.gd", "vendor/*", False),
+        ("game/lib.gd", "lib.gd", True),
+        ("game/lib.gd", "[!g]*/*", False),  # the slash we add is itself not a `g`
+    ],
+)
+def test_an_exclude_glob_finds_a_folder_at_any_depth(
+    path: str, pattern: str, matches: bool
+) -> None:
+    assert cli._matches_glob(path, ["other.gd", pattern]) is matches
+
+
 def test_expand_sources_exclude_does_not_touch_explicitly_named_files(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
