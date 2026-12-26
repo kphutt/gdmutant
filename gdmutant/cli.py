@@ -165,7 +165,8 @@ def _load_gdscript(source_path: str) -> str | None:
     """Read and validate a `.gd` source. Prints an error and returns None (the caller exits 2) if it
     can't be read or doesn't parse — never leaks an OSError or a lark traceback."""
     try:
-        source = Path(source_path).read_text(encoding="utf-8")
+        # Godot skips a byte-order mark at the start of a script, so `utf-8-sig` does here too.
+        source = Path(source_path).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as error:
         # UnicodeDecodeError is a ValueError, not an OSError — catch it so a non-UTF-8 .gd file
         # exits gracefully instead of crashing.
@@ -896,7 +897,7 @@ def _drop_unparseable(files: list[str]) -> tuple[list[str], list[str]]:
     bad: list[str] = []
     for candidate in files:
         try:
-            source = Path(candidate).read_text(encoding="utf-8")
+            source = Path(candidate).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):
             bad.append(candidate)
             continue

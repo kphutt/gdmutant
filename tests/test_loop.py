@@ -42,6 +42,7 @@ from gdmutant.engine.loop import (
     _baseline_budget,
     _baseline_needs_isolation,
     _budget_note,
+    _byte_order_mark,
     _evaluate,
     _Evaluation,
     _FileCoverage,
@@ -2122,6 +2123,28 @@ def test_a_file_that_mixes_line_endings_gets_each_one_back(tmp_path: Path) -> No
 
     assert path.read_bytes() == before
     assert before.replace(b"a > b", b"a >= b") in seen
+
+
+def test_a_byte_order_mark_is_kept_in_every_mutant_and_after_the_run(tmp_path: Path) -> None:
+    path = tmp_path / "marked.gd"
+    before = b"\xef\xbb\xbffunc f(a, b) -> bool:\r\n\treturn a > b\r\n"
+    path.write_bytes(before)
+    source = path.read_text(encoding="utf-8-sig")  # what the CLI hands over
+    seen: list[bytes] = []
+
+    class Reads(MarkerRunner):
+        def run(self, project_dir: str, *, timeout: float | None = None) -> SuiteResult:
+            seen.append(path.read_bytes())
+            return super().run(project_dir, timeout=timeout)
+
+    run(str(tmp_path), str(path), source, Reads(str(path), "a >= b"))
+
+    assert path.read_bytes() == before
+    assert before.replace(b"a > b", b"a >= b") in seen
+
+
+def test_a_file_that_cannot_be_read_has_no_byte_order_mark() -> None:
+    assert _byte_order_mark(Path("no", "such", "file.gd")) == ""
 
 
 def test_a_mutant_with_another_line_count_gets_one_kind_of_ending() -> None:

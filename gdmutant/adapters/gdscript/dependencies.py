@@ -119,7 +119,7 @@ class ScriptWalk:
     def _tree(self, path: Path) -> Tree[Token]:
         if path not in self._trees:
             try:
-                self._trees[path] = _parse(path.read_text(encoding="utf-8", errors="replace"))
+                self._trees[path] = _parse(path.read_text(encoding="utf-8-sig", errors="replace"))
             except (OSError, LarkError) as error:
                 raise _Unresolved from error
         return self._trees[path]
