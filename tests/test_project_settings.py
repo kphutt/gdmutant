@@ -232,8 +232,9 @@ def test_text_in_a_long_description_is_not_read_as_settings(description: str) ->
     assert after == before.replace('"theirs"', '"ours"')
 
 
-def test_a_header_inside_an_earlier_string_is_not_the_section() -> None:
-    before = '[a]\n\ntext="One\n[debug]\nTwo"\n\n[debug]\n\nx=1\n'
+@pytest.mark.parametrize("top", ["", "\n"], ids=["header-first", "blank-line-first"])
+def test_a_header_inside_an_earlier_string_is_not_the_section(top: str) -> None:
+    before = top + '[a]\n\ntext="One\n[debug]"\n\n[debug]\n\nx=1\n'
     assert with_setting(before, "debug", "x", "2") == before.replace("x=1", "x=2")
 
 
