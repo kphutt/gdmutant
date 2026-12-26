@@ -53,6 +53,8 @@ _GUT_CMD_TOOL = "res://addons/gut/gut_cmdln.gd"
 #: cannot load it the way it loads GdUnit4's (`marker_run.WINDOW_HOOK_NAME`, imported above). GUT
 #: runs it itself, named with ``-gpre_run_script``, so it gets a name of its own.
 _GUT_WINDOW_HOOK_NAME = "gut_windows.gd"
+#: The config file GUT reads when its command line names none, and gdmutant never names one.
+_GUT_CONFIG = "res://.gutconfig.json"
 
 #: What GdUnit4 prints, and then exits 0 writing no report, when discovery finds no test suites
 #: under ``-a`` — a wrong ``--tests`` path, or a directory holding no suites (verified live against
@@ -816,6 +818,13 @@ class GutRunner(_GodotJUnitRunner):
         The alternative, injecting a ``before_each`` into every suite of the copy, would collide
         with any suite that already defines one. A hook that never fires is caught out loud by the
         window rules (`engine.coverage.window_problems`), not guessed at.
+
+        GUT takes one pre-run hook, and the command line wins over the project's own
+        ``pre_run_script`` in ``res://.gutconfig.json``. So this hook reads that key and runs the
+        project's hook itself, or the tests would run without what that hook sets up. When it
+        cannot, it stops GUT before the first test, so there is no report and the marker run fails
+        with the hook's name in GUT's output. A hook that errors while it runs prints a
+        ``SCRIPT ERROR`` naming its file, which the marker run already refuses.
         """
         source = f"""extends GutHookScript
 ## gdmutant's GUT file-window hook, in gdmutant's throwaway marked copy of a project only.
@@ -825,6 +834,39 @@ class GutRunner(_GodotJUnitRunner):
 func run() -> void:
 \tgut.start_script.connect(_on_start_script)
 \tgut.end_script.connect(_on_end_script)
+\tawait _run_project_hook()
+
+
+## The project's own pre-run hook, kept so that what it connects to GUT lives as long as the run.
+var _project_hook = null
+
+
+func _run_project_hook() -> void:
+\tvar path := _project_hook_path()
+\tif path == "":
+\t\treturn
+\tvar script = load(path) if ResourceLoader.exists(path) else null
+\tif script is GDScript and script.can_instantiate():
+\t\t_project_hook = script.new()
+\tif not _project_hook is GutHookScript:
+\t\tpush_error("gdmutant could not load the project's GUT pre-run hook " + path)
+\t\tabort()
+\t\treturn
+\t_project_hook.gut = gut
+\tawait _project_hook.run()
+\tif _project_hook.should_abort():
+\t\tpush_error("the project's GUT pre-run hook " + path + " stopped the run")
+\t\tabort()
+
+
+## `pre_run_script` from the config file GUT reads by default, or "" when it names no hook.
+func _project_hook_path() -> String:
+\tif not FileAccess.file_exists("{_GUT_CONFIG}"):
+\t\treturn ""
+\tvar config = JSON.parse_string(FileAccess.get_file_as_string("{_GUT_CONFIG}"))
+\tif not config is Dictionary or config.get("pre_run_script") == null:
+\t\treturn ""
+\treturn str(config["pre_run_script"])
 
 
 func _on_start_script(script_obj) -> void:
