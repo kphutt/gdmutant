@@ -354,6 +354,15 @@ def test_a_baseline_whose_tests_were_all_skipped_is_refused(tmp_path: Path) -> N
     )
 
 
+def test_an_all_skipped_baseline_in_an_isolated_copy_says_it_ran_in_one(tmp_path: Path) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    runner = ScriptedRunner([SuiteResult(tests=4, failures=0, errors=0, skipped=4)])
+    with pytest.raises(BaselineFailed) as refused:
+        run(str(tmp_path), path, src, runner, jobs=2)
+    assert str(refused.value).endswith("that run without one." + _ISOLATED_BASELINE_NOTE)
+
+
 def test_one_test_that_was_not_skipped_makes_a_baseline(tmp_path: Path) -> None:
     src = "func f(a, b) -> bool:\n\treturn a > b\n"
     path = _write(tmp_path, "f.gd", src)
