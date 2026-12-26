@@ -10,8 +10,8 @@ stop.
 
 Real catalog mutants are almost all valid by design, so a check built only from them would pass a
 gate that accepted everything. So these rows deliberately include broken files: a replacement that
-breaks the syntax at every mutation site, the one rejection real code was found to produce
-(`-float(x)` to `+float(x)`), and files that are fine inside one function but broken across the
+breaks the syntax at every mutation site, a catalog mutant gdtoolkit rejects (`-LIMIT` to `+LIMIT`
+in a `match` pattern), and files that are fine inside one function but broken across the
 file, which is what a gate re-parsing only part of the file could miss. The test refuses to pass
 unless it saw rejections.
 
@@ -57,14 +57,15 @@ def reference_accepts(source: str) -> bool:
 #: A replacement that cannot be valid wherever it lands: an opening bracket that never closes.
 _BREAKS = "("
 
-#: Whole-file sources a local re-parse could wrongly accept, plus the one real rejection. Each is
-#: written as (name, original source, a mutant's span as (line, col, end_line, end_col), and its
+#: Whole-file sources a local re-parse could wrongly accept, plus one real rejection. gdtoolkit
+#: 4.8.0 began to accept `+float(x)`, so the real one is in a pattern, which it still rejects. Each
+#: is written as (name, original source, a mutant's span as (line, col, end_line, end_col), and its
 #: replacement), so it goes through `apply_mutant` like any catalog mutant.
 _CROSS_DECLARATION = [
     (
-        "the real rejection: unary minus to unary plus",
-        "func f(x: int) -> float:\n\treturn -float(x)\n",
-        (2, 9, 2, 10),
+        "a real rejection: unary minus to unary plus in a match pattern",
+        "const LIMIT := 3\n\nfunc f(x: int) -> void:\n\tmatch x:\n\t\t-LIMIT:\n\t\t\tpass\n",
+        (5, 3, 5, 4),
         "+",
     ),
     (

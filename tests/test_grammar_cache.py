@@ -132,15 +132,18 @@ def test_two_processes_starting_together_with_no_grammar_cache_both_finish(
 def test_the_grammar_cache_folder_is_the_one_gdtoolkit_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The folder gdmutant makes is exactly the one gdtoolkit looks for, so gdtoolkit skips its
-    own racy create. Checked in-process against gdtoolkit's real `_get_parser`, with the grammar
-    build itself stubbed out."""
+    """The folder gdmutant makes is exactly the one gdtoolkit looks for, so gdtoolkit never makes
+    one in a way that can race: 4.5.0 skips its create, and 4.8.0 asks for the same folder with
+    `exist_ok`. Checked in-process against gdtoolkit's real `_get_parser`, with the grammar build
+    itself stubbed out."""
     monkeypatch.setattr(gdparser, "_cache_dirpath", str(tmp_path / "cache" / "gdtoolkit"))
     adapter.make_grammar_cache_folder()
-    assert (tmp_path / "cache" / "gdtoolkit" / version("gdtoolkit")).is_dir()
+    made = tmp_path / "cache" / "gdtoolkit" / version("gdtoolkit")
+    assert made.is_dir()
 
-    def no_create(*args: object, **kwargs: object) -> None:
-        raise AssertionError(f"gdtoolkit tried to create its cache folder: {args}")
+    def no_create(path: str, exist_ok: bool = False) -> None:
+        assert exist_ok, f"gdtoolkit tried to create its cache folder: {path}"
+        assert Path(path) == made, f"gdtoolkit wants another cache folder: {path}"
 
     module = sys.modules["gdtoolkit.parser.parser"]
     monkeypatch.setattr(module.os, "makedirs", no_create)
