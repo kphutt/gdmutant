@@ -28,7 +28,7 @@ from gdmutant.engine.runner import (
 
 
 def _report(tmp_path: Path) -> Path:
-    path = tmp_path / "reports" / "gut_results.xml"
+    path = tmp_path / "reports" / "gut_results"
     path.parent.mkdir(parents=True)
     return path
 
@@ -48,9 +48,15 @@ def test_command_construction(tmp_path: Path) -> None:
         "-s",
         "res://addons/gut/gut_cmdln.gd",
         "-gdir=res://gut_test",  # GUT's flags are =-joined, not space-separated
-        "-gjunit_xml_file=res://reports/gut_results.xml",  # the JUnit report GUT writes
+        "-gjunit_xml_file=res://reports/gut_results",  # the JUnit report GUT writes
         "-gexit",  # quit when the run finishes (headless CI mode)
     ]
+
+
+def test_the_report_name_gives_gut_no_extension_to_put_a_timestamp_before() -> None:
+    # `junit_xml_timestamp` in a project's .gutconfig.json makes GUT write `<name>_<time>.<ext>`,
+    # by replacing "." + the extension in the whole path. A path with no dot stays as it is.
+    assert "." not in GutRunner().report_path
 
 
 def test_command_resolves_a_relative_project_dir_to_absolute() -> None:
@@ -145,7 +151,7 @@ def test_run_raises_when_no_report_is_written(
     with pytest.raises(RuntimeError, match="GUT wrote no report") as caught:
         GutRunner().run(str(tmp_path))
     assert str(caught.value).startswith(
-        "GUT wrote no report at reports/gut_results.xml. Godot may have failed to run"
+        "GUT wrote no report at reports/gut_results. Godot may have failed to run"
     )
 
 
@@ -357,7 +363,7 @@ def test_run_creates_the_report_directory_when_missing(
     # runs green but fails to export, writing no report -> "wrote no report" on every run. So run()
     # must create the parent dir first. Here the reports/ dir does NOT pre-exist; the mock writes
     # the report (which only succeeds if run() already made the dir), proving the mkdir happened.
-    report = tmp_path / "reports" / "gut_results.xml"
+    report = tmp_path / "reports" / "gut_results"
     assert not report.parent.exists()  # precondition: the dir is missing, as on a fresh checkout
 
     def fake_run(*args: object, **kwargs: object) -> object:

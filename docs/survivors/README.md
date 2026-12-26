@@ -139,7 +139,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 ## Boolean
 
-**The change:** gdmutant swapped `and` ↔ `or`.
+**The change:** gdmutant swapped `and` ↔ `or` (or `&&` ↔ `||`).
 
 **Why it survived:** `and` and `or` return the same result except when the two operands disagree (one true, one false). No test exercised that case, so the connective is unchecked.
 
@@ -179,7 +179,7 @@ Not an operator: [Assert](#assert) · [Enum member](#enum-member)
 
 ## Logical not
 
-**The change:** gdmutant removed a `not`, inverting a condition.
+**The change:** gdmutant removed a `not` (or `!`), inverting a condition.
 
 **Why it survived:** no test checks this branch with the condition both ways, so the inversion changes nothing your tests observe.
 

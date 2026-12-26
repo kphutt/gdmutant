@@ -3406,19 +3406,12 @@ def _with_endings(text: str, source: str, endings: Sequence[str]) -> str:
     Callers hand us source that was read with `read_text`, which turns every ending into LF. A file
     can mix endings, so each line gets its own back: that is what makes "never leave the project
     mutated" true of the bytes, and keeps a string that spans lines as the author wrote it. A mutant
-    that deletes a statement written over several lines loses the endings inside it."""
+    edits within one line (`engine.spans`), so its lines match the source's one for one."""
     lines = text.split("\n")
-    lost = len(endings) - (len(lines) - 1)
-    # The file was unreadable or changed since `source` was read, or a mutant added lines.
-    if len(endings) != source.count("\n") or lost < 0:
+    # The file was unreadable or changed since `source` was read, or the line counts differ.
+    if not len(endings) == source.count("\n") == len(lines) - 1:
         return text.replace("\n", "\r\n" if "\r\n" in endings else "\n")
-    same = 0
-    for ours, theirs in zip(lines[:-1], source.split("\n"), strict=False):
-        if ours != theirs:
-            break
-        same += 1
-    kept = [*endings[:same], *endings[same + lost :], ""]
-    return "".join(line + ending for line, ending in zip(lines, kept, strict=True))
+    return "".join(line + ending for line, ending in zip(lines, [*endings, ""], strict=True))
 
 
 #: How many times to try the final rename before giving up. Windows refuses it while another

@@ -836,9 +836,9 @@ So on a serial run, commit or stash first, or pass `--require-clean`. Treat exit
 inspect the source file rather than only to retry: the message names the path gdmutant could not
 write, and `git checkout -- <path>` puts the original back.
 
-The restore is byte-exact for a file whose lines all end the same way. gdmutant rewrites the file
-with CRLF when the original holds any CRLF at all, and with LF otherwise, so a file that mixes the
-two comes back entirely CRLF.
+The restore is byte-exact, and a file that mixes line endings gets each one back. In 0.1.13 and
+earlier, a file that holds any CRLF comes back entirely CRLF. If the file can't be read, or changes
+after gdmutant reads it, gdmutant writes the whole file with one kind of ending.
 
 ### Output schema (`mutation-testing-elements`, v2)
 
@@ -1154,7 +1154,7 @@ runners as well, but neither is independently tested today.
 |---|---|---|---|
 | `godot-version` | Yes | *(none)* | The Godot version to set up, e.g. `4.7.0`. |
 | `project-path` | No | `./` | The Godot project directory (`--project`). |
-| `paths` | No | the whole project | Source file(s)/directories to mutate, space-separated (gdmutant's positional targets). Excludes `addons/` and test files. |
+| `paths` | No | the whole project | Source file(s)/directories to mutate, space-separated (gdmutant's positional targets). Quote a path that has a space in it. Excludes `addons/` and test files. |
 | `runner` | No | `gdunit4` | Test runner: `gdunit4`, `gut`, or `command` (`--runner`). |
 | `tests` | No | gdmutant's default, `res://test` | The test directory (`--tests`). |
 | `command` | No | *(none)* | The test command, for `runner: command` (`--command`). Required when `runner` is `command`, ignored otherwise. |

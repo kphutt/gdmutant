@@ -2147,19 +2147,10 @@ def test_a_file_that_cannot_be_read_has_no_byte_order_mark() -> None:
     assert _byte_order_mark(Path("no", "such", "file.gd")) == ""
 
 
-def test_a_mutant_that_deletes_lines_keeps_the_endings_of_the_others() -> None:
-    # The two `k` lines are alike on purpose: a line that happens to match again after the deleted
-    # part must not count as part of the unchanged start.
-    source = "a\nb\nx(\n\t2)\nk\nk\nend"
-    endings = ["\r\n", "\n", "\r", "\r\n", "\n", "\r"]
-    mutant = "a\nb\npass\nk\nk\nend"
-    assert _with_endings(mutant, source, endings) == "a\r\nb\npass\r\nk\nk\rend"
-    assert _with_endings("a\nb\nx(", source, endings) == "a\r\nb\nx("  # the end is gone
-
-
-def test_a_mutant_that_adds_a_line_gets_one_kind_of_ending() -> None:
-    # No operator adds one today. It must still be written whole, not crash the run.
+def test_a_mutant_with_another_line_count_gets_one_kind_of_ending() -> None:
+    # No operator adds or deletes a line today. It must still be written whole, not crash the run.
     assert _with_endings("a\nb\nc\n", "a\nc\n", ["\n", "\r\n"]) == "a\r\nb\r\nc\r\n"
+    assert _with_endings("a\n", "a\nc\n", ["\n", "\r\n"]) == "a\r\n"
 
 
 @pytest.mark.parametrize(
