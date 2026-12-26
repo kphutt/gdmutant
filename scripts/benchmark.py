@@ -113,13 +113,13 @@ def synthetic_source(functions: int) -> str:
     comparisons, `and`/`or`/`not`, arithmetic, `%`, compound assignment, `true`/`false`, integer,
     float and hex literals, and deletable statements. Each function also holds a node path and a
     unique node name, which must produce no arithmetic mutants, so a regression that starts
-    mutating them again changes the mutant count and makes `--compare` refuse. And each holds
-    `-float(a)`, whose `-` to `+` mutant GDScript cannot parse: the one kind of mutant real code
-    was found to produce that the re-parse gate must reject. Without it every mutant here would
-    be valid, and a gate that accepted anything would look identical.
+    mutating them again changes the mutant count and makes `--compare` refuse. And each matches on
+    `-LIMIT`, whose `-` to `+` mutant gdtoolkit cannot parse in a pattern (4.5.0 and 4.8.0 agree),
+    so the re-parse gate must reject it. Without it every mutant here would be valid, and a gate
+    that accepted anything would look identical.
 
     Deterministic: the same `functions` gives the same text, byte for byte."""
-    lines = ["extends Node", ""]
+    lines = ["extends Node", "", "const LIMIT := 3", ""]
     for i in range(functions):
         lines += [
             f"func step_{i}(a: int, b: int, ready: bool) -> float:",
@@ -133,8 +133,10 @@ def synthetic_source(functions: int) -> str:
             f"\tvar node := $Board/Cell{i}",
             "\tvar bar := %HealthBar",
             "\tvar done := false",
-            "\tvar neg := -float(a)",
-            "\tprint(node, bar, mask, done, neg)",
+            "\tmatch a:",
+            "\t\t-LIMIT:",
+            "\t\t\tdone = b > 1",
+            "\tprint(node, bar, mask, done)",
             "\treturn total * ratio if a != b else 0.0",
             "",
         ]
