@@ -50,7 +50,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
 
 ### FG-2: Operator catalog (language-neutral)
 - FG-2.1: The catalog shall include, at minimum:
-  - boolean (`and`↔`or`)
+  - boolean (`and`↔`or`, `&&`↔`||`)
   - comparison (`>`↔`>=`, `<`↔`<=`, `==`↔`!=`)
   - arithmetic (`+`↔`-`, `*`↔`/`)
   - constant (e.g. `true`↔`false`, bump an int literal)

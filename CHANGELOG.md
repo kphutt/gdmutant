@@ -38,6 +38,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
+- Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
+  Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
+  mutants, so its score can change.
 
 ## [0.1.13] - 2026-12-23
 

@@ -427,7 +427,7 @@ def find_sites(source: str, catalog: tuple[Operator, ...] = CATALOG) -> list[Mut
     tokens from inside string literals or comments, so this never edits within one. `catalog` is
     threaded through so site selection matches generation (a custom catalog finds its own sites).
 
-    Five syntactic exclusions drop tokens that cannot yield a meaningful mutant — each one a shape
+    Six syntactic exclusions drop tokens that cannot yield a meaningful mutant — each one a shape
     the language rules out, never a shape that merely tends to survive:
 
     * a ``%`` used as the string-format operator (`_string_format_percents`);
@@ -436,7 +436,8 @@ def find_sites(source: str, catalog: tuple[Operator, ...] = CATALOG) -> list[Mut
     * a property declaration's initializer whose stored value is unreadable
       (`_dead_property_initializers`);
     * a ``/`` or ``%`` punctuating a node path, which is not arithmetic at all
-      (`_node_path_separators`).
+      (`_node_path_separators`);
+    * a ``!`` written straight after a word, as in ``return!ready`` (`_joins_two_words`).
 
     ``# gdmutant: ignore`` annotations are **not** filtered here: a suppressed mutant is still
     *generated*, then marked ``ignore_reason`` in `generate_mutants` so it surfaces in the report as
@@ -453,8 +454,18 @@ def find_sites(source: str, catalog: tuple[Operator, ...] = CATALOG) -> list[Mut
     return [
         MutationSite(tok.value, _span_of(tok))
         for tok in tree.scan_values(lambda v: isinstance(v, Token))
-        if all_replacements(tok.value, catalog) and (tok.line, tok.column) not in skipped
+        if all_replacements(tok.value, catalog)
+        and (tok.line, tok.column) not in skipped
+        and not _joins_two_words(tok, source)
     ]
+
+
+def _joins_two_words(tok: Token, source: str) -> bool:
+    """True for a ``!`` with no space before it, whose removal would join the words on each side.
+
+    ``return!ready`` would become ``returnready``. That still parses, as a name nothing declares, so
+    the re-parse cannot reject it and Godot would refuse to load the script."""
+    return tok.value == "!" and source[: tok.start_pos][-1:].isalpha()
 
 
 def _mark_ignored(mutant: Mutant, directives: dict[int, _IgnoreDirective]) -> Mutant:
