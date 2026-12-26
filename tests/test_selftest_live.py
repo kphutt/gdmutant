@@ -1872,7 +1872,7 @@ _PRIMED_TEST = "primed_gut/test_primed.gd"
 
 
 def _hooked_project(tmp_path: Path, name: str, run: str) -> Path:
-    """A GUT project whose `.gutconfig.json` names a pre-run hook, with `run` as that hook's body."""
+    """A GUT project whose `.gutconfig.json` names a pre-run hook with the body `run`."""
     return _coverage_project(
         tmp_path,
         name,
@@ -1895,10 +1895,12 @@ def test_a_gut_projects_own_pre_run_hook_runs_in_a_per_file_run(tmp_path: Path) 
         "\tawait gut.get_tree().process_frame\n"
         "\tPrimed.prime()\n"
         f'\tvar path := "{log.as_posix()}"\n'
-        "\tvar mode := FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE\n"
-        "\tvar log := FileAccess.open(path, mode)\n"
-        "\tlog.seek_end()\n"
-        '\tlog.store_line(" ".join(OS.get_cmdline_args()))\n'
+        "\tvar again := FileAccess.file_exists(path)\n"
+        "\tvar out := FileAccess.open(\n"
+        "\t\tpath, FileAccess.READ_WRITE if again else FileAccess.WRITE\n"
+        "\t)\n"
+        "\tout.seek_end()\n"
+        '\tout.store_line(" ".join(OS.get_cmdline_args()))\n'
     )
     project = _hooked_project(tmp_path, "hooked", body)
     args = [*_runner_args("gut", "res://primed_gut"), "--coverage-analysis"]
