@@ -99,9 +99,12 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   pass, and every mutant then comes back survived with no error anywhere in the run. This check lives
   in the engine, not an adapter, because "the baseline ran nothing" is a property of a result, not of
   a language or a framework, and it has to hold for every runner (NF-3). A mutant run that reports
-  zero tests without failing is tallied as an error for the same reason, never as a survivor. The one
-  runner outside the check's reach is the exit-code command runner, which has no test count to read,
-  so a harness used with it must exit non-zero when it discovers no tests
+  zero tests without failing is tallied as an error for the same reason, never as a survivor. The run
+  also aborts when the original suite skipped every test, unless a skipped test made an assertion
+  first. Only the original suite is judged this way: a mutant run that skips every test is a survivor,
+  because no test caught the mutant. The one runner outside these checks is the exit-code command
+  runner, which has no test count to read, so a harness used with it must exit non-zero when it
+  discovers no tests
   ([ADR-0011](../decisions/0011-runner-agnostic-adapter-seam.md)).
   One opt-in exception: with `--allow-failing-tests`, a GdUnit4 or GUT run goes on past a baseline
   whose failing tests it can name, and counts a kill only when a test that passed at baseline fails

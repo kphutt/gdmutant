@@ -27,6 +27,7 @@ from __future__ import annotations
 import math
 import os
 import queue
+import re
 import shutil
 import sys
 import tempfile
@@ -1333,12 +1334,13 @@ def _run_baseline(
     # window and finds itself headless, also report no failure. Only the baseline is judged: a
     # mutant's run may hold only the test files that reach it, and if those skip every test, no test
     # catches that mutant and it is a true survivor.
-    if any(run.skipped >= run.tests for run in runs):
+    if any(run.checked_nothing for run in runs):
+        second = "" if baseline.checked_nothing else " This was the second run."
         raise BaselineFailed(
             f"every test in the unmutated (baseline) suite for {project_dir!r} was skipped. "
             "Nothing was checked, so every mutant would come back SURVIVED. Tests that need a "
             "window often skip themselves when there is none, so point gdmutant at tests that run "
-            f"without one.{where}"
+            f"without one.{second}{where}"
         )
     _warn_uncompiled([file for file in uncompiled if file not in mutated])
     return Baseline(
@@ -3388,22 +3390,29 @@ def measure(
     )
 
 
-def _detect_eol(target: Path) -> str:
-    """The line ending `target` actually uses on disk, so it can be restored byte-exactly.
+_LINE_ENDING_RE = re.compile(rb"\r\n|\r|\n")
 
-    Callers hand us source that was read with `read_text`, which normalises CRLF to LF. Writing
-    it back with `write_text` then translates LF to `os.linesep` — so on Windows a
-    mutate-then-restore cycle silently rewrites the file with CRLF. Against a project whose
-    `.gitattributes` declares `eol=lf` that leaves every mutated file permanently "modified"
-    with an empty diff, which is exactly the noise `_run_one`'s finally-block exists to prevent.
-    Sampling the real ending first is what makes "never leave the project mutated" true at the
-    byte level rather than only at the text level.
-    """
+
+def _line_endings(target: Path) -> list[str]:
+    """Each line ending in `target` as it is on disk, in order. Empty when it can't be read."""
     try:
-        with open(target, "rb") as handle:
-            return "\r\n" if b"\r\n" in handle.read() else "\n"
+        return [found.decode() for found in _LINE_ENDING_RE.findall(target.read_bytes())]
     except OSError:
-        return "\n"
+        return []
+
+
+def _with_endings(text: str, source: str, endings: Sequence[str]) -> str:
+    """`text`, which is `source` or one mutant of it, with the line endings `source` has on disk.
+
+    Callers hand us source that was read with `read_text`, which turns every ending into LF. A file
+    can mix endings, so each line gets its own back: that is what makes "never leave the project
+    mutated" true of the bytes, and keeps a string that spans lines as the author wrote it. A mutant
+    edits within one line (`engine.spans`), so its lines match the source's one for one."""
+    lines = text.split("\n")
+    # The file was unreadable or changed since `source` was read, or the line counts differ.
+    if not len(endings) == source.count("\n") == len(lines) - 1:
+        return text.replace("\n", "\r\n" if "\r\n" in endings else "\n")
+    return "".join(line + ending for line, ending in zip(lines, [*endings, ""], strict=True))
 
 
 #: How many times to try the final rename before giving up. Windows refuses it while another
@@ -3450,8 +3459,8 @@ def _replace_with_retry(temp: Path, dest: Path) -> None:
     os.replace(temp, dest)
 
 
-def _write_source(target: Path, text: str, eol: str) -> None:
-    """Write LF-normalised `text` to `target` using `eol`, or leave `target` exactly as it was.
+def _write_source(target: Path, body: str) -> None:
+    """Write `body` to `target` as it is, line endings included, or leave `target` untouched.
 
     `target` is the user's own source file, and a mutation run rewrites it twice per mutant. A
     plain in-place write truncates the file to nothing before putting anything back, so a crash, a
@@ -3491,7 +3500,6 @@ def _write_source(target: Path, text: str, eol: str) -> None:
     # Resolve a symlink to the file it points at: the rename below replaces whatever sits at the
     # path it is given, and replacing the link itself would leave the real source unwritten.
     dest = Path(os.path.realpath(target))
-    body = text if eol == "\n" else text.replace("\n", eol)
     exists = dest.exists()
     if exists and not os.access(dest, os.W_OK):
         # The same disambiguation the other two refusals carry, and needed here for the same
@@ -3567,9 +3575,9 @@ def _run_one(
     """
     target = Path(path)
     # Sample before the first write, while the file still holds the unmutated source.
-    eol = _detect_eol(target)
+    endings = _line_endings(target)
     try:
-        _write_source(target, mutated, eol)
+        _write_source(target, _with_endings(mutated, source, endings))
         try:
             if files is None:
                 result = runner.run(project_dir, timeout=timeout)
@@ -3619,7 +3627,7 @@ def _run_one(
         interrupted: KeyboardInterrupt | None = None
         while True:  # never leave the project mutated
             try:
-                _write_source(target, source, eol)
+                _write_source(target, _with_endings(source, source, endings))
                 break
             except KeyboardInterrupt as stopped:  # it can land inside this write, each time
                 interrupted = stopped

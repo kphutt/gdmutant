@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,11 +43,11 @@ from gdmutant.engine.loop import (
     _baseline_budget,
     _baseline_needs_isolation,
     _budget_note,
-    _detect_eol,
     _evaluate,
     _Evaluation,
     _FileCoverage,
     _format_duration,
+    _line_endings,
     _load_average_allows_more_workers,
     _plain_beat_every,
     _Progress,
@@ -54,6 +55,7 @@ from gdmutant.engine.loop import (
     _RunCoverage,
     _Trust,
     _wait_for_load_capacity,
+    _with_endings,
     _write_source,
 )
 from gdmutant.engine.loop import run as _run
@@ -66,6 +68,7 @@ from gdmutant.engine.runner import (
     SuiteOverMemory,
     SuiteResult,
     SuiteTimeout,
+    parse_junit_xml,
 )
 from gdmutant.engine.spans import Span
 
@@ -358,6 +361,41 @@ def test_one_test_that_was_not_skipped_makes_a_baseline(tmp_path: Path) -> None:
     killed = SuiteResult(tests=4, failures=1, errors=0, skipped=3)
     result = run(str(tmp_path), path, src, ScriptedRunner([baseline, killed]))
     assert result.killed == 1
+
+
+def _gut_report(*cases: str, skipped: int) -> SuiteResult:
+    body = "".join(f'<testcase name="t{index}" {case}' for index, case in enumerate(cases))
+    return parse_junit_xml(
+        f'<testsuites><testsuite name="s" tests="{len(cases)}" failures="0" skipped="{skipped}">'
+        f"{body}</testsuite></testsuites>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("baseline", "accepted"),
+    [
+        # GUT counts each call to `pending()`, so one test with three rows adds three.
+        (_gut_report('assertions="0"><skipped/></testcase>', "/>", skipped=3), True),
+        (
+            _gut_report(
+                'assertions="2"><skipped/></testcase>', "><skipped/></testcase>", skipped=2
+            ),
+            True,
+        ),
+        (_gut_report('assertions="0"><skipped/></testcase>', skipped=1), False),
+        (_gut_report("><skipped/></testcase>", "><skipped/></testcase>", skipped=0), False),
+    ],
+    ids=["skips-counted-per-call", "asserted-before-skipping", "gut", "no-assertion-count"],
+)
+def test_a_baseline_is_judged_by_its_test_cases(
+    tmp_path: Path, baseline: SuiteResult, accepted: bool
+) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    killed = SuiteResult(tests=2, failures=1, errors=0)
+    refused = nullcontext() if accepted else pytest.raises(BaselineFailed, match="was skipped")
+    with refused:
+        assert run(str(tmp_path), path, src, ScriptedRunner([baseline, killed])).killed == 1
 
 
 def test_the_zero_test_baseline_guard_is_language_neutral(tmp_path: Path) -> None:
@@ -2127,12 +2165,45 @@ def test_a_run_restores_the_file_byte_for_byte_including_its_line_endings(
     assert path.read_bytes() == before, "the run did not restore the file byte-for-byte"
 
 
-def test_eol_detection_falls_back_to_lf_when_the_file_cannot_be_read() -> None:
-    # _detect_eol samples the file before the first write. If that read fails -- the path is
-    # gone, or unreadable -- it must not take the whole run down: the caller is about to write
-    # the file anyway, and LF is the safe default. Covers the OSError arm, which the two
-    # round-trip tests below never reach because they always have a readable file.
-    assert _detect_eol(Path("no", "such", "file.gd")) == "\n"
+def test_a_file_that_mixes_line_endings_gets_each_one_back(tmp_path: Path) -> None:
+    # One CRLF used to turn every line of the file into CRLF, for the mutants and for good.
+    path = tmp_path / "mixed.gd"
+    before = b"var a = 1\r\nvar b = 2\nfunc f(a, b) -> bool:\r\treturn a > b\r\n"
+    path.write_bytes(before)
+    source = path.read_text(encoding="utf-8")
+    seen: list[bytes] = []
+
+    class Reads(MarkerRunner):
+        def run(self, project_dir: str, *, timeout: float | None = None) -> SuiteResult:
+            seen.append(path.read_bytes())
+            return super().run(project_dir, timeout=timeout)
+
+    run(str(tmp_path), str(path), source, Reads(str(path), "a >= b"))
+
+    assert path.read_bytes() == before
+    assert before.replace(b"a > b", b"a >= b") in seen
+
+
+def test_a_mutant_with_another_line_count_gets_one_kind_of_ending() -> None:
+    # No operator adds or deletes a line today. It must still be written whole, not crash the run.
+    assert _with_endings("a\nb\nc\n", "a\nc\n", ["\n", "\r\n"]) == "a\r\nb\r\nc\r\n"
+    assert _with_endings("a\n", "a\nc\n", ["\n", "\r\n"]) == "a\r\n"
+
+
+@pytest.mark.parametrize(
+    ("endings", "written"),
+    [([], "a\nb\n"), (["\n"], "a\nb\n"), (["\n", "\r\n", "\n"], "a\r\nb\r\n")],
+    ids=["unreadable", "changed, LF", "changed, some CRLF"],
+)
+def test_endings_that_do_not_fit_the_source_fall_back_to_one_kind(
+    endings: list[str], written: str
+) -> None:
+    # The file is gone, or an editor saved it after gdmutant read it. The write goes ahead anyway.
+    assert _with_endings("a\nb\n", "a\nb\n", endings) == written
+
+
+def test_line_endings_of_a_file_that_cannot_be_read_are_none() -> None:
+    assert _line_endings(Path("no", "such", "file.gd")) == []
 
 
 def test_an_lf_file_stays_lf_after_a_run(tmp_path: Path) -> None:
@@ -2333,7 +2404,7 @@ def test_a_write_never_opens_the_source_file_in_a_truncating_mode(
     mutated = "func f(a, b) -> bool:\n\treturn a >= b\n"
 
     monkeypatch.setattr("builtins.open", _kill_on_truncating_open(path, open))
-    _write_source(path, mutated, "\n")
+    _write_source(path, mutated)
     monkeypatch.undo()
 
     assert path.read_text(encoding="utf-8") == mutated
@@ -2348,7 +2419,7 @@ def test_a_write_keeps_the_targets_permission_bits(tmp_path: Path) -> None:
     os.chmod(path, 0o644)
     before = stat.S_IMODE(path.stat().st_mode)
 
-    _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+    _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert stat.S_IMODE(path.stat().st_mode) == before
 
@@ -2386,7 +2457,7 @@ def test_a_rename_blocked_by_another_process_is_retried(
 
     monkeypatch.setattr("gdmutant.engine.loop.os.replace", flaky_replace)
     monkeypatch.setattr("gdmutant.engine.loop._REPLACE_BACKOFF", 0.0)
-    _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+    _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert len(attempts) == 3, "the blocked rename should have been retried, not given up on"
     assert path.read_text(encoding="utf-8") == "func f(a, b) -> bool:\n\treturn a >= b\n"
@@ -2410,7 +2481,7 @@ def test_a_rename_that_never_unblocks_refuses_rather_than_writing_unsafely(
     monkeypatch.setattr("gdmutant.engine.loop.os.replace", always_blocked)
     monkeypatch.setattr("gdmutant.engine.loop._REPLACE_BACKOFF", 0.0)
     with pytest.raises(SourceWriteFailed, match="This write changed nothing"):
-        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert path.read_text(encoding="utf-8") == original
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stuck.gd"], "no temporary file left"
@@ -2446,7 +2517,7 @@ def test_the_retry_budget_is_six_tries_spread_over_about_a_second_and_a_half(
     monkeypatch.setattr("gdmutant.engine.loop.time.sleep", waits.append)
 
     with pytest.raises(SourceWriteFailed):
-        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert tries == 6, "five tries inside the retry loop, then one last one that is allowed to fail"
     assert waits == pytest.approx([0.1, 0.2, 0.3, 0.4, 0.5]), (
@@ -2475,7 +2546,7 @@ def test_a_persistent_write_fault_leaves_the_source_whole(
 
     monkeypatch.setattr("gdmutant.engine.loop.os.fsync", disk_full)
     with pytest.raises(SourceWriteFailed):
-        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert path.read_bytes() == original.encode(), "a failed write must not touch the source"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["fullDisk.gd"]
@@ -2497,7 +2568,7 @@ def test_a_directory_that_cannot_hold_a_temporary_file_refuses(
 
     monkeypatch.setattr("gdmutant.engine.loop.tempfile.mkstemp", no_temp_files)
     with pytest.raises(SourceWriteFailed, match="not your original"):
-        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+        _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert path.read_text(encoding="utf-8") == original
 
@@ -2516,7 +2587,7 @@ def test_a_read_only_source_is_refused_rather_than_replaced(tmp_path: Path) -> N
 
     try:
         with pytest.raises(SourceWriteFailed, match="read-only"):
-            _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+            _write_source(path, "func f(a, b) -> bool:\n\treturn a >= b\n")
         assert path.read_text(encoding="utf-8") == original
     finally:
         os.chmod(path, stat.S_IWRITE | stat.S_IREAD)  # let tmp_path clean up
@@ -2542,7 +2613,7 @@ def test_a_source_that_turns_read_only_mid_mutant_says_the_mutant_is_the_one_on_
     mutant = "func f(a, b) -> bool:\n\treturn a >= b\n"
     path.write_text(original, encoding="utf-8", newline="")
 
-    _write_source(path, mutant, "\n")  # what _run_one does first: put the mutant in
+    _write_source(path, mutant)  # what _run_one does first: put the mutant in
 
     real_access = os.access
 
@@ -2554,7 +2625,7 @@ def test_a_source_that_turns_read_only_mid_mutant_says_the_mutant_is_the_one_on_
     monkeypatch.setattr("gdmutant.engine.loop.os.access", read_only_now)
 
     with pytest.raises(SourceWriteFailed) as refusal:
-        _write_source(path, original, "\n")  # what _run_one does in its finally: put it back
+        _write_source(path, original)  # what _run_one does in its finally: put it back
 
     assert path.read_text(encoding="utf-8") == mutant, (
         "the premise of this test: the restore failed, so the MUTANT is what is sitting there"
@@ -2572,7 +2643,7 @@ def test_a_missing_target_is_still_written(tmp_path: Path) -> None:
     # A target that does not exist yet is simply created -- no mode to preserve, nothing to refuse.
     path = tmp_path / "brandnew.gd"
 
-    _write_source(path, "func f(a, b) -> bool:\n\treturn a > b\n", "\n")
+    _write_source(path, "func f(a, b) -> bool:\n\treturn a > b\n")
 
     assert path.read_text(encoding="utf-8") == "func f(a, b) -> bool:\n\treturn a > b\n"
 
@@ -2679,7 +2750,7 @@ def test_a_symlinked_source_is_written_through_rather_than_replaced(tmp_path: Pa
     except (OSError, NotImplementedError):  # pragma: no cover - unprivileged Windows
         pytest.skip("this platform or account cannot create symlinks")
 
-    _write_source(link, "func f(a, b) -> bool:\n\treturn a >= b\n", "\n")
+    _write_source(link, "func f(a, b) -> bool:\n\treturn a >= b\n")
 
     assert link.is_symlink(), "the symlink itself must survive the write"
     assert real.read_text(encoding="utf-8") == "func f(a, b) -> bool:\n\treturn a >= b\n"

@@ -44,6 +44,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
+- A file that mixes line endings now gets back each one it had. Before, a run left every line ending
+  in CRLF, and tested the mutants that way too.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
