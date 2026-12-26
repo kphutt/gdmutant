@@ -206,8 +206,8 @@ RATCHET_LOG: tuple[tuple[str, dict[str, tuple[int, int, int]], str], ...] = (
     ),
     (
         "2026-12-26",
-        {"posix": (434, 2, 82), "nt": (434, 2, 82)},
-        "Five more git diffs by tests, one for each git setting that used to hide or widen the "
+        {"posix": (435, 2, 82), "nt": (435, 2, 82)},
+        "Six more git diffs by tests, one for each git setting that used to hide or widen the "
         "lines --since reads. Only a real git shows that a flag undoes its setting.",
     ),
 )

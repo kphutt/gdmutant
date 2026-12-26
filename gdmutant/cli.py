@@ -182,6 +182,8 @@ def _load_gdscript(source_path: str) -> str | None:
 #: git call below operate on the *hook's* repo/worktree/index instead of the target file's own
 #: repo — silently pointing --since / --require-clean at the wrong tree. Mirrors
 #: tests/conftest.py's `_GIT_ENV_LEAKS` (kept separate: production code must not import from tests).
+#: GIT_DIFF_OPTS is not a location: git lets it win over ``--unified=0`` on the command line, so
+#: --since would count the unchanged lines around each change.
 _GIT_ENV_LEAKS = (
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -189,6 +191,7 @@ _GIT_ENV_LEAKS = (
     "GIT_OBJECT_DIRECTORY",
     "GIT_COMMON_DIR",
     "GIT_PREFIX",
+    "GIT_DIFF_OPTS",
 )
 
 

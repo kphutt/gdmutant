@@ -2954,6 +2954,16 @@ def test_changed_lines_ignores_the_users_git_diff_settings(
     assert cli._changed_lines("HEAD", [path]) == {str(Path(path).resolve()): {2, 4}}
 
 
+def test_changed_lines_ignores_diff_options_in_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # git lets this variable win over --unified=0, and every line near a change then looked changed.
+    path = _repo_with_committed(tmp_path, "f.gd", _TWO_LINE_SRC)
+    Path(path).write_text(_TWO_LINE_SRC.replace("x > 0", "x > 1"), encoding="utf-8")
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+    assert cli._changed_lines("HEAD", [path]) == {str(Path(path).resolve()): {2}}
+
+
 def test_changed_lines_reads_a_diff_whose_content_the_code_page_cannot_decode(
     tmp_path: Path,
 ) -> None:
