@@ -45,7 +45,7 @@ the same N is the same file everywhere.
 Every result also records how many mutants it worked on, how many were killed, and how many the
 re-parse check rejected as invalid GDScript. Those counts are what make two runs comparable: if
 they differ, the two runs did different work. The invalid count matters most when the re-parse
-check itself is what changed, so each synthetic function carries `-float(a)`, whose `-` to `+`
+check itself is what changed, so each synthetic function matches on `-LIMIT`, whose `-` to `+`
 mutant does not parse. Without it every mutant in the workloads would be valid, and a check that
 accepted anything would produce the same numbers.
 
