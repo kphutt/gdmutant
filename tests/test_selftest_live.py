@@ -96,6 +96,14 @@ RUNS_LOG: tuple[tuple[str, int, int, str], ...] = (
         "GM-185: one run checks that a mutant that times out leaves no Godot running. No other "
         "test here times a mutant out.",
     ),
+    (
+        "2026-12-26",
+        18,
+        25,
+        "GM-89: a project's own GUT pre-run hook needs a run with every marker, a per-file run to "
+        "compare with it, and one run for each way the hook can fail: it does not load, or it "
+        "errors.",
+    ),
 )
 GDMUTANT_RUNS = {"gut": RUNS_LOG[-1][1], "rest": RUNS_LOG[-1][2]}
 
@@ -1842,6 +1850,103 @@ def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, r
     assert by_line[11] == {None}
     # `_unused` is called by nothing at all, which is a different answer from "runs everything".
     assert {o.verdict for o in result.outcomes if o.mutant.span.line == 15} == {Verdict.NO_COVERAGE}
+
+
+#: `prime` is called by the project's own GUT pre-run hook alone, and the test sees what it did:
+#: `turns = 4` fails it. `unused` is called by nothing. The test also passes with no hook at all, so
+#: a marker run that drops the hook looks healthy and reports the line in `prime` as unreached.
+_PRIMED = """class_name Primed
+extends RefCounted
+
+static var turns: int
+
+
+static func prime() -> void:
+\tturns = 3
+
+
+static func unused() -> int:
+\treturn 1
+"""
+_PRIMED_TEST = "primed_gut/test_primed.gd"
+
+
+def _hooked_project(tmp_path: Path, name: str, run: str) -> Path:
+    """A GUT project whose `.gutconfig.json` names a pre-run hook, with `run` as that hook's body."""
+    return _coverage_project(
+        tmp_path,
+        name,
+        {
+            "primed.gd": _PRIMED,
+            _PRIMED_TEST: _suite("gut", "primed", "\tassert_true(Primed.turns < 4)"),
+            ".gutconfig.json": '{"pre_run_script": "res://project_hook.gd"}\n',
+            "project_hook.gd": f"extends GutHookScript\n\n\nfunc run() -> void:\n{run}",
+        },
+    )
+
+
+@_ahead
+def test_a_gut_projects_own_pre_run_hook_runs_in_a_per_file_run(tmp_path: Path) -> None:
+    """GUT takes one pre-run hook, and gdmutant names its own on the command line, which replaces
+    the one in `.gutconfig.json`. The hook here waits a frame, as a project's hook may."""
+    _skip_without("gut")
+    log = tmp_path / "hook-runs.txt"
+    body = (
+        "\tawait gut.get_tree().process_frame\n"
+        "\tPrimed.prime()\n"
+        f'\tvar path := "{log.as_posix()}"\n'
+        "\tvar mode := FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE\n"
+        "\tvar log := FileAccess.open(path, mode)\n"
+        "\tlog.seek_end()\n"
+        '\tlog.store_line(" ".join(OS.get_cmdline_args()))\n'
+    )
+    project = _hooked_project(tmp_path, "hooked", body)
+    args = [*_runner_args("gut", "res://primed_gut"), "--coverage-analysis"]
+    reports = {}
+    for mode in ("all", "per-file"):
+        log.unlink(missing_ok=True)
+        done, report = _gdmutant(project, "primed.gd", [*args, mode], tmp_path / f"{mode}.json")
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert report is not None
+        reports[mode] = _statuses(report)
+    # What `log` holds now is the per-file run's. Only its two marker passes name gdmutant's hook.
+    runs = log.read_text(encoding="utf-8").splitlines()
+    assert sum("gut_windows.gd" in line for line in runs) == 2, runs
+    assert reports["per-file"] == reports["all"]
+    by_line = {line: set[str]() for line in (8, 12)}
+    for (line, _, _, _), status in reports["all"].items():
+        by_line[line].add(status)
+    assert "Killed" in by_line[8]
+    assert "NoCoverage" not in by_line[8]
+    assert by_line[12] == {"NoCoverage"}
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        # The baseline run is the first to load the hook, and this one breaks its own file, so the
+        # marked copy, made later, holds a hook that does not load.
+        (
+            "gone-bad",
+            '\tvar own := FileAccess.open("res://project_hook.gd", FileAccess.WRITE)\n'
+            '\town.store_string("extends GutHookScript\\nfunc run( -> void:\\n")\n',
+        ),
+        ("erroring", "\tvar missing: Variant = null\n\tmissing.size()\n"),
+    ],
+)
+@_ahead
+def test_a_gut_projects_hook_that_fails_stops_the_marker_run(
+    tmp_path: Path, name: str, body: str
+) -> None:
+    _skip_without("gut")
+    project = _hooked_project(tmp_path, name, body)
+    args = [*_runner_args("gut", "res://primed_gut"), "--coverage-analysis", "per-file"]
+    done, report = _gdmutant(project, "primed.gd", args, tmp_path / f"{name}.json")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert report is None
+    assert "the coverage marker run" in done.stderr
+    assert "res://project_hook.gd" in done.stderr
+    assert "--coverage-analysis off" in done.stderr
 
 
 #: A timer one test file starts and never waits for, whose callback therefore fires while some
