@@ -42,6 +42,9 @@ All notable changes to gdmutant are recorded here. The format follows
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
   coverage`. A hook that fails to load or errors stops the run, and the error names it.
+- `--exclude "*/vendor/*"` now also skips a `vendor` folder at the top of the project when you run
+  `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
+  for any pattern that starts with `*/`.
 
 ## [0.1.13] - 2026-12-23
 
