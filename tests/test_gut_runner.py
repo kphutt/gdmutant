@@ -4,12 +4,14 @@ GUT is a peer JUnit adapter to GdUnit4 over the shared `_GodotJUnitRunner` contr
 these mirror `test_gdunit_runner.py` — same behaviour, GUT's own flags — plus the one GUT-specific
 hardening: the ``tests == 0 → ERROR`` crash-safety guard (a false-survivor regression test)."""
 
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from conftest import bounded_output, patch_run
+from gdtoolkit.parser import parser
 
 import gdmutant.adapters.gdscript.runner as runner_mod
 from gdmutant.adapters.gdscript.runner import GdUnit4Runner, GutRunner
@@ -543,6 +545,31 @@ def test_install_windows_writes_a_hook_that_listens_to_guts_own_signals(tmp_path
     assert "_GdmMarks.begin_file(str(script_obj.path))" in source
     assert "get_full_name()" not in source.replace("`get_full_name()`", "")  # only in the comment
     assert "_GdmMarks.end_file()" in source
+
+
+def test_the_window_hook_runs_the_projects_own_pre_run_hook(tmp_path: Path) -> None:
+    """The live self-test (`-k gut`) runs this hook in Godot. This pins its text where no Godot
+    runs: the config file it reads, that it waits for the project's hook, and that it stops GUT,
+    naming the hook, when it cannot load it or when the hook itself asked to stop."""
+    recorder = tmp_path / "_gdmutant"
+    recorder.mkdir()
+    GutRunner().install_windows(str(tmp_path), "_gdmutant")
+    source = (recorder / "gut_windows.gd").read_text(encoding="utf-8")
+    assert "\tgut.end_script.connect(_on_end_script)\n\tawait _run_project_hook()\n" in source
+    assert "\t_project_hook.gut = gut\n\tawait _project_hook.run()\n" in source
+    # GUT gets the project's instance before the hook runs, and something else holds this one.
+    assert (
+        '\tgut.set_meta("_gdmutant_window_hook", self)\n'
+        "\tgut._pre_run_script_instance = _project_hook\n"
+        "\t_project_hook.gut = gut\n"
+    ) in source
+    refused, stopped = re.findall(r"\tpush_error\((.*)\)\n", source)
+    assert source.count("\t\tabort()\n\t\treturn\n") == 1
+    assert refused == '"gdmutant could not load the project\'s GUT pre-run hook " + path'
+    assert stopped == '"the project\'s GUT pre-run hook " + path + " stopped the run"'
+    assert source.count('"res://.gutconfig.json"') == 2
+    assert 'config["pre_run_script"]' in source
+    parser.parse(source)
 
 
 def _baseline_then(
