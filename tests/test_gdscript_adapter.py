@@ -404,6 +404,40 @@ def test_new_operators_generate_valid_mutants() -> None:
     assert by_op["logical-not"] == {("not", "")}  # deletion, and the result still parses
 
 
+def test_logic_written_with_symbols_is_mutated_like_the_words() -> None:
+    src = "func f(a, b, c):\n\treturn a && !b || a != c\n"
+    found = {}
+    for m in generate_mutants("f.gd", src):
+        if m.operator_id in ("boolean", "logical-not"):
+            mutated, valid = apply_mutant(m, src)
+            assert valid
+            found[m.original] = mutated.splitlines()[1].strip()
+    assert found == {
+        "&&": "return a || !b || a != c",
+        "!": "return a && b || a != c",
+        "||": "return a && !b && a != c",
+    }
+
+
+def test_a_not_sign_is_skipped_when_removing_it_would_join_two_words() -> None:
+    # `return!a` would become `returna`, which parses but names nothing.
+    for line, found in {
+        "return!a": 0,
+        "return a and!a": 0,
+        "return!_a": 0,
+        "return!1": 0,
+        "return!(a)": 1,
+        "return! a": 1,
+        "return![a].is_empty()": 1,
+        "return !a": 1,
+        "return (!a)": 1,
+        "return a &&!a": 1,
+        "return !!a": 2,
+    }.items():
+        sites = find_sites(f"func f(a):\n\t{line}\n")
+        assert sum(s.token == "!" for s in sites) == found, line
+
+
 def test_arithmetic_modulo_is_a_mutation_site() -> None:
     # A real arithmetic `%` must be found and produce modulo mutants.
     src = "func f(a, b):\n\treturn a % b\n"

@@ -24,6 +24,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Changed
 
+- Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
+  Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
+  mutants, so its score can change.
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
 - The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
@@ -32,6 +35,9 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- `--since` now finds the changed lines whatever your git diff settings are. Before,
+  `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
+  nothing had changed, tested nothing and exited 0.
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
