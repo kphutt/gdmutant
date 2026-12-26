@@ -327,6 +327,17 @@ def test_job_summary_markdown_survives_a_form_feed_earlier_in_the_file(tmp_path:
     assert "func foo(x, y):\n```" not in markdown  # not shown as the (wrong) mutated line
 
 
+def test_the_first_line_of_a_file_with_a_byte_order_mark_is_shown_without_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "example.gd"
+    path.write_bytes(b"\xef\xbb\xbfvar a = b > c\n")
+    mutant = Mutant(str(path), Span(1, 11, 1, 12), "comparison", ">", ">=")
+    out = console_summary(MutationRun((MutantOutcome(mutant, Verdict.SURVIVED),)))
+    assert "1 | var a = b > c" in out
+    assert "\ufeff" not in out
+
+
 def test_console_summary_start_never_suggests_an_assertion_value() -> None:
     # The safety invariant: `start` names the missing INPUT, never the expected/oracle value —
     # suggesting one could codify a bug. It must say the answer is the developer's.

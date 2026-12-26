@@ -2853,6 +2853,18 @@ def test_drop_unparseable_partitions_by_readability_and_parse(tmp_path: Path) ->
     assert set(dropped) == {str(bad_parse), str(bad_read)}
 
 
+def test_a_script_with_a_byte_order_mark_is_read_like_any_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Some Windows editors put a mark at the start of a file. Godot skips it, and so does gdmutant,
+    # both in one file named on the command line and in a directory.
+    script = tmp_path / "marked.gd"
+    script.write_bytes(b"\xef\xbb\xbfvar a = 1 > 2\n")
+    assert list_mutants(str(script)) == 0
+    assert "marked.gd:1:11" in capsys.readouterr().out.replace("\\", "/")
+    assert cli._drop_unparseable([str(script)]) == ([str(script)], [])
+
+
 def test_main_dry_run_skips_an_unparseable_file_in_a_directory(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
