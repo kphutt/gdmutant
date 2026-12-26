@@ -35,11 +35,15 @@ All notable changes to gdmutant are recorded here. The format follows
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
+- A file that mixes line endings now gets back each one it had. Before, a run left every line ending
+  in CRLF, and tested the mutants that way too.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
-- A file that mixes line endings now gets back each one it had. Before, a run left every line ending
-  in CRLF, and tested the mutants that way too.
+- With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
+  `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
+  Before, that recording left the hook out, so a line only the hook reaches could read as `no
+  coverage`. A hook that fails to load or errors stops the run, and the error names it.
 
 ## [0.1.13] - 2026-12-23
 
