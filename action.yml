@@ -38,8 +38,8 @@ inputs:
   paths:
     description: >-
       The source file(s) or director(ies) to mutate (gdmutant's positional targets, space-separated).
-      Defaults to the whole project (`project-path`), which mutates every .gd under it, excluding
-      addons/ and test files.
+      Quote a path that has a space in it. Defaults to the whole project (`project-path`), which
+      mutates every .gd under it, excluding addons/ and test files.
     required: false
     default: ""
   runner:
