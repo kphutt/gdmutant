@@ -1872,15 +1872,21 @@ _PRIMED_TEST = "primed_gut/test_primed.gd"
 
 
 def _hooked_project(tmp_path: Path, name: str, run: str) -> Path:
-    """A GUT project whose `.gutconfig.json` names a pre-run hook with the body `run`."""
+    """A GUT project whose `.gutconfig.json` names a pre-run hook with the body `run`, and a
+    post-run hook that asks GUT for the pre-run one, as GUT's own docs show. Any other instance has
+    no `started`, so the post-run hook would print a `SCRIPT ERROR`, which stops a marker run."""
     return _coverage_project(
         tmp_path,
         name,
         {
             "primed.gd": _PRIMED,
             _PRIMED_TEST: _suite("gut", "primed", "\tassert_true(Primed.turns < 4)"),
-            ".gutconfig.json": '{"pre_run_script": "res://project_hook.gd"}\n',
-            "project_hook.gd": f"extends GutHookScript\n\n\nfunc run() -> void:\n{run}",
+            ".gutconfig.json": '{"pre_run_script": "res://project_hook.gd", '
+            '"post_run_script": "res://project_after.gd"}\n',
+            "project_hook.gd": "extends GutHookScript\n\nvar started := true\n\n\n"
+            f"func run() -> void:\n{run}",
+            "project_after.gd": "extends GutHookScript\n\n\nfunc run() -> void:\n"
+            "\tprint(gut.get_pre_run_script_instance().started)\n",
         },
     )
 

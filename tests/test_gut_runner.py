@@ -557,7 +557,14 @@ def test_the_window_hook_runs_the_projects_own_pre_run_hook(tmp_path: Path) -> N
     source = (recorder / "gut_windows.gd").read_text(encoding="utf-8")
     assert "\tgut.end_script.connect(_on_end_script)\n\tawait _run_project_hook()\n" in source
     assert "\t_project_hook.gut = gut\n\tawait _project_hook.run()\n" in source
-    refused, stopped = re.findall(r"\tpush_error\((.*)\)\n\t\tabort\(\)\n", source)
+    # GUT gets the project's instance before the hook runs, and something else holds this one.
+    assert (
+        '\tgut.set_meta("_gdmutant_window_hook", self)\n'
+        "\tgut._pre_run_script_instance = _project_hook\n"
+        "\t_project_hook.gut = gut\n"
+    ) in source
+    refused, stopped = re.findall(r"\tpush_error\((.*)\)\n", source)
+    assert source.count("\t\tabort()\n\t\treturn\n") == 1
     assert refused == '"gdmutant could not load the project\'s GUT pre-run hook " + path'
     assert stopped == '"the project\'s GUT pre-run hook " + path + " stopped the run"'
     assert source.count('"res://.gutconfig.json"') == 2
