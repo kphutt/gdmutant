@@ -424,6 +424,11 @@ def test_a_not_sign_is_skipped_when_removing_it_would_join_two_words() -> None:
     for line, found in {
         "return!a": 0,
         "return a and!a": 0,
+        "return!_a": 0,
+        "return!1": 0,
+        "return!(a)": 1,
+        "return! a": 1,
+        "return![a].is_empty()": 1,
         "return !a": 1,
         "return (!a)": 1,
         "return a &&!a": 1,

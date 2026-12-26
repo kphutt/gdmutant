@@ -437,7 +437,7 @@ def find_sites(source: str, catalog: tuple[Operator, ...] = CATALOG) -> list[Mut
       (`_dead_property_initializers`);
     * a ``/`` or ``%`` punctuating a node path, which is not arithmetic at all
       (`_node_path_separators`);
-    * a ``!`` written straight after a word, as in ``return!ready`` (`_joins_two_words`).
+    * a ``!`` with a word right on each side, as in ``return!ready`` (`_joins_two_words`).
 
     ``# gdmutant: ignore`` annotations are **not** filtered here: a suppressed mutant is still
     *generated*, then marked ``ignore_reason`` in `generate_mutants` so it surfaces in the report as
@@ -461,11 +461,15 @@ def find_sites(source: str, catalog: tuple[Operator, ...] = CATALOG) -> list[Mut
 
 
 def _joins_two_words(tok: Token, source: str) -> bool:
-    """True for a ``!`` with no space before it, whose removal would join the words on each side.
+    """True for a ``!`` with a word right before and right after it, which its removal would join.
 
     ``return!ready`` would become ``returnready``. That still parses, as a name nothing declares, so
-    the re-parse cannot reject it and Godot would refuse to load the script."""
-    return tok.value == "!" and source[: tok.start_pos][-1:].isalpha()
+    the re-parse cannot reject it and Godot would refuse to load the script. ``return!(ready)`` is
+    safe, because the bracket keeps them apart."""
+    if tok.value != "!":
+        return False
+    before, after = source[: tok.start_pos][-1:], source[tok.end_pos :][:1]
+    return before.isalpha() and (after.isalnum() or after == "_")
 
 
 def _mark_ignored(mutant: Mutant, directives: dict[int, _IgnoreDirective]) -> Mutant:
