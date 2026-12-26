@@ -358,6 +358,7 @@ def test_one_test_that_was_not_skipped_makes_a_baseline(tmp_path: Path) -> None:
     src = "func f(a, b) -> bool:\n\treturn a > b\n"
     path = _write(tmp_path, "f.gd", src)
     baseline = SuiteResult(tests=4, failures=0, errors=0, skipped=3)
+    assert baseline.skipped_after_asserting is False
     killed = SuiteResult(tests=4, failures=1, errors=0, skipped=3)
     result = run(str(tmp_path), path, src, ScriptedRunner([baseline, killed]))
     assert result.killed == 1

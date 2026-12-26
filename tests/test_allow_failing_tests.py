@@ -347,7 +347,9 @@ def test_a_green_baseline_runs_twice_under_the_flag(tmp_path: Path) -> None:
 
 def test_a_second_run_that_skips_every_test_is_refused(tmp_path: Path) -> None:
     skipped = xml(("a", "skip"), ("b", "skip")).replace('skipped="0"', 'skipped="2"')
-    with pytest.raises(BaselineFailed, match="every test .* was skipped.*second run"):
+    with pytest.raises(
+        BaselineFailed, match=r"every test .* was skipped.* one\. This was the second run\.$"
+    ):
         sequenced(tmp_path, GREEN, skipped)
 
 

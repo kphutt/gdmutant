@@ -224,7 +224,7 @@ class SuiteResult:
     #: ``--allow-failing-tests`` (docs/decisions/0032), and by `checked_nothing`.
     cases: tuple[tuple[TestId, str], ...] = field(default=(), compare=False)
     #: True when the report shows a skipped test that made assertions before it skipped itself.
-    skipped_after_asserting: bool = field(default=False, compare=False)
+    skipped_after_asserting: bool = False
 
     @property
     def checked_nothing(self) -> bool:
