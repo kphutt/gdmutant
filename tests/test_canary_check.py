@@ -19,7 +19,7 @@ def _runner_after_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counts: list[str]
 ) -> GutRunner:
     """A `GutRunner` that has run once per entry of `counts`, each run reporting that many tests."""
-    report = tmp_path / "reports" / "gut_results.xml"
+    report = tmp_path / "reports" / "gut_results"
     report.parent.mkdir(parents=True)
     pending = iter(counts)
 
