@@ -821,11 +821,9 @@ class GutRunner(_GodotJUnitRunner):
 
         GUT takes one pre-run hook, and the command line wins over the project's own
         ``pre_run_script`` in ``res://.gutconfig.json``. So this hook reads that key and runs the
-        project's hook itself, or the tests would run without what that hook sets up. It also gives
-        GUT that hook's instance in place of its own, through a private GUT variable since GUT has
-        no setter, because a project's scripts can ask GUT for it. When it cannot load the hook,
-        it stops GUT before the first test, so there is no report and the marker run fails with
-        the hook's name in GUT's output. A hook that errors while it runs prints a
+        project's hook itself, or the tests would run without what that hook sets up. When it
+        cannot, it stops GUT before the first test, so there is no report and the marker run fails
+        with the hook's name in GUT's output. A hook that errors while it runs prints a
         ``SCRIPT ERROR`` naming its file, which the marker run already refuses.
         """
         source = f"""extends GutHookScript
@@ -854,15 +852,11 @@ func _run_project_hook() -> void:
 \t\tpush_error("gdmutant could not load the project's GUT pre-run hook " + path)
 \t\tabort()
 \t\treturn
-\t## The project's hook becomes the one GUT holds, so its other scripts can read it back with
-\t## `get_pre_run_script_instance()`, and GUT itself sees it ask to stop. GUT held the only
-\t## reference to this hook, and its signals go with it, so `gut` keeps another.
-\tgut.set_meta("_gdmutant_window_hook", self)
-\tgut._pre_run_script_instance = _project_hook
 \t_project_hook.gut = gut
 \tawait _project_hook.run()
 \tif _project_hook.should_abort():
 \t\tpush_error("the project's GUT pre-run hook " + path + " stopped the run")
+\t\tabort()
 
 
 ## `pre_run_script` from the config file GUT reads by default, or "" when it names no hook.
