@@ -35,6 +35,10 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- `--exclude "*/vendor/*"` now also skips a `vendor` folder at the top of the project when you run
+  `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
+  for any pattern that starts with `*/`. If every file in the folder you name matches, as with
+  `gdmutant run vendor`, the run now stops with an error, as it already did with a full path.
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
@@ -51,6 +55,9 @@ All notable changes to gdmutant are recorded here. The format follows
   could use another Godot version without saying so.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
+- A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
+  editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
+  file, and left it out of a directory run.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no

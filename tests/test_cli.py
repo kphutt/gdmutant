@@ -2568,6 +2568,24 @@ def test_expand_sources_exclude_glob_drops_matching_files_and_notes_count(
     assert "excluded 1 file(s) matching --exclude" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("path", "pattern", "matches"),
+    [
+        ("vendor/lib.gd", "*/vendor/*", True),  # scanning `.` puts nothing before the folder
+        ("vendor/lib.gd", "vendor/*", True),
+        ("game/vendor/lib.gd", "*/vendor/*", True),
+        ("my_vendor/lib.gd", "*/vendor/*", False),
+        ("game/vendor/lib.gd", "vendor/*", False),
+        ("game/lib.gd", "lib.gd", True),
+        ("game/lib.gd", "[!g]*/*", False),  # the slash we add is itself not a `g`
+    ],
+)
+def test_an_exclude_glob_finds_a_folder_at_any_depth(
+    path: str, pattern: str, matches: bool
+) -> None:
+    assert cli._matches_glob(path, ["other.gd", pattern]) is matches
+
+
 def test_expand_sources_exclude_does_not_touch_explicitly_named_files(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2833,6 +2851,18 @@ def test_drop_unparseable_partitions_by_readability_and_parse(tmp_path: Path) ->
     ok, dropped = cli._drop_unparseable([str(bad_read), str(good), str(bad_parse)])
     assert ok == [str(good)]
     assert set(dropped) == {str(bad_parse), str(bad_read)}
+
+
+def test_a_script_with_a_byte_order_mark_is_read_like_any_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Some Windows editors put a mark at the start of a file. Godot skips it, and so does gdmutant,
+    # both in one file named on the command line and in a directory.
+    script = tmp_path / "marked.gd"
+    script.write_bytes(b"\xef\xbb\xbfvar a = 1 > 2\n")
+    assert list_mutants(str(script)) == 0
+    assert "marked.gd:1:11" in capsys.readouterr().out.replace("\\", "/")
+    assert cli._drop_unparseable([str(script)]) == ([str(script)], [])
 
 
 def test_main_dry_run_skips_an_unparseable_file_in_a_directory(
