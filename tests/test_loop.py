@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -68,6 +69,7 @@ from gdmutant.engine.runner import (
     SuiteOverMemory,
     SuiteResult,
     SuiteTimeout,
+    parse_junit_xml,
 )
 from gdmutant.engine.spans import Span
 
@@ -337,6 +339,74 @@ def test_a_zero_test_baseline_is_refused(tmp_path: Path) -> None:
     ):
         run(str(tmp_path), path, src, ScriptedRunner([SuiteResult(tests=0, failures=0, errors=0)]))
     assert Path(path).read_text(encoding="utf-8") == src
+
+
+def test_a_baseline_whose_tests_were_all_skipped_is_refused(tmp_path: Path) -> None:
+    # Such a suite reports no failure, so without this every mutant came back as a survivor.
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    runner = ScriptedRunner([SuiteResult(tests=4, failures=0, errors=0, skipped=4)])
+    with pytest.raises(BaselineFailed) as refused:
+        run(str(tmp_path), path, src, runner)
+    assert str(refused.value) == (
+        f"every test in the unmutated (baseline) suite for {str(tmp_path)!r} was skipped. Nothing "
+        "was checked, so every mutant would come back SURVIVED. Tests that need a window often "
+        "skip themselves when there is none, so point gdmutant at tests that run without one."
+    )
+
+
+def test_an_all_skipped_baseline_in_an_isolated_copy_says_it_ran_in_one(tmp_path: Path) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    runner = ScriptedRunner([SuiteResult(tests=4, failures=0, errors=0, skipped=4)])
+    with pytest.raises(BaselineFailed) as refused:
+        run(str(tmp_path), path, src, runner, jobs=2)
+    assert str(refused.value).endswith("that run without one." + _ISOLATED_BASELINE_NOTE)
+
+
+def test_one_test_that_was_not_skipped_makes_a_baseline(tmp_path: Path) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    baseline = SuiteResult(tests=4, failures=0, errors=0, skipped=3)
+    assert baseline.skipped_after_asserting is False
+    killed = SuiteResult(tests=4, failures=1, errors=0, skipped=3)
+    result = run(str(tmp_path), path, src, ScriptedRunner([baseline, killed]))
+    assert result.killed == 1
+
+
+def _gut_report(*cases: str, skipped: int) -> SuiteResult:
+    body = "".join(f'<testcase name="t{index}" {case}' for index, case in enumerate(cases))
+    return parse_junit_xml(
+        f'<testsuites><testsuite name="s" tests="{len(cases)}" failures="0" skipped="{skipped}">'
+        f"{body}</testsuite></testsuites>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("baseline", "accepted"),
+    [
+        # GUT counts each call to `pending()`, so one test with three rows adds three.
+        (_gut_report('assertions="0"><skipped/></testcase>', "/>", skipped=3), True),
+        (
+            _gut_report(
+                'assertions="2"><skipped/></testcase>', "><skipped/></testcase>", skipped=2
+            ),
+            True,
+        ),
+        (_gut_report('assertions="0"><skipped/></testcase>', skipped=1), False),
+        (_gut_report("><skipped/></testcase>", "><skipped/></testcase>", skipped=0), False),
+    ],
+    ids=["skips-counted-per-call", "asserted-before-skipping", "gut", "no-assertion-count"],
+)
+def test_a_baseline_is_judged_by_its_test_cases(
+    tmp_path: Path, baseline: SuiteResult, accepted: bool
+) -> None:
+    src = "func f(a, b) -> bool:\n\treturn a > b\n"
+    path = _write(tmp_path, "f.gd", src)
+    killed = SuiteResult(tests=2, failures=1, errors=0)
+    refused = nullcontext() if accepted else pytest.raises(BaselineFailed, match="was skipped")
+    with refused:
+        assert run(str(tmp_path), path, src, ScriptedRunner([baseline, killed])).killed == 1
 
 
 def test_the_zero_test_baseline_guard_is_language_neutral(tmp_path: Path) -> None:

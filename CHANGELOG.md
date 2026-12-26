@@ -35,9 +35,16 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- `--exclude "*/vendor/*"` now also skips a `vendor` folder at the top of the project when you run
+  `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
+  for any pattern that starts with `*/`. If every file in the folder you name matches, as with
+  `gdmutant run vendor`, the run now stops with an error, as it already did with a full path.
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
+- gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
+  survivor, though no test had checked anything. Tests that need a window can skip themselves this
+  way, because gdmutant runs Godot without one.
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
