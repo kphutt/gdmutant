@@ -34,10 +34,11 @@ from gdmutant.engine.spans import Span, text_at
 def make_grammar_cache_folder() -> None:
     """Make the folder gdtoolkit caches its grammars in, if it is not there yet.
 
-    gdtoolkit checks that this folder is missing and then creates it without ``exist_ok``, so two
-    processes starting together on a fresh machine can both see it missing, and the second to
-    create it crashes with `FileExistsError`. Making it here first, idempotently, means gdtoolkit
-    always finds it and never reaches its own create. The path is the one the parser itself
+    gdtoolkit 4.5.0 checks that this folder is missing and then creates it without ``exist_ok``, so
+    two processes starting together on a fresh machine can both see it missing, and the second to
+    create it crashes with `FileExistsError`. Making it here first, idempotently, means that
+    gdtoolkit always finds it and never reaches its own create. gdtoolkit 4.8.0 creates it with
+    ``exist_ok``, so this only does it earlier. The path is the one the parser itself
     computed when gdtoolkit was imported (its cache root, then the gdtoolkit version), so it
     follows wherever gdtoolkit puts its cache. That path is a private attribute, so a gdtoolkit
     release without it (a string) gets nothing done here, never an error at import: it only brings
