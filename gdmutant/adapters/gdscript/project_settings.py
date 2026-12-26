@@ -39,9 +39,8 @@ _PROJECT_NAME = "config/name"
 _DEBUG = "debug"
 _FILE_LOGGING = "file_logging/enable_file_logging"
 
-#: That setting or any feature-tag override of it (``.pc``, ``.windows``, ...). Godot uses the
-#: first matching one in the section, so every one the project sets is turned off too.
-_FILE_LOGGING_KEY = re.compile(rf"^[ \t]*({re.escape(_FILE_LOGGING)}(?:\.[^\s=]+)?)[ \t]*=", re.M)
+#: A quoted string, which may span lines, or a comment, whose quotes open nothing.
+_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|;[^\n]*', re.DOTALL)
 
 #: Every isolated worker directory is nested under this one name inside the machine's data
 #: directory, rather than scattered beside the user's own Godot projects. It is what makes the
@@ -81,6 +80,23 @@ class _NoLocking(Exception):
     another run holds. Not an `OSError`, so no handler meant for a busy or missing file eats it."""
 
 
+def _inside_strings(settings: str) -> set[int]:
+    """The index of each line of `settings` that starts inside a quoted string, such as the later
+    lines of a project description. Such a line is text, even if it looks like a header or a key."""
+    inside: set[int] = set()
+    for match in _STRING_OR_COMMENT.finditer(settings):
+        first = settings.count("\n", 0, match.start())
+        inside.update(range(first + 1, first + 1 + match.group().count("\n")))
+    return inside
+
+
+def _with_overrides(settings: str, key: str) -> list[str]:
+    """`key` and each feature-tag override of it (``.pc``, ``.windows``, ...) `settings` holds.
+    Godot uses the first matching override and not the plain key, so a caller sets every one."""
+    tagged = re.findall(rf"^[ \t]*({re.escape(key)}\.[^\s=]+)[ \t]*=", settings, re.MULTILINE)
+    return sorted({key, *tagged})
+
+
 def with_setting(settings: str, section: str, key: str, value: str) -> str:
     """`settings` (a project.godot) with ``key=value`` set first in ``[section]``.
 
@@ -91,10 +107,16 @@ def with_setting(settings: str, section: str, key: str, value: str) -> str:
     entry = f"{key}={value}"
     lines = settings.split("\n")
     header = f"[{section}]"
-    start = next((index for index, line in enumerate(lines) if line.strip() == header), None)
+    text = _inside_strings(settings)
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == header and index not in text),
+        None,
+    )
     if start is None:
         return settings.rstrip("\n") + f"\n\n{header}\n\n{entry}\n"
     for index in range(start + 1, len(lines)):
+        if index in text:
+            continue
         if lines[index].startswith("["):
             break
         if lines[index].split("=", 1)[0].strip() == key:
@@ -142,7 +164,8 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
       only when absent: a project that already sets ``use_custom_user_dir=false``, or that names its
       own custom directory, would otherwise keep every worker pointed at one shared directory.
       Overwriting them in a throwaway copy costs that project nothing -- the copy exists for the
-      length of one mutant and is then deleted.
+      length of one mutant and is then deleted. Every feature-tag override of either is overwritten
+      too, because Godot prefers it to the plain key.
     * ``config/name``, but only when the project does not already have a non-empty one. Godot reads
       the project name *first* and ignores both custom-user-dir settings when it is empty, falling
       back to one ``app_userdata/[unnamed project]`` directory shared by every nameless project on
@@ -151,6 +174,9 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
 
     Unless `file_logging` is set, it also turns off Godot's log file, ``user://logs/godot.log``:
     ``[debug] file_logging/enable_file_logging=false``, and every feature-tag override of it.
+
+    Godot reads the copy's ``override.cfg``, if there is one, after ``project.godot``, so all of
+    these but the name are written there too.
 
     Before any of that, it locks ``gdmutant/<token>.lock`` and keeps the lock until
     `release_user_dir`, then deletes the folders of runs that died holding such a lock
@@ -183,13 +209,17 @@ def isolate_user_dir(copy_dir: str, token: str, file_logging: bool = False) -> N
     sweep_dead_user_dirs()
     try:
         _write_isolation(settings, token, file_logging)
+        override = settings.with_name("override.cfg")
+        if override.is_file():
+            _write_isolation(override, token, file_logging)
     except BaseException:
         _let_go(token, delete=True)  # the engine releases only a copy that was isolated
         raise
 
 
 def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
-    """Write `isolate_user_dir`'s settings into the ``project.godot`` at `settings`."""
+    """Write `isolate_user_dir`'s settings into the ``project.godot`` or ``override.cfg`` at
+    `settings`."""
     # What this pair of calls actually does, which an earlier version of this comment got
     # wrong: `read_text` reads with universal newlines, so a CRLF `project.godot` arrives here
     # as LF only, and `newline=""` on the write then puts exactly that back. The copy ends up
@@ -202,15 +232,15 @@ def _write_isolation(settings: Path, token: str, file_logging: bool) -> None:
     # settings write is the other half of this pair and behaves identically, for the same
     # reason. `tests/test_project_settings.py` pins it.
     text = settings.read_text(encoding="utf-8")
-    text = with_setting(text, _APPLICATION, _USE_CUSTOM_USER_DIR, "true")
-    text = with_setting(
-        text, _APPLICATION, _CUSTOM_USER_DIR_NAME, f'"{worker_user_dir_name(token)}"'
-    )
-    if not _NAMED.search(text):
+    for key in _with_overrides(text, _USE_CUSTOM_USER_DIR):
+        text = with_setting(text, _APPLICATION, key, "true")
+    for key in _with_overrides(text, _CUSTOM_USER_DIR_NAME):
+        text = with_setting(text, _APPLICATION, key, f'"{worker_user_dir_name(token)}"')
+    # An override.cfg without a name leaves the project's own name standing.
+    if settings.name == "project.godot" and not _NAMED.search(text):
         text = with_setting(text, _APPLICATION, _PROJECT_NAME, f'"{token}"')
     if not file_logging:  # the log is deleted with the worker's user:// anyway
-        keys = {_FILE_LOGGING, f"{_FILE_LOGGING}.pc", *_FILE_LOGGING_KEY.findall(text)}
-        for key in sorted(keys):
+        for key in sorted({f"{_FILE_LOGGING}.pc", *_with_overrides(text, _FILE_LOGGING)}):
             text = with_setting(text, _DEBUG, key, "false")
     settings.write_text(text, encoding="utf-8", newline="")
 

@@ -172,6 +172,71 @@ def test_a_project_that_already_set_these_keys_is_overruled(tmp_path: Path) -> N
     assert f'config/custom_user_dir_name="{worker_user_dir_name("run-w0")}"' in text
 
 
+_THEIRS = 'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="theirs"\n'
+
+
+def test_a_feature_tag_override_of_these_keys_is_overruled(tmp_path: Path) -> None:
+    # Godot prefers `key.windows` to `key` on Windows, so one left alone sends every worker there.
+    settings = _settings(
+        tmp_path,
+        _PLAIN
+        + "config/use_custom_user_dir.windows=false\n"
+        + 'config/custom_user_dir_name.windows="theirs"\n'
+        + 'config/custom_user_dir_name.linuxbsd = "theirs"\n',
+    )
+    isolate_user_dir(str(settings.parent), "run-w0")
+    section = _section(_read(settings), "application")
+    ours = worker_user_dir_name("run-w0")
+    assert "config/use_custom_user_dir.windows=true" in section
+    assert f'config/custom_user_dir_name.windows="{ours}"' in section
+    assert f'config/custom_user_dir_name.linuxbsd="{ours}"' in section
+    assert f'config/custom_user_dir_name="{ours}"' in section
+    assert "theirs" not in section
+
+
+def test_an_override_file_that_names_a_user_dir_is_overruled(tmp_path: Path) -> None:
+    # Godot reads override.cfg after project.godot, and the last value wins.
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_text("[application]\n\n" + _THEIRS, encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    text = _read(override)
+    assert f'config/custom_user_dir_name="{worker_user_dir_name("run-w0")}"' in text
+    assert "theirs" not in text
+    assert "config/name=" not in text, "it would rename the project"
+    assert "file_logging/enable_file_logging=false" in text
+
+
+def test_a_copy_without_an_override_file_does_not_gain_one(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert not settings.with_name("override.cfg").exists()
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        '"One\n[Alpha] Expect bugs."',
+        '"One\n[application]\nTwo"',
+        '"Say \\"hi\\"\n[Alpha]"',
+        '"One\nconfig/custom_user_dir_name=text"',
+    ],
+    ids=["bracket", "this-header", "escaped-quote", "looks-like-the-key"],
+)
+def test_text_in_a_long_description_is_not_read_as_settings(description: str) -> None:
+    # Taking such a line for a header ended the section early, so the key was added a second time
+    # above the project's own, and Godot uses the last one.
+    top = f'; a "comment\n[application]\n\nconfig/description={description}\n'
+    before = f'{top}config/custom_user_dir_name="theirs"\n\n[debug]\n\nx=1\n'
+    after = with_setting(before, "application", "config/custom_user_dir_name", '"ours"')
+    assert after == before.replace('"theirs"', '"ours"')
+
+
+def test_a_header_inside_an_earlier_string_is_not_the_section() -> None:
+    before = '[a]\n\ntext="One\n[debug]\nTwo"\n\n[debug]\n\nx=1\n'
+    assert with_setting(before, "debug", "x", "2") == before.replace("x=1", "x=2")
+
+
 @pytest.mark.parametrize(
     "unnamed",
     [

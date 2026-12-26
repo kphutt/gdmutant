@@ -42,6 +42,10 @@ All notable changes to gdmutant are recorded here. The format follows
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
   coverage`. A hook that fails to load or errors stops the run, and the error names it.
+- With `--jobs`, each worker now gets its own save folder (`user://`) even when your project names one
+  for a single platform, such as `config/custom_user_dir_name.windows`. Before, the workers shared
+  that folder, so tests that write files there could break each other. A name set in `override.cfg`,
+  or below a project description with a line that starts with `[`, had the same effect.
 
 ## [0.1.13] - 2026-12-23
 
