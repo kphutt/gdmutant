@@ -33,6 +33,8 @@ def test_comparison_swaps() -> None:
 def test_boolean_swaps() -> None:
     assert BOOLEAN.replacements("and") == ("or",)
     assert BOOLEAN.replacements("or") == ("and",)
+    assert BOOLEAN.replacements("&&") == ("||",)
+    assert BOOLEAN.replacements("||") == ("&&",)
 
 
 def test_arithmetic_swaps() -> None:
@@ -64,6 +66,7 @@ def test_logical_not_deletes() -> None:
     # Removing `not` is modelled as a swap to the empty string; the adapter's NF-5 re-parse guards
     # any result that wouldn't parse.
     assert LOGICAL_NOT.replacements("not") == ("",)
+    assert LOGICAL_NOT.replacements("!") == ("",)
     assert applies(LOGICAL_NOT, "not") is True
     assert LOGICAL_NOT.replacements("and") == ()  # only the `not` keyword
 

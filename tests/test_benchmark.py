@@ -137,9 +137,9 @@ def test_an_unknown_engine_scenario_is_refused() -> None:
 
 def test_the_synthetic_workload_carries_exactly_one_rejected_mutant_per_function() -> None:
     """Without a mutant the re-parse gate must reject, every benchmark workload would be all valid,
-    and a gate that accepted anything would produce the same numbers. `-float(a)` to `+float(a)` is
-    the one rejection real code was found to produce, so each synthetic function carries it, and
-    both the apply path and the full loop must count it."""
+    and a gate that accepted anything would produce the same numbers. gdtoolkit
+    4.5.0 and 4.8.0 both reject `-LIMIT` to `+LIMIT` in a match pattern, so each synthetic function
+    carries it, and both the apply path and the full loop must count it."""
     small = benchmark.Workload("synthetic-1", benchmark.synthetic_source(1))
     applied = benchmark.measure("apply", small, repeat=1, warmup=False)
     ran = benchmark.measure("run", small, repeat=1, warmup=False)

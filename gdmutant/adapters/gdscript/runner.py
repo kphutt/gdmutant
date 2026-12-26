@@ -157,7 +157,10 @@ def _tests_per_file(suites: Sequence[ReportedSuite]) -> dict[str, int]:
 # anywhere outside this module: there is no CLI flag or .gdmutant.toml key for the report path any
 # more, so each dataclass field default below is the sole place the report location is decided.
 DEFAULT_REPORT_PATH = "reports/report_1/results.xml"  # GdUnit4's CI-runner report layout
-DEFAULT_GUT_REPORT_PATH = "reports/gut_results.xml"  # GUT's -gjunit_xml_file target
+# GUT's -gjunit_xml_file target. It has no extension on purpose: with `junit_xml_timestamp` on in a
+# project's `.gutconfig.json`, GUT puts a timestamp before the extension, and gdmutant would look
+# for a file that was never written. No option turns that off, but a name with no dot is left alone.
+DEFAULT_GUT_REPORT_PATH = "reports/gut_results"
 DEFAULT_TIMEOUT = 600.0
 
 # The one-time import warm-up gets its own generous budget, independent of the per-suite timeout: on

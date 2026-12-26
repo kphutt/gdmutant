@@ -38,8 +38,8 @@ inputs:
   paths:
     description: >-
       The source file(s) or director(ies) to mutate (gdmutant's positional targets, space-separated).
-      Defaults to the whole project (`project-path`), which mutates every .gd under it, excluding
-      addons/ and test files.
+      Quote a path that has a space in it. Defaults to the whole project (`project-path`), which
+      mutates every .gd under it, excluding addons/ and test files.
     required: false
     default: ""
   runner:
@@ -226,10 +226,11 @@ runs:
         import sys
 
         project = os.environ["INPUT_PROJECT"]
-        # Default the mutation target to the whole project when `paths` is empty.
-        paths = os.environ.get("INPUT_PATHS", "").strip() or project
+        # Default the mutation target to the whole project when `paths` is empty. Only `paths` is a
+        # list to split: a project path with a space in it is still one path.
+        targets = shlex.split(os.environ.get("INPUT_PATHS", "")) or [project]
 
-        cmd = ["gdmutant", "run", *shlex.split(paths)]
+        cmd = ["gdmutant", "run", *targets]
         cmd += ["--project", project]
         cmd += ["--runner", os.environ["INPUT_RUNNER"]]
         if os.environ.get("INPUT_TESTS", "").strip():
