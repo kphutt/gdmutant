@@ -422,6 +422,8 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 - 2026-12-25. Decision: GM-89 moves from Blocked to Ready to build. Data: the 2026-12-11 Deferred line reopens it when there is another way to run live Godot tests than on the maintainer's machine, and the maintainer has since said that a public project should use GitHub's runners as much as possible, where the live GUT job already runs. GUT 9.7.1's `gut_config.gd` also confirms the setting's name, `pre_run_script`. Cost accepted: each try is one CI run. Revisit: if three tries in a row fail for reasons CI's log does not show.
 - 2026-12-25. Decision: ask the maintainer whether the live Windows jobs should block a merge (GM-186). Data: the 2026-12-23 trigger fired. In the newest 36 CI runs that started them, each of the three jobs passed 35 times and was cancelled once, with no failure. Cost accepted: none until the answer. Revisit: when the maintainer answers.
 - 2026-12-25. Decision: merge GM-44 into GM-21, and cut the long parked rows to a line or two that links the full plan at 9adf59d. Data: GM-44 needs GM-21's flag, and one Deferred line parks both; six parked rows ran past what anyone needs before their trigger fires. Cost accepted: one more click for whoever picks such a row up. Revisit: when one of them leaves On hold.
+- 2026-12-26. Decision: archive GM-200. Data: `scripts/speed.py` prints `ok` for the sweep at a median of 19.3 min (17.6, 19.3 and 20.8 min). The first two are the scheduled sweeps on 16 machines, and 20.8 min is from before the change. A third sweep on 16 machines, started on request, took 19.5 min ([run 51713381465](https://github.com/kphutt/gdmutant/actions/runs/51713381465)). Cost accepted: all three are close to the budget. Revisit: when `scripts/speed.py` prints WARN for the sweep.
+- 2026-12-26. Decision: GM-204 goes first in Ready to build. Data: gdtoolkit 4.8.0 came out on 2026-12-13, `pyproject.toml` allows it, and [three tests fail with it](https://github.com/kphutt/gdmutant/actions/runs/51885576707), so new users run a parser our tests have not passed with. Its live tests with a real Godot passed, so nothing yet shows a wrong result. Cost accepted: GM-89 waits one more row. Revisit: if the check finds that 4.8.0 gives a wrong mutant.
 
 ## Download counts
 
@@ -444,6 +446,7 @@ One line per backlog step, read from the pypistats.org `recent` API for `gdmutan
 - 2026-12-23 (16:10 Pacific, sync to 63c3300): last_day 34, last_week 378, last_month 1164.
 - 2026-12-24 (14:17 Pacific, sync to cb794bf): last_day 150, last_week 476, last_month 1307.
 - 2026-12-25 (12:04 Pacific, sync to 9adf59d): last_day 76, last_week 545, last_month 1380.
+- 2026-12-26 (12:18 Pacific, sync to 9adf59d): last_day 357, last_week 889, last_month 1727.
 
 ## Speed budgets
 
