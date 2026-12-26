@@ -1154,7 +1154,7 @@ runners as well, but neither is independently tested today.
 |---|---|---|---|
 | `godot-version` | Yes | *(none)* | The Godot version to set up, e.g. `4.7.0`. |
 | `project-path` | No | `./` | The Godot project directory (`--project`). |
-| `paths` | No | the whole project | Source file(s)/directories to mutate, space-separated (gdmutant's positional targets). Excludes `addons/` and test files. |
+| `paths` | No | the whole project | Source file(s)/directories to mutate, space-separated (gdmutant's positional targets). Quote a path that has a space in it. Excludes `addons/` and test files. |
 | `runner` | No | `gdunit4` | Test runner: `gdunit4`, `gut`, or `command` (`--runner`). |
 | `tests` | No | gdmutant's default, `res://test` | The test directory (`--tests`). |
 | `command` | No | *(none)* | The test command, for `runner: command` (`--command`). Required when `runner` is `command`, ignored otherwise. |

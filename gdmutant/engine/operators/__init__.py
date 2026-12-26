@@ -320,7 +320,8 @@ COMPARISON = TableOperator(
         "!=": ("==",),
     },
 )
-BOOLEAN = TableOperator("boolean", {"and": ("or",), "or": ("and",)})
+#: Each connective in both of its spellings. A swap keeps the spelling the author used.
+BOOLEAN = TableOperator("boolean", {"and": ("or",), "or": ("and",), "&&": ("||",), "||": ("&&",)})
 #: Arithmetic. GDScript overloads ``+`` for string concatenation, and its ``String`` defines no
 #: ``-``, so the GDScript adapter's `find_sites` skips a ``+`` whose expression has a string-literal
 #: operand — the same operand typing it applies to ``%`` (see `MODULO`). It also skips a ``/`` that
@@ -344,10 +345,10 @@ COMPOUND_ASSIGN = TableOperator(
 #: left operand is a string literal (formatting, not modulo), and for a node's unique name, so it
 #: skips the ``%`` of ``%HealthBar`` too. Not involutive (see operator tests).
 MODULO = TableOperator("modulo", {"%": ("*", "/")})
-#: Unary ``not`` removal — deleting the keyword flips the guarded condition, a strong mutation.
+#: Unary ``not`` (or ``!``) removal — deleting it flips the guarded condition, a strong mutation.
 #: Modelled as a swap to the empty string (a token-level deletion); the adapter's NF-5 re-parse
 #: drops any result that doesn't parse. Not involutive: ``""`` is not a token to swap back.
-LOGICAL_NOT = TableOperator("logical-not", {"not": ("",)})
+LOGICAL_NOT = TableOperator("logical-not", {"not": ("",), "!": ("",)})
 
 #: The default catalog, in a stable order (new operators appended so existing mutant ids/order are
 #: unchanged — NF-1). The intermediate list widens the heterogeneous operator types to the
