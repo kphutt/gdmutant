@@ -2261,6 +2261,7 @@ def test_split_command_windows_rewrites_msys_drive_path(monkeypatch: pytest.Monk
         ("C:\\My\u3000Game\\godot.exe -s", ["C:\\My\u3000Game\\godot.exe", "-s"]),
         ("godot --path=C:\\My\u00a0", ["godot", "--path=C:\\My\u00a0"]),
         ("godot \u3000x", ["godot", "\u3000x"]),
+        ("X:/godot.exe -s X", ["X:/godot.exe", "-s", "X"]),
         ("""godot '--json={"a":1}'""", ["godot", '--json={"a":1}']),
         (r'"C:\My Game\" -s', ["C:\\My Game\\", "-s"]),
     ],
