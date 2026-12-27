@@ -61,7 +61,7 @@ reports survivors, the mutants no test killed. Three goals shape every decision 
   safe to delete needs the language's own rules, so it lives in the GDScript adapter
   ([ADR-0007](../decisions/0007-statement-deletion-with-a-return-path-guard.md)). It refuses to delete
   a typed function's return unless a later return still guarantees a value, because Godot rejects a
-  typed function that can fall off its end. That is a real dent in G-3: a second language adapter has
+  typed function that can fall off its end. A typed property's getter gets the same guard. That is a real dent in G-3: a second language adapter has
   to reimplement statement deletion rather than inherit it.
 - FG-2.2: An operator declares *what* it matches and *how* it rewrites, with no language specifics. The
   adapter maps operators onto a concrete language's AST nodes.
