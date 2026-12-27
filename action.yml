@@ -225,10 +225,27 @@ runs:
         import subprocess
         import sys
 
+
+        def split(text: str) -> list[str]:
+            """`shlex.split`, but on Windows a backslash separates folders and escapes nothing."""
+            words = shlex.shlex(text, posix=True)
+            words.whitespace_split = True
+            words.commenters = ""
+            if sys.platform == "win32":
+                words.escape = ""
+            return list(words)
+
+
+        # On Windows the setup step names Godot `godot`, and Windows starts a program by its name
+        # only when its file ends in `.exe`. So give that same file a second name.
+        godot = os.environ.get("GODOT", "")
+        if sys.platform == "win32" and godot and not os.path.exists(f"{godot}.exe"):
+            os.link(godot, f"{godot}.exe")
+
         project = os.environ["INPUT_PROJECT"]
         # Default the mutation target to the whole project when `paths` is empty. Only `paths` is a
         # list to split: a project path with a space in it is still one path.
-        targets = shlex.split(os.environ.get("INPUT_PATHS", "")) or [project]
+        targets = split(os.environ.get("INPUT_PATHS", "")) or [project]
 
         cmd = ["gdmutant", "run", *targets]
         cmd += ["--project", project]
@@ -243,7 +260,7 @@ runs:
         if os.environ.get("INPUT_JOB_SUMMARY", "true").strip().lower() == "true":
             cmd += ["--report", "step-summary"]
         if os.environ.get("INPUT_ARGS", "").strip():
-            cmd += shlex.split(os.environ["INPUT_ARGS"])
+            cmd += split(os.environ["INPUT_ARGS"])
 
         print("::group::gdmutant command")
         print(" ".join(shlex.quote(part) for part in cmd))
