@@ -2428,7 +2428,10 @@ _MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])/(.*)$")
 #: One word of a Windows ``--command``: a word in single quotes, or a run of plain characters and
 #: double-quoted stretches (``--path="C:/My Game"``). A single quote inside a word is just a
 #: character, as in ``D:\\Games\\O'Brien``.
-_WINDOWS_WORD_RE = re.compile(r"""'([^']*)'|(?!')((?:"[^"]*"|[^\s"])+)(?=\s|$)""")
+_WINDOWS_WORD_RE = re.compile(r"""(?:'([^']*)'|(?!')((?:"[^"]*"|[^ \t\r\n"])+))(?=[ \t\r\n]|$)""")
+
+#: What separates words, as in ``shlex``. A folder name may hold any other kind of space.
+_WORD_BREAKS = " \t\r\n"
 
 
 def _split_command(command: str) -> list[str]:
@@ -2437,7 +2440,8 @@ def _split_command(command: str) -> list[str]:
     Default ``shlex.split`` runs in POSIX mode, where a backslash is an *escape* — so on Windows an
     unquoted native path like ``C:\\Godot\\godot.exe`` loses its separators (``C:Godotgodot.exe``)
     and the runner is "not found" (a known path parsing bug). On Windows a backslash is kept as it
-    is, and double quotes work anywhere in a word, as they do when Windows itself reads the line.
+    is, and double quotes work anywhere in a word. That means ``\\"`` is not an escape: a word that
+    needs a literal double quote goes in single quotes, as in ``'--json={"a":1}'``.
     ``shlex``'s non-POSIX mode does only the first half: it split ``--path="C:/My Game"`` at the
     space and left the quotes in. Unbalanced quotes raise ``ValueError`` on every host, so the
     caller's clean exit-2 for that case is the same.
@@ -2453,16 +2457,16 @@ def _split_command(command: str) -> list[str]:
     if os.name != "nt":
         return shlex.split(command)
     words: list[str] = []
-    rest = command.strip()
+    rest = command.strip(_WORD_BREAKS)
     while rest:
         match = _WINDOWS_WORD_RE.match(rest)
         if match is None:
-            raise ValueError("No closing quotation")
+            raise ValueError("No closing quotation, or text right after a closing single quote")
         single_quoted, plain = match.groups()
         words.append(
             _windows_drive_path(plain.replace('"', "") if single_quoted is None else single_quoted)
         )
-        rest = rest[match.end() :].lstrip()
+        rest = rest[match.end() :].lstrip(_WORD_BREAKS)
     return words
 
 

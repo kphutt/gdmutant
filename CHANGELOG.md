@@ -51,7 +51,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - A file that mixes line endings now gets back each one it had. Before, a run left every line ending
   in CRLF, and tested the mutants that way too.
 - On Windows, `--command` now reads quotes inside a word, as in `--path="C:/My Game"`. Before, the
-  word was split at the space, and the run ended with "the unmutated test suite failed".
+  word was split at the space, and the run ended with "the unmutated test suite failed". A word that
+  needs a double quote of its own now goes in single quotes, as in `'--json={"a":1}'`.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.
