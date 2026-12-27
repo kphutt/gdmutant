@@ -92,14 +92,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, group: signals, runner: gut }
-          - { os: macos-15, group: failing, runner: gut }
-          - { os: macos-15, group: folders, runner: gut }
-          - { os: macos-15, group: signals, runner: gdunit4 }
-          - { os: macos-15, group: saved per-file, runner: gut }
-          - { os: windows-2025, group: since, runner: gdunit4 }
-          - { os: windows-2025, group: rows, runner: gdunit4 }
-          - { os: windows-2025, group: rows, runner: gut }
+          - { os: macos-15, group: typed, runner: gut }
+          - { os: macos-15, group: typed, runner: gdunit4 }
+          - { os: macos-15, group: paths, runner: gut }
+          - { os: macos-15, group: combos, runner: gut }
+          - { os: macos-15, group: litter, runner: gut }
+          - { os: ubuntu-24.04, group: typed, runner: gut }
+          - { os: macos-15, group: since, runner: gut }
+          - { os: macos-15, group: rows, runner: gut }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,6 +131,7 @@ jobs:
         run: echo "CHECK_GODOT=$(cygpath -w "$HOME/godot/Godot_v4.7.2-stable_win64.exe")" >> "$GITHUB_ENV"
 
       - name: Run the cases
+        if: matrix.group != 'typed'
         env:
           GROUP: ${{ matrix.group }}
           RUNNER: ${{ matrix.runner }}
@@ -146,7 +147,90 @@ jobs:
             *) "$python" measure/more.py "$GROUP" "$RUNNER" ;;
           esac
 
+      # Ctrl-C typed in a terminal reaches gdmutant and the Godot it started, all at once.
+      - name: Type Ctrl-C in a terminal
+        if: matrix.group == 'typed'
+        env:
+          PYTHONPATH: measure
+        run: |
+          .venv/bin/python - ${{ matrix.runner }} <<'PY'
+          import os, pty, sys, threading, time
+          import stops
+          from failing import GOOD, SCORE
+          from lib import WORK, argv, case, check, env_without_summary, finish, godots, leftovers, note, project, run, same, suite
+          from more import stops_after
+
+          runner = sys.argv[1]
+          WORK.mkdir(parents=True, exist_ok=True)
+          env_without_summary()
+          slow = {**GOOD, "test_slow": "await get_tree().create_timer(1.5).timeout\nsame(1, 1)"}
+          where = project("typed", runner, {"score.gd": SCORE, "test/test_a.gd": suite(runner, slow)})
+          target = where / "score.gd"
+          source = target.read_bytes()
+          _, _, ref, _ = run(where, runner, ["score.gd"], quiet=True)
+
+          def mutated():
+              now = target.read_bytes()
+              if not now or now == source:
+                  return False
+              time.sleep(0.8)
+              return True
+
+          def typed(what, more, ready, times=1):
+              case(f"typed {what}", "exit 130, says it stopped, source and folders clean, no Godot left")
+              pid, master = pty.fork()
+              if pid == 0:
+                  os.chdir(where)
+                  command = argv(where, runner, ["score.gd"], *more)
+                  os.execv(command[0], command)
+              seen = []
+
+              def read():
+                  try:
+                      while data := os.read(master, 65536):
+                          seen.append(data)
+                  except OSError:
+                      pass
+
+              reader = threading.Thread(target=read, daemon=True)
+              reader.start()
+              end = time.monotonic() + 120
+              while not ready() and time.monotonic() < end:
+                  time.sleep(0.02)
+              for _ in range(times):
+                  os.write(master, b"\x03")
+                  time.sleep(0.03)
+              code = stops.wait_for(pid, 60)
+              reader.join(5)
+              text = b"".join(seen).decode("utf-8", "replace")
+              for line in [x for x in text.splitlines() if x.strip()][-4:]:
+                  note("      > " + line[:300])
+              check(f"{what}: exit 130", code == 130, code)
+              check(f"{what}: says it stopped", "before it finished" in text and "Traceback" not in text)
+              check(f"{what}: source has its exact bytes", target.read_bytes() == source)
+              time.sleep(2)
+              check(f"{what}: no Godot left", not godots(), godots())
+              check(f"{what}: nothing left behind", not leftovers(), leftovers())
+
+          typed("in the baseline", [], lambda: bool(godots()))
+          for turn in range(5):
+              typed(f"while a mutant runs, {turn}", [], mutated)
+          for turn in range(3):
+              typed(f"with two workers, {turn}", ["--jobs", "2"], stops_after(9 + turn))
+          journal = WORK / "typed.journal"
+          for jobs in ("1", "2"):
+              journal.unlink(missing_ok=True)
+              more = ["--jobs", jobs, "--resume", str(journal)]
+              typed(f"with a journal, jobs {jobs}", more, stops.Lines(journal, 5))
+              kept = journal.read_text(encoding="utf-8").splitlines()
+              note(f"      {len(kept)} journal lines, the last: {kept[-1][:200]}")
+              _, _, got, _ = run(where, runner, ["score.gd"], *more, quiet=True)
+              same(f"jobs {jobs}: resumed against a plain run", got, ref)
+          finish()
+          PY
+
   action:
+    if: false # done
     name: GUT action with since ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -256,6 +340,7 @@ jobs:
           PY
 
   other-action:
+    if: false # done
     name: action, ${{ matrix.what }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
