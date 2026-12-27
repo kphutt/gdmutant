@@ -1032,6 +1032,7 @@ def test_the_project_files_a_journal_checks_are_its_scripts(tmp_path: Path) -> N
         "scenes/s.tscn",
         "data/r.tres",
         "fx/x.gdshader",
+        "fx/lib.gdshaderinc",
         "tests/BTest.cs",
         "report.json",
         "a.gd.uid",
@@ -1042,7 +1043,7 @@ def test_the_project_files_a_journal_checks_are_its_scripts(tmp_path: Path) -> N
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("", encoding="utf-8")
     found = {Path(p).relative_to(tmp_path).as_posix() for p in cli._project_scripts(str(tmp_path))}
-    assert found == {"a.gd", "fx/x.gdshader", "tests/BTest.cs"}
+    assert found == {"a.gd", "fx/x.gdshader", "fx/lib.gdshaderinc", "tests/BTest.cs"}
 
 
 @pytest.mark.parametrize("name", ["test_f.gd", "FTest.cs"])
