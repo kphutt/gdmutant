@@ -2247,14 +2247,51 @@ def test_split_command_windows_rewrites_msys_drive_path(monkeypatch: pytest.Monk
     ]
 
 
-def test_split_command_windows_unbalanced_quote_still_raises(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("command", "words"),
+    [
+        ('godot --path="C:/My Game" -s run.gd', ["godot", "--path=C:/My Game", "-s", "run.gd"]),
+        (r'godot --path="C:\My Game"\sub', ["godot", r"--path=C:\My Game\sub"]),
+        ("'C:/My Game/godot.exe' --headless", ["C:/My Game/godot.exe", "--headless"]),
+        (r"D:\Games\O'Brien\godot.exe -s a.gd", [r"D:\Games\O'Brien\godot.exe", "-s", "a.gd"]),
+        ('"/c/My Games/godot.exe"', [r"C:\My Games\godot.exe"]),
+        ('  godot   ""  ', ["godot", ""]),
+        ("godot\t-s\r\na.gd\n", ["godot", "-s", "a.gd"]),
+        ("godot\n'' -s", ["godot", "", "-s"]),
+        ("C:\\My\u3000Game\\godot.exe -s", ["C:\\My\u3000Game\\godot.exe", "-s"]),
+        ("godot --path=C:\\My\u00a0", ["godot", "--path=C:\\My\u00a0"]),
+        ("godot \u3000x", ["godot", "\u3000x"]),
+        ("X:/godot.exe -s X", ["X:/godot.exe", "-s", "X"]),
+        ("""godot '--json={"a":1}'""", ["godot", '--json={"a":1}']),
+        (r'"C:\My Game\" -s', ["C:\\My Game\\", "-s"]),
+    ],
+)
+def test_split_command_windows_reads_quotes_anywhere_in_a_word(
+    monkeypatch: pytest.MonkeyPatch, command: str, words: list[str]
 ) -> None:
-    # Switching to posix=False on Windows must not lose the unbalanced-quote guard the CLI relies on
-    # to return a clean exit-2 (rather than a raw traceback).
     monkeypatch.setattr(cli.os, "name", "nt")
-    with pytest.raises(ValueError, match="No closing quotation"):
-        cli._split_command('godot "unterminated')
+    assert cli._split_command(command) == words
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'godot "unterminated',
+        "godot 'unterminated",
+        'godot --path="C:/My Game',
+        "'C:/My Game'/godot.exe",
+    ],
+)
+def test_split_command_windows_unbalanced_quote_still_raises(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    # The Windows split must keep the unbalanced-quote guard the CLI relies on to return a clean
+    # exit-2 (rather than a raw traceback).
+    monkeypatch.setattr(cli.os, "name", "nt")
+    with pytest.raises(
+        ValueError, match="^No closing quotation, or text right after a closing single quote$"
+    ):
+        cli._split_command(command)
 
 
 def test_main_command_without_runner_command_is_flagged_not_dropped(
