@@ -32,9 +32,19 @@ concurrency:
 
 jobs:
   smoke:
-    name: Consume the action end-to-end
-    runs-on: ubuntu-24.04
+    name: Consume the action end-to-end (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, paths: corpus/turn_order.gd }
+          - { os: macos-15, paths: corpus/turn_order.gd }
+          - { os: windows-2025, paths: 'corpus\turn_order.gd' } # the slash Windows users type
+    defaults:
+      run:
+        shell: bash # Windows would pick PowerShell, which has no heredoc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +73,7 @@ jobs:
         with:
           godot-version: 4.7.2
           project-path: corpus
-          paths: corpus/turn_order.gd
+          paths: ${{ matrix.paths }}
           runner: gdunit4
           job-summary: true
           # Install THIS PR's gdmutant (the head commit) through the action's git-install escape
@@ -103,6 +113,8 @@ jobs:
       # is there. Uses the exit-code command runner (a trivially-passing `true`) so every mutant
       # survives — no second Godot boot needed, so this stays fast.
       - name: Assert the step-summary reporter emits the survivor Markdown
+        env:
+          PYTHONUTF8: "1" # the report has characters that Windows' own encoding lacks
         run: |
           python - <<'PY'
           import os

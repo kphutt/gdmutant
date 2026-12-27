@@ -38,6 +38,8 @@ All notable changes to gdmutant are recorded here. The format follows
 
 ### Fixed
 
+- The GitHub Action now works on Windows runners. Before, it stopped with "executable 'godot' not
+  found", and a backslash in `paths` or `args` was dropped.
 - `--exclude "*/vendor/*"` now also skips a `vendor` folder at the top of the project when you run
   `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
   for any pattern that starts with `*/`. If every file in the folder you name matches, as with
