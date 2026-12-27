@@ -7,7 +7,7 @@ prints what the page displayed; this module drives that and checks it.
 
 The rest of the suite (and the whole CLI) stays Node-free, but this module does not: it fails
 loudly, rather than skipping, when `node` is not on PATH. A silent skip here would let a machine
-missing `node` report a clean `pytest` run without ever exercising these 42 tests -- exactly the
+missing `node` report a clean `pytest` run without ever exercising these 45 tests -- exactly the
 "gate that passes without checking anything" shape AGENTS.md calls out. `node` is pinned in
 `mise.toml`; run `mise install` to get it.
 """
@@ -31,10 +31,10 @@ HARNESS = Path(__file__).resolve().parent / "js" / "harness.js"
 
 if shutil.which("node") is None:
     # Not a skip: a skip exits 0, and a machine missing `node` would then report a clean `pytest`
-    # run without ever having exercised these 42 tests. Fail the collection instead, so the run's
+    # run without ever having exercised these 45 tests. Fail the collection instead, so the run's
     # exit code is non-zero and the reason is unmistakable in the output ("NOTCHECKED").
     pytest.fail(
-        "NOTCHECKED: node is not on PATH, so tests/test_htmlreport_behaviour.py's 42 tests never "
+        "NOTCHECKED: node is not on PATH, so tests/test_htmlreport_behaviour.py's 45 tests never "
         "ran. node is pinned in mise.toml -- run `mise install` to get it.",
         pytrace=False,
     )
@@ -182,6 +182,22 @@ def _no_coverage_sort_report() -> dict[str, Any]:
     }
 
 
+#: A line with two emoji, and a mark on each side of them. The columns count whole characters.
+_EMOJI_LINE = 'var s = 1 if "\U0001f600\U0001f600" > t else 2'
+
+
+def _emoji_report() -> dict[str, Any]:
+    report = _report(
+        [
+            _mutant(1, 9, 10, "numeric", "2", "Survived"),
+            _mutant(1, 19, 20, "comparison", ">=", "Survived"),
+            _mutant(1, 28, 29, "numeric", "3", "Killed"),
+        ]
+    )
+    report["files"]["a.gd"]["source"] = _EMOJI_LINE + "\n"
+    return report
+
+
 #: The findings' real addresses, taken from the view rather than written out here. The columns in
 #: `_MUTANTS` are *source* columns and the page's are tab-expanded, so any hand-written key would
 #: be quietly wrong — and a test that hard-codes what the code computes stops testing it.
@@ -218,13 +234,15 @@ def _observe() -> dict[str, Any]:
     multi, unscored = out / "multi.html", out / "unscored.html"
     nocov = out / "nocov.html"
     nocov_sort = out / "nocov_sort.html"
+    emoji = out / "emoji.html"
     page.write_text(render_html(_report(_MUTANTS)), encoding="utf-8")
     multi.write_text(render_html(_multi_report()), encoding="utf-8")
     unscored.write_text(render_html(_unscored_report()), encoding="utf-8")
     nocov.write_text(render_html(_no_coverage_report()), encoding="utf-8")
     nocov_sort.write_text(render_html(_no_coverage_sort_report()), encoding="utf-8")
+    emoji.write_text(render_html(_emoji_report()), encoding="utf-8")
     with COUNTER.once_per_process("the page harness, once per module"):
-        result = _run_harness(page, multi, unscored, nocov, nocov_sort)
+        result = _run_harness(page, multi, unscored, nocov, nocov_sort, emoji)
     parsed: dict[str, Any] = json.loads(result.stdout)
     return parsed
 
@@ -710,6 +728,20 @@ def test_every_mark_is_a_real_button_so_tab_reaches_it() -> None:
     )
     assert 'class="mark ' not in page.replace('<button type="button" class="mark ', "")
     assert '<button type="button" class="mark ' in page.split("function paintSource", 1)[1]
+
+
+def test_marks_after_an_emoji_cover_the_characters_that_were_changed(
+    observed: dict[str, Any],
+) -> None:
+    # JavaScript counts an emoji as two characters and Python counts it as one.
+    assert observed["emoji"]["marks"] == ["1", "&gt;", "2"]
+    painted = observed["emoji"]["code"][0]
+    assert painted.replace("&gt;", ">").replace("&quot;", '"') == _EMOJI_LINE
+
+
+def test_the_triangle_sits_after_the_same_text_as_its_mark(observed: dict[str, Any]) -> None:
+    lead = observed["emoji"]["lead"].replace("&quot;", '"')
+    assert lead == 'var s = 1 if "\U0001f600\U0001f600" '
 
 
 def test_a_second_session_in_one_process_renders_the_page_again() -> None:
