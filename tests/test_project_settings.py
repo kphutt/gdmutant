@@ -172,6 +172,214 @@ def test_a_project_that_already_set_these_keys_is_overruled(tmp_path: Path) -> N
     assert f'config/custom_user_dir_name="{worker_user_dir_name("run-w0")}"' in text
 
 
+_THEIRS = 'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="theirs"\n'
+
+
+def test_a_feature_tag_override_of_these_keys_is_overruled(tmp_path: Path) -> None:
+    # Godot prefers `key.windows` to `key` on Windows, so one left alone sends every worker there.
+    settings = _settings(
+        tmp_path,
+        _PLAIN
+        + "config/use_custom_user_dir.windows=false\n"
+        + 'config/custom_user_dir_name.windows="theirs"\n'
+        + 'config/custom_user_dir_name.linuxbsd = "theirs"\n',
+    )
+    isolate_user_dir(str(settings.parent), "run-w0")
+    section = _section(_read(settings), "application")
+    ours = worker_user_dir_name("run-w0")
+    assert "config/use_custom_user_dir.windows=true" in section
+    assert f'config/custom_user_dir_name.windows="{ours}"' in section
+    assert f'config/custom_user_dir_name.linuxbsd="{ours}"' in section
+    assert f'config/custom_user_dir_name="{ours}"' in section
+    assert "theirs" not in section
+
+
+def test_an_override_file_that_names_a_user_dir_is_overruled(tmp_path: Path) -> None:
+    # Godot reads override.cfg after project.godot, and the last value wins.
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_text("[application]\n\n" + _THEIRS, encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    text = _read(override)
+    assert f'config/custom_user_dir_name="{worker_user_dir_name("run-w0")}"' in text
+    assert "theirs" not in text
+    assert "config/name=" not in text, "it would rename the project"
+    assert "file_logging/enable_file_logging=false" in text
+
+
+def test_an_override_file_that_clears_the_project_name_gets_one(tmp_path: Path) -> None:
+    # Godot ignores both user-dir settings for a project without a name.
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_text('[application]\n\nconfig/name = ""\n', encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert 'config/name="run-w0"' in _read(override)
+
+
+def test_an_override_file_that_is_not_utf_8_keeps_its_bytes(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_bytes(b"; caf\xe9\n[application]\n")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert override.read_bytes().startswith(b"; caf\xe9\n[application]\n")
+    assert worker_user_dir_name("run-w0").encode() in override.read_bytes()
+
+
+@pytest.mark.parametrize("named_in", ["project.godot", "override.cfg"])
+@pytest.mark.parametrize("key", ["", ".windows"])
+@pytest.mark.parametrize(
+    "value", ['"res://ci/test.cfg"', '"ci/test.cfg"', ' "ci/test.cfg" ; "mine"', '&"ci/test.cfg"']
+)
+def test_a_settings_file_the_project_names_is_overruled(
+    tmp_path: Path, named_in: str, key: str, value: str
+) -> None:
+    # Godot loads the file this key names after every other one.
+    settings = _settings(tmp_path)
+    line = f"config/project_settings_override{key}={value}\n"
+    settings.with_name("override.cfg").write_text("[application]\n", encoding="utf-8")
+    with settings.with_name(named_in).open("a", encoding="utf-8") as file:
+        file.write(f"\n[application]\n{line}")
+    named = settings.with_name("ci") / "test.cfg"
+    named.parent.mkdir()
+    named.write_text("[application]\n\n" + _THEIRS, encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert f'config/custom_user_dir_name="{worker_user_dir_name("run-w0")}"' in _read(named)
+    assert "theirs" not in _read(named)
+    assert line in _read(settings.with_name(named_in)), "the project still loads its own file"
+
+
+def test_a_named_settings_file_outside_the_copy_is_neither_edited_nor_loaded(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "mine.cfg"
+    outside.write_text("[application]\n\n" + _THEIRS, encoding="utf-8")
+    key = "config/project_settings_override"
+    settings = _settings(
+        tmp_path, _PLAIN + f'{key}="{outside.as_posix()}"\n{key}.windows="res://../mine.cfg"\n'
+    )
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert outside.read_text(encoding="utf-8") == "[application]\n\n" + _THEIRS
+    assert f'{key}=""\n{key}.windows=""\n' in _read(settings)
+
+
+def test_a_named_settings_file_that_is_missing_does_not_stop_the_run(tmp_path: Path) -> None:
+    # Godot goes on without it, and so must the run.
+    key = "config/project_settings_override"
+    settings = _settings(tmp_path, f'{_PLAIN}{key}="res://gone.cfg"\n')
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert f'{key}=""\n' in _read(settings)
+    assert not settings.with_name("gone.cfg").exists()
+
+
+def test_a_named_settings_file_behind_a_looping_link_is_not_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Resolving a link that points to itself fails, which must not end the run.
+    key = "config/project_settings_override"
+    settings = _settings(tmp_path, f'{_PLAIN}{key}="res://loop/x.cfg"\n')
+    monkeypatch.setattr(project_settings, "resolve_or_none", lambda path: None)
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert f'{key}=""\n' in _read(settings)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('application/{key}="theirs"\n', 'application/{key}="ours"\n'),
+        ('[application/config]\n{tail}="theirs"\n', '[application/config]\n{tail}="ours"\n'),
+        ('[application]\n"{key}" = "theirs"\n', '[application]\n"{key}"="ours"\n'),
+        ('[ application ] ; mine\n{key}="theirs"\n', '[ application ] ; mine\n{key}="ours"\n'),
+        ("x=1\n[ application ] ; mine\n", 'x=1\n[ application ] ; mine\n{key}="ours"\n'),
+        *(
+            (
+                f'[application]\nx={opens}\n["a"]\n{closes}\n' + '{key}="theirs"\n',
+                f'[application]\nx={opens}\n["a"]\n{closes}\n' + '{key}="ours"\n',
+            )
+            for opens, closes in (("[", "]"), ("Array(", ")"), ("{{", "}}"))
+        ),
+    ],
+    ids=[
+        *("no-section", "longer-section", "quoted-key", "header-comment", "absent"),
+        *("array", "call", "dictionary"),
+    ],
+)
+def test_every_spelling_godot_takes_for_a_setting_is_replaced(before: str, after: str) -> None:
+    names = {"key": "config/custom_user_dir_name", "tail": "custom_user_dir_name"}
+    settings = with_setting(before.format(**names), "application", names["key"], '"ours"')
+    assert settings == after.format(**names)
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "x=[\n[\n1\n],\n[2]\n]\n",
+        'x=[\n[\n1\n],\n["a"]\n]\n',
+        *(f'smile:{bracket}=[\n["a"]\n]\n' for bracket in "[({)}"),
+        'x=1)\ny=[\n["a"]\n]\n',
+    ],
+)
+def test_only_the_brackets_of_a_value_decide_where_it_ends(above: str) -> None:
+    # Godot writes a bracket in a key without quotes, and an array inside an array over many lines.
+    before = f'smile:(=1\n[application]\n{above}config/name="theirs"\n'
+    after = with_setting(before, "application", "config/name", '"ours"')
+    assert after == before.replace("theirs", "ours")
+
+
+def test_an_unusual_spelling_does_not_reach_a_shared_folder(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    override = settings.with_name("override.cfg")
+    override.write_text(
+        'application/config/custom_user_dir_name.linuxbsd="theirs"\n'
+        '[application/config]\nproject_settings_override="res://ci\\\\l.cfg"\nname.web=""\n',
+        encoding="utf-8",
+    )
+    named = settings.with_name("ci") / "l.cfg"
+    named.parent.mkdir()
+    named.write_text("[application]\n" + _THEIRS, encoding="utf-8")
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert "theirs" not in _read(override) + _read(named)
+    assert 'name.web="run-w0"' in _read(override)
+    assert '"res://ci\\\\l.cfg"' in _read(override)
+
+
+def test_a_section_written_twice_is_set_in_both_places() -> None:
+    # Godot uses the last value, so the second one alone would undo the setting.
+    before = "[a]\n\nx=1\n\n[b]\n\nx=1\n\n[a]\n\nx=1\n"
+    assert with_setting(before, "a", "x", "2") == "[a]\n\nx=2\n\n[b]\n\nx=1\n\n[a]\n\nx=2\n"
+    assert with_setting("[a]\n[b]\n[a]\n", "a", "x", "2") == "[a]\nx=2\n[b]\n[a]\n"
+
+
+def test_a_copy_without_an_override_file_does_not_gain_one(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    isolate_user_dir(str(settings.parent), "run-w0")
+    assert not settings.with_name("override.cfg").exists()
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        '"One\n[Alpha] Expect bugs."',
+        '"One\n[application]\nTwo"',
+        '"Say \\"hi\\"\n[Alpha]"',
+        '"One\nconfig/custom_user_dir_name=text"',
+    ],
+    ids=["bracket", "this-header", "escaped-quote", "looks-like-the-key"],
+)
+@pytest.mark.parametrize("first", ["", "\n"], ids=["at-the-top", "after-a-blank-line"])
+def test_text_in_a_long_description_is_not_read_as_settings(first: str, description: str) -> None:
+    # Taking such a line for a header ended the section early, so the key was added a second time
+    # above the project's own, and Godot uses the last one.
+    top = f'{first}; a "comment\n[application]\n\nconfig/description={description}\n'
+    before = f'{top}config/custom_user_dir_name="theirs"\n\n[debug]\n\nx=1\n'
+    after = with_setting(before, "application", "config/custom_user_dir_name", '"ours"')
+    assert after == before.replace('"theirs"', '"ours"')
+
+
+def test_a_header_inside_an_earlier_string_is_not_the_section() -> None:
+    before = '[a]\n\ntext="One\n[debug]\nTwo"\n\n[debug]\n\nx=1\n'
+    assert with_setting(before, "debug", "x", "2") == before.replace("x=1", "x=2")
+
+
 @pytest.mark.parametrize(
     "unnamed",
     [
