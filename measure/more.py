@@ -23,6 +23,7 @@ from lib import (
     check,
     env_without_summary,
     finish,
+    git,
     godots,
     leftovers,
     note,
