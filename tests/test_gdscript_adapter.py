@@ -7,6 +7,7 @@ from gdmutant.adapters.gdscript import (
     apply_mutant,
     find_sites,
     generate_mutants,
+    inert_ignore_comments,
     is_valid_gdscript,
     unknown_ignore_operators,
 )
@@ -137,6 +138,51 @@ def test_empty_ignore_brackets_are_reported_but_a_bare_marker_is_not() -> None:
     assert unknown_ignore_operators(src) == [(2, "")]  # only the empty brackets on line 2
     marks = {m.span.line: m.ignore_reason for m in generate_mutants("f.gd", src)}
     assert marks[2] is None and marks[3] == ""  # empty-brackets suppresses nothing; bare suppresses
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# gdmutant: ignored in tests",
+        "# gdmutant: ignore-next-line",
+        "# gdmutant: Ignore",
+        "# gdmutant ignore",
+        "#GDMUTANT:ignore",
+        "# gdmutant : ignore",
+        "# gdmutant-ignore",
+        "# gdmutant:: ignore",
+        "# gdmutant: ignore[comparison equal case",
+        "# gdmutant: ignore [comparison",
+    ],
+)
+def test_a_misspelled_ignore_comment_hides_nothing_and_is_reported(comment: str) -> None:
+    src = f"func f(a, b):\n\treturn a > b  {comment}\n"
+    assert all(m.ignore_reason is None for m in generate_mutants("f.gd", src))
+    assert inert_ignore_comments(src) == [2]
+
+
+def test_an_ignore_comment_on_its_own_line_is_reported() -> None:
+    src = "func f(a, b):\n\t# gdmutant: ignore\n\treturn a > b\n"
+    assert all(m.ignore_reason is None for m in generate_mutants("f.gd", src))
+    assert inert_ignore_comments(src) == [2]
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# gdmutant: ignore",
+        "#gdmutant:ignore same result",
+        "# gdmutant: ignore[comparison]",
+        "# gdmutant: ignore (same result)",
+        "# gdmutant: ignore: same result",
+        "# gdmutant: ignore same result, see [1",
+        "# run gdmutant on this file, and ignore the first survivor",
+        "# gdmutant ignores this file in CI",
+        "# gdmutant ignored",
+    ],
+)
+def test_a_working_ignore_comment_and_plain_prose_are_not_reported(comment: str) -> None:
+    assert inert_ignore_comments(f"func f(a, b):\n\treturn a > b  {comment}\n") == []
 
 
 def _stmt_deletions(src: str) -> dict[tuple[int, str], object]:

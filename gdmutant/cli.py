@@ -28,6 +28,7 @@ from gdmutant.adapters.gdscript import (
     ADAPTER,
     ADAPTER_WITH_GODOT_FILE_LOGGING,
     generate_mutants,
+    inert_ignore_comments,
     is_valid_gdscript,
     unknown_ignore_operators,
 )
@@ -938,14 +939,27 @@ def _default_project_dir(raw_paths: list[str], files: list[str]) -> str:
     return str(resolved(files[0]).parent)
 
 
-def _warn_unknown_ignore_operators(source: str) -> None:
+def _warn_unknown_ignore_operators(source_path: str, source: str) -> None:
     """Warn (stderr) for each malformed ``# gdmutant: ignore[...]`` scope — an unknown operator name
-    (a likely typo) or empty brackets — that silently suppresses nothing. Never fails the run."""
+    (a likely typo) or empty brackets — that silently suppresses nothing, and for each comment that
+    was meant as one but is spelled another way or sits on a line of its own.
+    Each names the file, since a run can cover many. Never fails the run.
+    """
+    file = Path(source_path).as_posix()
+    for line in inert_ignore_comments(source):
+        print(
+            f"warning: the gdmutant comment on line {line} of {file} suppresses nothing. "
+            "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+            "line of code it is for.",
+            file=sys.stderr,
+        )
     for line, name in unknown_ignore_operators(source):
         if name:
-            detail = f"'# gdmutant: ignore[{name}]' on line {line} names an unknown operator"
+            detail = (
+                f"'# gdmutant: ignore[{name}]' on line {line} of {file} names an unknown operator"
+            )
         else:
-            detail = f"'# gdmutant: ignore[]' on line {line} has empty brackets"
+            detail = f"'# gdmutant: ignore[]' on line {line} of {file} has empty brackets"
         print(
             f"warning: {detail}: it suppresses nothing "
             "(name a real operator, or drop the brackets to ignore the whole line).",
@@ -1173,7 +1187,7 @@ def list_mutants(
     source = _load_gdscript(source_path)
     if source is None:
         return 2
-    _warn_unknown_ignore_operators(source)
+    _warn_unknown_ignore_operators(source_path, source)
     if adapter is None:
         mutants = generate_mutants(str(Path(source_path)), source)
     else:
@@ -1405,7 +1419,7 @@ def run_mutation(
     source = _load_gdscript(source_path)
     if source is None:
         return 2
-    _warn_unknown_ignore_operators(source)
+    _warn_unknown_ignore_operators(source_path, source)
     # Validating project_dir is part of `_setup_problem`: the runner shells out with
     # `cwd=project_dir`, so a missing dir raises FileNotFoundError too — indistinguishable by type
     # from a missing `godot`. Catching it up front keeps _missing_executable's FileNotFoundError
@@ -1641,7 +1655,7 @@ def _no_changes_report(
         source = _load_gdscript(source_path)
         if source is None:
             return 2
-        _warn_unknown_ignore_operators(source)
+        _warn_unknown_ignore_operators(source_path, source)
         empty[str(Path(source_path))] = (MutationRun(()), source)
     problem = _setup_problem(project_dir, json_path, html_path, step_summary)
     if problem is not None:
@@ -1725,7 +1739,7 @@ def run_mutation_paths(
         source = _load_gdscript(source_path)
         if source is None:
             return 2
-        _warn_unknown_ignore_operators(source)
+        _warn_unknown_ignore_operators(source_path, source)
         sources[str(Path(source_path))] = source
     problem = _setup_problem(project_dir, json_path, html_path, step_summary)
     if problem is not None:

@@ -3368,6 +3368,31 @@ def test_main_since_no_changes_warns_about_a_malformed_ignore_pragma(
     assert "names an unknown operator" in capsys.readouterr().err
 
 
+def test_an_ignore_comment_that_hides_nothing_is_warned_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good, bad = tmp_path / "good.gd", tmp_path / "bad.gd"
+    good.write_text("func f(a, b) -> bool:\n\treturn a > b\n", encoding="utf-8")
+    bad.write_text(
+        "func f(a, b) -> bool:\n\t# gdmutant: ignore\n\treturn a > b  # gdmutant: ignore[]\n"
+        "func g(a, b) -> bool:\n\treturn a > b  # gdmutant: ignore[typo]\n",
+        encoding="utf-8",
+    )
+    assert main(["run", str(good), str(bad), "--dry-run"]) == 0
+    end = (
+        "it suppresses nothing "
+        "(name a real operator, or drop the brackets to ignore the whole line)."
+    )
+    assert [x for x in capsys.readouterr().err.splitlines() if x.startswith("warning: ")] == [
+        f"warning: the gdmutant comment on line 2 of {bad.as_posix()} suppresses nothing. "
+        "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+        "line of code it is for.",
+        f"warning: '# gdmutant: ignore[]' on line 3 of {bad.as_posix()} has empty brackets: {end}",
+        f"warning: '# gdmutant: ignore[typo]' on line 5 of {bad.as_posix()} names an unknown "
+        f"operator: {end}",
+    ]
+
+
 #: A source whose ignore pragma names an operator that does not exist — the warning is about the
 #: file itself, so every path that reads the file owes it to the user regardless of what else is
 #: wrong with the invocation.
