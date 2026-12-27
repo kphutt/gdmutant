@@ -1032,6 +1032,7 @@ def test_the_project_files_a_journal_checks_are_its_scripts(tmp_path: Path) -> N
         "scenes/s.tscn",
         "data/r.tres",
         "fx/x.gdshader",
+        "tests/BTest.cs",
         "report.json",
         "a.gd.uid",
         ".godot/imported/a.gd",
@@ -1041,15 +1042,16 @@ def test_the_project_files_a_journal_checks_are_its_scripts(tmp_path: Path) -> N
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("", encoding="utf-8")
     found = {Path(p).relative_to(tmp_path).as_posix() for p in cli._project_scripts(str(tmp_path))}
-    assert found == {"a.gd", "fx/x.gdshader"}
+    assert found == {"a.gd", "fx/x.gdshader", "tests/BTest.cs"}
 
 
+@pytest.mark.parametrize("name", ["test_f.gd", "FTest.cs"])
 def test_run_mutation_refuses_a_journal_once_a_test_changed(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
     path = tmp_path / "f.gd"
     path.write_text(_SOURCE, encoding="utf-8")
-    test = tmp_path / "tests" / "test_f.gd"
+    test = tmp_path / "tests" / name
     test.parent.mkdir()
     test.write_text("extends Node\n", encoding="utf-8")
     journal = str(tmp_path / "run.journal")
@@ -1058,7 +1060,7 @@ def test_run_mutation_refuses_a_journal_once_a_test_changed(
     test.write_text("extends Node\nfunc test_more():\n\tpass\n", encoding="utf-8")
     capsys.readouterr()
     assert run_mutation(str(path), str(tmp_path), runner, resume=journal) == 2
-    assert "tests/test_f.gd has changed since" in capsys.readouterr().err
+    assert f"tests/{name} has changed since" in capsys.readouterr().err
 
 
 @dataclass

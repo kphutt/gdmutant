@@ -337,7 +337,7 @@ def _reached(root: Path, files: dict[str, str], start: str = "start.gd") -> set[
 
 
 def _everything(root: Path, files: dict[str, str]) -> set[str]:
-    return {name for name in files if name.endswith((".gd", ".gdshader"))}
+    return {name for name in files if name.endswith((".gd", ".cs", ".gdshader"))}
 
 
 @pytest.mark.parametrize(

@@ -1330,9 +1330,10 @@ _LOAD_HELP = (
     "analysis's marker run, so n --shard slices pay for it once. The unmutated baseline still "
     "runs and must pass. FILE is refused (exit 2) if that baseline ran a different number of "
     "tests, or FILE was written by another gdmutant version, for different sources, with a "
-    "script or shader in the project changed since (tests included; scenes, resources and "
-    "project.godot are not checked), or under different --runner, --tests, --godot, --command, "
-    "--coverage-analysis, --exclude-tests or --since settings, or with another Godot version"
+    "script or shader in the project changed since (tests included; scenes, resources, "
+    "project.godot and other files are not checked), or under different --runner, --tests, "
+    "--godot, --command, --coverage-analysis, --exclude-tests or --since settings, or with "
+    "another Godot version"
 )
 
 

@@ -7,7 +7,7 @@ created: 2026-11-26
 # A resume journal is refused when a script, a verdict setting or the version changed
 
 ## Status
-Accepted, and built. Shipped in 0.1.8 with `--resume`, which @normanthesquid contributed in
+Accepted, and built. Changed on 2026-12-26: [C# files count too](#c-files-count-too). Shipped in 0.1.8 with `--resume`, which @normanthesquid contributed in
 [#379](https://github.com/kphutt/gdmutant/pull/379).
 
 ## Context
@@ -108,3 +108,13 @@ made in review:
   that ignores what suites and Godot rewrite, which this ADR does not have.
 - If a new input starts to affect verdicts. It has to join the header, or the journal will reuse
   verdicts it should not.
+
+## C# files count too
+
+Added 2026-12-26. `_PROJECT_SCRIPTS` now holds `.cs` as well. A project can keep its tests in C#
+and mutate its GDScript. Before this, a run resumed after such a test changed kept every old
+verdict. A `.cs` file is a script by this ADR's own reason: neither a suite nor Godot rewrites it.
+The saved baseline ([ADR-0029](0029-one-saved-baseline-for-every-slice.md)) uses the same list, so
+it now refuses that change too.
+
+Cost: a journal or baseline is also refused when a C# file changed that no test uses.
