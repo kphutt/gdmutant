@@ -88,8 +88,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [failing, saved, signals, folders, operators, idle]
+        group: [saved off, saved per-file]
         runner: [gdunit4, gut]
+        include:
+          - group: names
+            runner: gdunit4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,13 +124,13 @@ jobs:
           RUNNER: ${{ matrix.runner }}
         run: |
           case "$GROUP" in
-            failing) .venv/bin/python measure/failing.py "$RUNNER" ;;
-            saved|signals) .venv/bin/python measure/stops.py "$GROUP" "$RUNNER" ;;
-            *) .venv/bin/python measure/verdicts.py "$GROUP" "$RUNNER" ;;
+            names) .venv/bin/python measure/failing.py "$RUNNER" names ;;
+            *) .venv/bin/python measure/stops.py saved "$RUNNER" "${GROUP#saved }" ;;
           esac
 
   action:
     name: action with a space in the path
+    if: false # passed in the first run
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -237,8 +237,67 @@ def hang(runner: str) -> None:
     )
 
 
+LIMITS = tabs("""
+class_name Limits
+extends RefCounted
+
+static var top := 10
+
+
+static func over(v: int) -> bool:
+    return v > 10
+
+
+static func add(v: int) -> int:
+    return v + 5
+""")
+
+
+def names(runner: str) -> None:
+    """GdUnit4 only: it puts each row's values in the test's name."""
+    sig = "test_rows(v: Variant, want: bool, test_parameters := {}, seed := 1)"
+    plain = {"test_add": "same(Limits.add(1), 6)"}
+    red = {"test_no": "same(1, 2)"}
+    head = "class Held:\n    var value: int\n\n    func _init(v: int) -> void:\n        value = v\n"
+    shapes = {
+        "fixed rows": ("[[10, false], [11, true]]", "same(Limits.over(v), want)"),
+        "object rows": (
+            "[[Held.new(10), false], [Held.new(11), true]]",
+            "same(Limits.over(v.value), want)",
+        ),
+        "rows that differ each run": (
+            "[[[10, Time.get_ticks_usec()], false], [[11, Time.get_ticks_usec()], true]]",
+            "same(Limits.over(v[0]), want)",
+        ),
+        "rows read from the mutated file": (
+            "[[Limits.top, false], [Limits.top + 1, true]]",
+            "same(Limits.over(v), want)",
+        ),
+    }
+    for index, (what, (rows, body)) in enumerate(shapes.items()):
+        case(
+            f"3k {what}",
+            "with a red test and the option, every verdict as without the red test; a caught "
+            "mutant may read as error, never as survived",
+        )
+        tests = {sig.format(rows).replace(", seed := 1", ""): body, **plain}
+        files = {"limits.gd": LIMITS, "test/test_a.gd": suite(runner, tests, head)}
+        clean = project(f"names-{index}", runner, files)
+        both = project(
+            f"names-red-{index}", runner, {**files, "test/test_b.gd": suite(runner, red)}
+        )
+        _, _, ref, _ = run(clean, runner, ["limits.gd"], quiet=True)
+        table(ref)
+        _, _, on, data = run(both, runner, ["limits.gd"], FLAG)
+        note(f"      left out: {(data.get('config') or {}).get('knownFailingTests')}")
+        table(on)
+        lost = [k for k, (s, _) in ref.items() if s == "Killed" and on[k][0] == "Survived"]
+        check(f"{what}: no caught mutant reads as survived", bool(on) and not lost, lost)
+        same(f"{what}: against the reference", on, ref)
+
+
 if __name__ == "__main__":
     WORK.mkdir(parents=True, exist_ok=True)
     env_without_summary()
-    failing(sys.argv[1])
+    (names if sys.argv[2:] else failing)(sys.argv[1])
     finish()

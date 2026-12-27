@@ -35,7 +35,7 @@ def is_memory(why: str) -> bool:
     return "memory" in why.lower()
 
 
-def saved(runner: str) -> None:
+def saved(runner: str, modes: tuple[str, ...] = ("off", "per-file")) -> None:
     files = {
         "climb.gd": CLIMB,
         "score.gd": SCORE,
@@ -45,7 +45,7 @@ def saved(runner: str) -> None:
     }
     where = project("saved", runner, files)
     both = ["climb.gd", "score.gd"]
-    limit = ["--timeout", "40"]
+    limit = ["--timeout", "15"]
 
     case("7a memory limit", "endless allocation: Timeout with a memory reason; a plain loop: none")
     _, _, ref, _ = run(where, runner, both, *limit)
@@ -58,7 +58,7 @@ def saved(runner: str) -> None:
     check("plain loops keep an ordinary timeout", len(loops) >= 2, sorted(loops))
     check("no Godot left", not godots(), godots())
 
-    for mode in ("off", "per-file"):
+    for mode in modes:
         cover = [*limit, "--coverage-analysis", mode]
         file = WORK / f"map-{mode}.json"
         file.unlink(missing_ok=True)
@@ -249,5 +249,8 @@ def wait_for(pid: int, seconds: float) -> int | None:
 if __name__ == "__main__":
     WORK.mkdir(parents=True, exist_ok=True)
     env_without_summary()
-    {"saved": saved, "signals": signals}[sys.argv[1]](sys.argv[2])
+    if sys.argv[1] == "saved":
+        saved(sys.argv[2], tuple(sys.argv[3:]))
+    else:
+        signals(sys.argv[2])
     finish()
