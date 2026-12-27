@@ -47,7 +47,7 @@ All notable changes to gdmutant are recorded here. The format follows
   nothing had changed, tested nothing and exited 0.
 - `# gdmutant: ignored in tests` no longer hides every mutant on its line. Only the exact word
   `ignore` does, and a `[` after it has to be closed. gdmutant now warns about an ignore comment that
-  is spelled another way or sits on a line of its own. Warnings about these comments name the file.
+  has a common misspelling or sits on a line of its own. Warnings about these comments name the file.
 - gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
   survivor, though no test had checked anything. Tests that need a window can skip themselves this
   way, because gdmutant runs Godot without one.

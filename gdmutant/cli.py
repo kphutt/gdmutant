@@ -949,7 +949,8 @@ def _warn_unknown_ignore_operators(source_path: str, source: str) -> None:
     for line in inert_ignore_comments(source):
         print(
             f"warning: the gdmutant comment on line {line} of {file} suppresses nothing. "
-            "Write '# gdmutant: ignore' at the end of the line of code it is for.",
+            "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+            "line of code it is for.",
             file=sys.stderr,
         )
     for line, name in unknown_ignore_operators(source):

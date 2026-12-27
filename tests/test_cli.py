@@ -3385,7 +3385,8 @@ def test_an_ignore_comment_that_hides_nothing_is_warned_about(
     )
     assert [x for x in capsys.readouterr().err.splitlines() if x.startswith("warning: ")] == [
         f"warning: the gdmutant comment on line 2 of {bad.as_posix()} suppresses nothing. "
-        "Write '# gdmutant: ignore' at the end of the line of code it is for.",
+        "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+        "line of code it is for.",
         f"warning: '# gdmutant: ignore[]' on line 3 of {bad.as_posix()} has empty brackets: {end}",
         f"warning: '# gdmutant: ignore[typo]' on line 5 of {bad.as_posix()} names an unknown "
         f"operator: {end}",
