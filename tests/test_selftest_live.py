@@ -778,9 +778,23 @@ def test_statement_deletion_mutants_all_compile_in_godot(tmp_path: Path) -> None
 
 
 # An adversarial source the *corpus* doesn't contain: a typed lambda (whose sole return, if deleted,
-# is a Godot "not all code paths return a value" error), plus the cases the guard must still allow.
-# The corpus has no typed lambda, so without this the live oracle would never exercise that path.
+# is a Godot "not all code paths return a value" error) and property getters, which take the
+# property's type, plus the cases the guard must still allow. The corpus has neither, so without
+# this the live oracle would never exercise those paths.
 _TYPED_LAMBDA_SOURCE = """extends Node
+
+var _hp := 1
+var typed_hp: int:
+	get:
+		return _hp + 1
+var inferred_hp := 1:
+	get:
+		return _hp + 2
+var untyped_hp:
+	set(value):
+		_hp = value
+	get:
+		return _hp + 3
 
 
 func with_typed_lambda() -> void:
@@ -805,7 +819,9 @@ def test_typed_lambda_return_deletion_is_guarded_and_emitted_deletions_compile(
     """Closes the typed-lambda gap: a `lambda_header` carries the same `-> TYPE_HINT` as a
     function, so a typed lambda's return is a return-value requirement Godot enforces. Assert the
     guard never emits that sole return, and that every deletion it *does* emit for this adversarial
-    source loads clean in real Godot (the untyped lambda's return and the backstopped early one)."""
+    source loads clean in real Godot (the untyped lambda's return and the backstopped early one).
+    The same goes for a property's `get` body, and Godot must really refuse the one whose type is
+    only inferred, or the guard would be hiding a mutant for nothing."""
     from gdmutant.adapters.gdscript import generate_mutants
 
     script_path = tmp_path / "typed_lambda.gd"
@@ -821,21 +837,30 @@ def test_typed_lambda_return_deletion_is_guarded_and_emitted_deletions_compile(
     # The untyped lambda's return and the typed function's backstopped early return are allowed.
     emitted = {m.original for m in deletions}
     assert "return 7" in emitted and "return 0" in emitted
-    # Every emitted deletion must actually load in Godot.
-    for m in deletions:
-        script = tmp_path / f"typed_lambda_del_{m.span.line}.gd"
-        script.write_text(m.apply(_TYPED_LAMBDA_SOURCE), encoding="utf-8")
-        result = subprocess.run(
+    assert "_hp = value" in emitted and "return _hp + 3" in emitted
+    assert "return _hp + 1" not in emitted and "return _hp + 2" not in emitted
+
+    def load_errors(name: str, mutated: str) -> str:
+        script = tmp_path / name
+        script.write_text(mutated, encoding="utf-8")
+        return subprocess.run(
             [str(_GODOT), "--headless", "--check-only", "--script", str(script)],
             capture_output=True,
             encoding="utf-8",
             errors="replace",
             timeout=60,
+        ).stderr
+
+    # Every emitted deletion must actually load in Godot.
+    for m in deletions:
+        stderr = load_errors(f"typed_lambda_del_{m.span.line}.gd", m.apply(_TYPED_LAMBDA_SOURCE))
+        assert "Parse Error" not in stderr and "SCRIPT ERROR" not in stderr, (
+            f"emitted deletion at line {m.span.line} does not compile in Godot:\n{stderr[-600:]}"
         )
-        assert "Parse Error" not in result.stderr and "SCRIPT ERROR" not in result.stderr, (
-            f"emitted deletion at line {m.span.line} does not compile in Godot:\n"
-            f"{result.stderr[-600:]}"
-        )
+    refused = load_errors(
+        "inferred_getter.gd", _TYPED_LAMBDA_SOURCE.replace("return _hp + 2", "pass")
+    )
+    assert "Not all code paths return a value" in refused, refused[-600:]
 
 
 @_ahead
