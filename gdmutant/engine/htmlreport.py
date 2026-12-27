@@ -730,8 +730,8 @@ code,pre,.code,.mono{font-family:var(--mono)}
 .mark.on{background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent)}
 
 /* The caret row: a triangle that pops out under the exact token, the HTML echo of the `^` the
-   console prints. Explicit height: both cells hold only absolutely-positioned children, so without
-   it the grid row collapses to 0 and the triangle lands on the next line of code. */
+   console prints. Explicit height: the triangle and its label are absolutely positioned, so without
+   it the row has no room for a second change, and collapses to 0 when the token starts the line. */
 .caret-row{display:grid;grid-template-columns:52px 1fr;font-family:var(--mono);font-size:13px;
   line-height:20px;background:var(--accent-soft)}
 .caret-row .ln{border-right:1px solid var(--border)}
