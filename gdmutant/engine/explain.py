@@ -126,10 +126,17 @@ ENUM_SECTION = "enum-member"
 _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 #: An `enum` declaration opening. Anchored at the start of the line, so a string or a comment
 #: mentioning "enum" cannot match. The language the explainer knows is `assert`, `enum`,
-#: `_enclosing_func`'s `func`, the quote and comment syntax `_scan_line` reads, and the keywords
-#: `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything else it says is
+#: `_enclosing_func`'s declarations, the quote and comment syntax `_scan_line` reads, and the
+#: keywords `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything else it says is
 #: derived from the mutant alone.
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
+#: Annotations in front of a declaration on its own line, as in `@rpc("any_peer") func`.
+_ANNOTATIONS = r"\s*(?:@\w+\s*(?:\([^)]*\))?\s*)*"
+#: A named function's opening line, and the name.
+_FUNC_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?func\s+(\w+)")
+#: The opening line of a declaration that can hold more lines: a class, an enum, or a variable or
+#: constant whose value or accessors go on below it.
+_DECLARATION_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?(?:class|enum|var|const)\b")
 
 _ASSERT_EXPLAIN = (
     "This mutant sits inside an `assert`, and your tests pass either way. A weakened assertion "
@@ -512,13 +519,32 @@ def _display_col(prefix: str, tabsize: int = 4) -> int:
     return col
 
 
+def _indent(line: str) -> int:
+    """How many characters of indentation `line` starts with."""
+    return len(line) - len(line.lstrip())
+
+
 def _enclosing_func(lines: list[str], line_no: int) -> str | None:
-    """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any."""
-    for i in range(min(line_no, len(lines)) - 1, -1, -1):
-        stripped = lines[i].strip()
-        for kw in ("func ", "static func "):
-            if stripped.startswith(kw):
-                return stripped[len(kw) :].split("(", 1)[0].strip() or None
+    """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any.
+
+    A ``func`` above the line encloses it only when it is indented less than the line, and less
+    than every declaration in between that the line belongs to. So a field of an inner class, or a
+    property's getter, is not put in the function that happens to sit above it."""
+    if not 0 < line_no <= len(lines):
+        return None
+    own = lines[line_no - 1]
+    match = _FUNC_RE.match(own)
+    if match:
+        return match.group(1)
+    limit = _indent(own)
+    for line in reversed(lines[: line_no - 1]):
+        if _indent(line) >= limit:
+            continue
+        match = _FUNC_RE.match(line)
+        if match:
+            return match.group(1)
+        if _DECLARATION_RE.match(line):
+            limit = _indent(line)
     return None
 
 

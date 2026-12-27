@@ -51,6 +51,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
   survivor, though no test had checked anything. Tests that need a window can skip themselves this
   way, because gdmutant runs Godot without one.
+- A survivor outside every function no longer names the function above it, in the terminal or the
+  HTML report. That happened for a variable, an inner class field or a property's accessor that came
+  after a function.
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.

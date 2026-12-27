@@ -163,6 +163,43 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
     assert _enclosing_func(["func f(x = g()):", "\ty"], 1) == "f"
 
 
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # After a function, but not in it.
+        (["func a():", "\tpass", "var top := 1"], None),
+        (["func a():", "\tpass", "class Inner:", "\tvar speed := 3"], None),
+        (["func a():", "\tpass", "enum E {", "\tONE = 1"], None),
+        (["func a():", "\tpass", "const C := [", "\t1"], None),
+        (["func a():", "\tpass", "static var s := [", "\t1"], None),
+        (["func a():", "\tpass", "@export var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@export_range(0, 9) var hp:", "\tget:", "\t\treturn 1"], None),
+        # In a function, however the lines between them are laid out.
+        (["func a():", "\tif x:", "\t\treturn 1"], "a"),
+        (["func a():", "\tvar f := func(x):", "\t\treturn x > 1"], "a"),
+        (["func a():", "\tvar xs := [", "\t\t1"], "a"),
+        (["func a(", "\t\tx,", "\t\ty", "):", "\treturn x"], "a"),
+        (["func a(", "\t\tx = 1"], "a"),
+        (["func a():", "\tx = 1", "", "# a note", "\treturn x"], "a"),
+        (["func a():", "    return 1"], "a"),
+        # A method of an inner class, not the function above the class.
+        (["func a():", "\tpass", "class I:", "\tfunc b():", "\t\treturn 1"], "b"),
+        (["class I:", "\tfunc b():", "\t\tpass", "func a():", "\treturn 1"], "a"),
+        (["class I:", "\tfunc b():", "\t\tpass", "\tvar speed := 3"], None),
+        # Annotations on the function's own line.
+        (["func a():", "\tpass", '@rpc("any_peer") func b():', "\treturn 1"], "b"),
+        (["func a():", "\tpass", "@tool @x static func b(): return 1"], "b"),
+    ],
+)
+def test_enclosing_func_follows_the_indentation(lines: list[str], expected: str | None) -> None:
+    assert _enclosing_func(lines, len(lines)) == expected
+
+
+@pytest.mark.parametrize("line_no", [-1, 0, 3])
+def test_enclosing_func_of_a_line_the_file_does_not_have(line_no: int) -> None:
+    assert _enclosing_func(["func a():", "\treturn 1"], line_no) is None
+
+
 def test_block_handles_empty_text() -> None:
     # A slot with empty text still renders its label line and nothing else (the ``or [""]`` guard).
     assert _block("gap", "") == ["  " + "gap".ljust(7)]
