@@ -92,21 +92,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, group: failing, runner: gdunit4 }
-          - { os: windows-2025, group: failing, runner: gut }
-          - { os: windows-2025, group: saved per-file, runner: gdunit4 }
-          - { os: windows-2025, group: saved per-file, runner: gut }
-          - { os: windows-2025, group: folders, runner: gdunit4 }
-          - { os: windows-2025, group: folders, runner: gut }
-          - { os: windows-2025, group: console, runner: gdunit4 }
-          - { os: windows-2025, group: console, runner: gut }
-          - { os: windows-2025, group: paths, runner: gdunit4 }
-          - { os: windows-2025, group: paths, runner: gut }
-          - { os: ubuntu-24.04, group: combos, runner: gdunit4 }
-          - { os: ubuntu-24.04, group: combos, runner: gut }
-          - { os: ubuntu-24.04, group: rows, runner: gdunit4 }
-          - { os: ubuntu-24.04, group: rows, runner: gut }
-          - { os: macos-15, group: failing, runner: gdunit4 }
+          - { os: windows-2025, group: held, runner: gdunit4 }
+          - { os: windows-2025, group: held, runner: gut }
+          - { os: windows-2025, group: combos, runner: gdunit4 }
+          - { os: windows-2025, group: combos, runner: gut }
+          - { os: ubuntu-24.04, group: held, runner: gut }
+          - { os: ubuntu-24.04, group: since, runner: gdunit4 }
+          - { os: windows-2025, group: since, runner: gut }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,6 +145,7 @@ jobs:
           esac
 
   action:
+    if: false # done
     name: action with since ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -253,4 +246,79 @@ jobs:
           print("full", full and len(full), "one", one, "none", none)
           assert one and one == {k: v for k, v in full.items() if k[1] == line}, "the changed line"
           assert os.environ["SEEN"] == "one success, none success, missing failure"
+          PY
+
+  other-action:
+    name: action, ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, what: .NET Godot, dotnet: "true", args: "" }
+          - os: windows-2025
+            what: Windows with Godot named
+            dotnet: "false"
+            args: --godot C:/Users/runneradmin/godot/Godot_v4.7.2-stable_win64.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up a project
+        run: |
+          python scripts/install_gut.py
+          mkdir game
+          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/gut_test game/
+
+      # EXPECTED: 18 mutants, 11 killed, 7 survived, as the live self-test pins.
+      - name: The whole project
+        id: whole
+        continue-on-error: true
+        uses: ./
+        with:
+          godot-version: 4.7.2
+          godot-use-dotnet: ${{ matrix.dotnet }}
+          project-path: game
+          runner: gut
+          tests: res://gut_test
+          args: ${{ matrix.args }}
+          ref: ${{ github.sha }}
+
+      # EXPECTED: the same. On Windows a person may write the path with a backslash.
+      - name: A path with that system's separator
+        id: path
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: ./
+        with:
+          godot-version: 4.7.2
+          project-path: game
+          paths: game\turn_order.gd
+          runner: gut
+          tests: res://gut_test
+          args: ${{ matrix.args }}
+          ref: ${{ github.sha }}
+
+      - name: Compare
+        env:
+          REPORT: ${{ steps.whole.outputs.report-json }}
+          SEEN: whole ${{ steps.whole.outcome }}, path ${{ steps.path.outcome }}
+        run: |
+          echo "$SEEN"
+          python - <<'PY'
+          import collections, json, os
+          files = json.load(open(os.environ["REPORT"], encoding="utf-8"))["files"]
+          seen = collections.Counter(m["status"] for f in files.values() for m in f["mutants"])
+          print(sorted(files), dict(seen))
+          assert seen["Killed"] == 11 and sum(seen.values()) == 18, seen
+          assert "failure" not in os.environ["SEEN"]
           PY

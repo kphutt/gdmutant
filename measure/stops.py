@@ -121,7 +121,7 @@ class Lines:
         return len(self.journal.read_text(encoding="utf-8").splitlines()) >= self.wanted
 
 
-def stopped(where, runner, targets, more, ready, sig=signal.SIGTERM, times=1) -> int:
+def stopped(where, runner, targets, more, ready, sig=signal.SIGTERM, times=1, gap=0.01) -> int:
     """Start a run, send `sig` once `ready()` holds, and give its exit code."""
     if WINDOWS:
         return keyed(where, runner, targets, more, ready, "break", times)
@@ -136,7 +136,7 @@ def stopped(where, runner, targets, more, ready, sig=signal.SIGTERM, times=1) ->
         early = process.poll()
         for _ in range(times):
             process.send_signal(sig)
-            time.sleep(0.01)
+            time.sleep(gap)
         try:
             code = process.wait(timeout=60)
         except subprocess.TimeoutExpired:

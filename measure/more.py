@@ -109,6 +109,96 @@ def console(runner: str) -> None:
     check("mark and mixed endings survive a whole run", target.read_bytes() == source)
 
 
+def held(runner: str) -> None:
+    """The key pressed again and again. EXPECTED each time: 130 and an unharmed source."""
+    slow = {**GOOD, "test_slow": "await get_tree().create_timer(1.5).timeout\nsame(1, 1)"}
+    where = project("held", runner, {"score.gd": SCORE, "test/test_good.gd": suite(runner, slow)})
+    target = where / "score.gd"
+    source = target.read_bytes()
+
+    def mutated() -> bool:
+        try:
+            now = target.read_bytes()
+        except OSError:
+            return False
+        if not now or now == source:
+            return False
+        time.sleep(0.8)
+        return True
+
+    for times in (2, 3, 5, 10, 40):
+        for jobs in ("1", "2"):
+            case(f"4 Ctrl-C {times} times, --jobs {jobs}", "exit 130, source and folders clean")
+            ready = mutated if jobs == "1" else stops_after(9)
+            more = ["--jobs", jobs]
+            if WINDOWS:
+                code = stops.keyed(where, runner, ["score.gd"], more, ready, "c", times)
+            else:
+                code = stops.stopped(
+                    where, runner, ["score.gd"], more, ready, signal.SIGINT, times, 0.03
+                )
+            check(f"{times} times, jobs {jobs}: exit 130", code == 130, hex(code & 0xFFFFFFFF))
+            check("source has its exact bytes", target.read_bytes() == source)
+            time.sleep(2)
+            check("no Godot left", not godots(), godots())
+            check("nothing left behind", not leftovers(), leftovers())
+
+
+def since(runner: str) -> None:
+    where = project("since", runner, {"score.gd": SCORE, "test/test_a.gd": suite(runner, GOOD)})
+    git(where, "init", "-q")
+    git(where, "config", "core.autocrlf", "false")
+    (where / ".gitignore").write_text(".godot/\naddons/\n", encoding="utf-8")
+    git(where, "add", "-A")
+    git(where, "commit", "-q", "-m", "one")
+    text = SCORE.replace("v > 10", "v  > 10").replace("v < 3", "v  < 3").replace("v + 5", "v  + 5")
+    (where / "score.gd").write_text(text, encoding="utf-8", newline="\n")
+    _, _, ref, _ = run(where, runner, ["score.gd"], quiet=True)
+    lines = {n for n, x in enumerate(text.splitlines(), 1) if "v  " in x}
+    part = {k: v for k, v in ref.items() if k[1] in lines}
+    cover = ["--coverage-analysis", "per-file"]
+    head = ["--since", "HEAD"]
+    case("4 --since with uncommitted edits", "the changed lines' mutants, as in a full run")
+    _, _, got, whole = run(where, runner, ["score.gd"], *head, *cover, quiet=True)
+    same("uncommitted, per-file", got, part, loose=True)
+    git(where, "commit", "-q", "-a", "-m", "two")
+    back = ["--since", "HEAD~1"]
+    _, _, got, whole = run(where, runner, ["score.gd"], *back, *cover, quiet=True)
+    same("committed, per-file", got, part, loose=True)
+
+    case("4 --since, --shard, a saved map, then merge-reports", "equals the unsharded --since run")
+    saved = WORK / "since-map.json"
+    saved.unlink(missing_ok=True)
+    run(where, runner, ["score.gd"], *cover, "--save-baseline", str(saved), quiet=True)
+    parts = []
+    for k in ("1/3", "2/3", "3/3"):
+        more = [*back, *cover, "--shard", k, "--load-baseline", str(saved)]
+        code, _, some, data = run(where, runner, ["score.gd"], *more, quiet=True)
+        note(f"      slice {k}: {len(some)} mutants")
+        parts.append(WORK / f"since-{k[0]}.json")
+        parts[-1].write_text(json.dumps(data), encoding="utf-8")
+    out = WORK / "since-merged.json"
+    out.unlink(missing_ok=True)
+    shot(WORK, "merge-reports", *map(str, parts), "--json", str(out))
+    got = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+    check("merged equals the whole --since run", got == whole, first_difference(got, whole))
+
+    case("4 --since after a rename with one edit", "at least the edited line's mutants, all right")
+    (where / "score.gd").rename(where / "points.gd")
+    moved = text.replace("v > 4", "v  > 4")
+    (where / "points.gd").write_text(moved, encoding="utf-8", newline="\n")
+    git(where, "add", "-A")
+    git(where, "commit", "-q", "-m", "three")
+    _, _, full, _ = run(where, runner, ["points.gd"], quiet=True)
+    _, _, got, _ = run(where, runner, ["points.gd"], *back, quiet=True)
+    edited = next(n for n, x in enumerate(moved.splitlines(), 1) if "v  > 4" in x)
+    check("the edited line is in", edited in {k[1] for k in got}, sorted({k[1] for k in got}))
+    same("renamed", got, {k: v for k, v in full.items() if k in got})
+    case("4 --since with no change", "exit 0, an empty report")
+    code, _, got, data = run(where, runner, ["points.gd"], *head)
+    check("exit 0, nothing run", code == 0 and not got and "files" in data, code)
+
+
 def stops_after(seconds: float):
     """True once the first Godot has been up for `seconds`: past a small suite's baseline."""
     seen: list[float] = []
@@ -274,8 +364,8 @@ def killed(where: Path, runner: str, more: list[str], ready) -> None:
         while not ready() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.02)
         if WINDOWS:
-            tree = ["taskkill", "/F", "/T", "/PID", str(process.pid)]
-            subprocess.run(tree, capture_output=True)
+            one = ["taskkill", "/F", "/PID", str(process.pid)]  # as Task Manager does
+            subprocess.run(one, capture_output=True)
         else:
             process.send_signal(signal.SIGKILL)
         process.wait(60)
@@ -401,6 +491,13 @@ def rows(runner: str) -> None:
 if __name__ == "__main__":
     WORK.mkdir(parents=True, exist_ok=True)
     env_without_summary()
-    groups = {"console": console, "paths": paths, "combos": combos, "rows": rows}
+    groups = {
+        "console": console,
+        "paths": paths,
+        "combos": combos,
+        "rows": rows,
+        "held": held,
+        "since": since,
+    }
     groups[sys.argv[1]](sys.argv[2])
     finish()
