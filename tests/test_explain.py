@@ -189,6 +189,30 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         # Annotations on the function's own line.
         (["func a():", "\tpass", '@rpc("any_peer") func b():', "\treturn 1"], "b"),
         (["func a():", "\tpass", "@tool @x static func b(): return 1"], "b"),
+        (["func a():", "\tpass", "@x(f(1)) func b():", "\treturn 1"], "b"),
+        (["func a():", "\tpass", "@x(", "\t1", ") func b():", "\treturn 1"], "b"),
+        # Annotations whose arguments hold brackets or line breaks.
+        (["func a():", "\tpass", "@x(0, f(9)) var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@x(f(g(9))) var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", '@x("A (1)") var hp := 1:', "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", '@x("A)") var hp := 1:', "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@x(", "\t0,", "\t10"], None),
+        # A line that goes on with the statement above, whatever its own indentation.
+        (["func a():", '\tvar q = """', "hello %d", '""" % (x + 1)'], "a"),
+        (["func a():", '\tvar q = """', "var speed = 1", '"""', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '''", "var speed = 1", "'''", "\treturn x"], "a"),
+        (["func a():", '\tvar q = """', '\\""" "', "var s = 1", '"""', "\treturn x"], "a"),
+        (["func a():", '\tvar q = "', "var speed = 1", '"', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '", "var speed = 1", "'", "\treturn x"], "a"),
+        (["func a():", '\tvar q = "\\"', "var speed = 1", '"', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '\\'", "var speed = 1", "'", "\treturn x"], "a"),
+        (["func a():", "\treturn x > 1 \\", "and x < 5"], "a"),
+        (["func a():\r", "\treturn x > 1 \\\r", "and x < 5\r"], "a"),
+        (["func a():", "\tvar q = [", "1, {", "2: (", "3"], "a"),
+        (["func a():", "\tvar q = [(1), {}]", "var top := 1"], None),
+        # A quote or a bracket in a comment opens nothing, and one in a string closes nothing.
+        (["func a():", "\tpass # don't (", "var top := 1"], None),
+        (["func a():", '\tvar q = [")",', "1"], "a"),
     ],
 )
 def test_enclosing_func_follows_the_indentation(lines: list[str], expected: str | None) -> None:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import textwrap
 from collections.abc import Sequence
+from functools import lru_cache
 from pathlib import Path
 
 from gdmutant.engine.mutants import Mutant
@@ -131,12 +132,22 @@ _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 #: else it says is derived from the mutant alone.
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
 #: Annotations in front of a declaration on its own line, as in `@rpc("any_peer") func`.
-_ANNOTATIONS = r"\s*(?:@\w+\s*(?:\([^)]*\))?\s*)*"
+#: Their arguments may hold one call or pair of brackets of their own.
+_ANNOTATIONS = r"\s*(?:@\w+\b\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?)*"
 #: A named function's opening line, and the name.
 _FUNC_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?func\s+(\w+)")
 #: The opening line of a declaration that can hold more lines: a class, an enum, or a variable or
-#: constant whose value or accessors go on below it.
-_DECLARATION_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?(?:class|enum|var|const)\b")
+#: constant whose value or accessors go on below it. An annotation counts too, whatever its
+#: arguments hold, because it belongs to a declaration.
+_DECLARATION_RE = re.compile(r"\s*(?:@|(?:static\s+)?(?:class|enum|var|const)\b)")
+#: What decides where a statement ends: a string (any of them may go on over several lines), a
+#: comment, a bracket, a line break after a ``\\``, and any other line break.
+_LAYOUT_RE = re.compile(
+    r'''"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\])*"'''
+    r"""|'''(?:\\.|[^\\])*?'''|'(?:\\.|[^'\\])*'"""
+    r"|#[^\n]*|[()\[\]{}]|\\\r?\n|\n",
+    re.DOTALL,
+)
 
 _ASSERT_EXPLAIN = (
     "This mutant sits inside an `assert`, and your tests pass either way. A weakened assertion "
@@ -524,27 +535,52 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def _split_statements(text: str) -> tuple[tuple[int, str], ...]:
+    """`text` as statements, each with the 0-based line it starts on.
+
+    A line that begins inside a string or brackets, or after a ``\\``, is part of the statement
+    above it: its indentation means nothing. A blank line or a comment is a statement too."""
+    found: list[tuple[int, str]] = []
+    line = start = depth = 0
+    for token in _LAYOUT_RE.finditer(text):
+        if token.group() in "([{":
+            depth += 1
+        elif token.group() in ")]}":
+            depth -= 1
+        elif token.group() == "\n" and depth == 0:
+            statement = text[start : token.start()]
+            found.append((line, statement))
+            line += statement.count("\n") + 1
+            start = token.end()
+    return (*found, (line, text[start:]))
+
+
+#: Cached because a report asks about the same file once for every survivor in it.
+_statements = lru_cache(_split_statements)
+
+
 def _enclosing_func(lines: list[str], line_no: int) -> str | None:
     """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any.
 
-    A ``func`` above the line encloses it only when it is indented less than the line, and less
-    than every declaration in between that the line belongs to. So a field of an inner class, or a
-    property's getter, is not put in the function that happens to sit above it."""
+    A ``func`` above the line encloses it only when it is indented less than the line's statement,
+    and less than every declaration in between that the line belongs to. So a field of an inner
+    class, or a property's getter, is not put in the function that happens to sit above it."""
     if not 0 < line_no <= len(lines):
         return None
-    own = lines[line_no - 1]
+    above = [text for first, text in _statements("\n".join(lines)) if first < line_no]
+    own = above.pop()
     match = _FUNC_RE.match(own)
     if match:
         return match.group(1)
     limit = _indent(own)
-    for line in reversed(lines[: line_no - 1]):
-        if _indent(line) >= limit:
+    for statement in reversed(above):
+        if _indent(statement) >= limit:
             continue
-        match = _FUNC_RE.match(line)
+        match = _FUNC_RE.match(statement)
         if match:
             return match.group(1)
-        if _DECLARATION_RE.match(line):
-            limit = _indent(line)
+        if _DECLARATION_RE.match(statement):
+            limit = _indent(statement)
     return None
 
 
