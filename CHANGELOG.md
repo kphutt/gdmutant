@@ -63,6 +63,8 @@ All notable changes to gdmutant are recorded here. The format follows
   line that starts with `[`, had the same effect.
 - The HTML report now marks the right characters on a line that has an emoji before the change.
   Before, the marks after the emoji sat too far left.
+- When you leave out `--project` and name a script in a folder inside your project, gdmutant now
+  tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
