@@ -1151,11 +1151,10 @@ applies here too, budget CI minutes accordingly rather than assuming the cached 
 itself fast. No secrets and no elevated `permissions:` are needed, the action reads only the
 checked-out code and writes a step output plus, optionally, the job summary.
 
-OS support: the only workflow that exercises this action end to end
-(`.github/workflows/action-smoke.yml`) runs on `ubuntu-24.04`, so that's the one platform actually
-verified. Most of the action's steps run via `shell: bash` (the three that `run:` a script), which
-GitHub-hosted Windows runners provide too (Git Bash), so it plausibly works there and on macOS
-runners as well, but neither is independently tested today.
+OS support: `.github/workflows/action-smoke.yml` runs this action end to end on GitHub's
+`ubuntu-24.04`, `macos-15` and `windows-2025` runners. On Windows you need a release newer than
+0.1.13: up to that one, the action stops with "executable 'godot' not found". There, a backslash in
+`paths` and `args` separates folders. Put a word that needs a double quote inside single quotes.
 
 ### Inputs
 

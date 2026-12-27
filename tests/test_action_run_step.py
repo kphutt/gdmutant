@@ -12,8 +12,11 @@ values here are plain env vars, not resolved through the Actions runner.
 
 from __future__ import annotations
 
+import os
 import re
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,7 @@ _ENV_KEYS = (
     "INPUT_JOB_SUMMARY",
     "REPORT_JSON",
     "GITHUB_OUTPUT",
+    "GODOT",
 )
 
 _REQUIRED = {
@@ -187,3 +191,58 @@ def test_job_summary_false_skips_the_report_flag(monkeypatch: pytest.MonkeyPatch
     cmd, code = _assemble(monkeypatch, INPUT_JOB_SUMMARY="false")
     assert code == 0
     assert "--report" not in cmd
+
+
+_WINDOWS_AND_NOT = [
+    ("win32", ["src\\a.gd", "my game\\b.gd"]),
+    ("linux", ["srca.gd", "my game\\b.gd"]),
+]
+
+
+@pytest.mark.parametrize(("platform", "expected"), _WINDOWS_AND_NOT)
+@pytest.mark.parametrize("key", ["INPUT_PATHS", "INPUT_ARGS"])
+def test_a_backslash_separates_folders_on_windows_only(
+    monkeypatch: pytest.MonkeyPatch, key: str, platform: str, expected: list[str]
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    cmd, _ = _assemble(monkeypatch, **{key: r"src\a.gd 'my game\b.gd'"})
+    assert (cmd[2:4] if key == "INPUT_PATHS" else cmd[-2:]) == expected
+
+
+@pytest.mark.parametrize("text", ["a#b #c", "a\n b\tc", "'a b'c", "a;b (c) d|e", r"a\ b", "''"])
+def test_words_split_as_a_shell_would_off_windows(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    cmd, _ = _assemble(monkeypatch, INPUT_PATHS=text)
+    assert cmd[2 : cmd.index("--project")] == shlex.split(text)
+
+
+def test_on_windows_godot_gets_a_name_that_windows_can_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    godot = tmp_path / "godot"
+    godot.write_text("the engine", encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", "win32")
+    for _ in range(2):  # a second use of the action finds the name already there
+        _assemble(monkeypatch, GODOT=str(godot))
+    assert os.path.samefile(godot, tmp_path / "godot.exe")
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_off_windows_godot_keeps_its_one_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str
+) -> None:
+    godot = tmp_path / "godot"
+    godot.write_text("the engine", encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", platform)
+    _assemble(monkeypatch, GODOT=str(godot))
+    assert [each.name for each in tmp_path.iterdir()] == ["godot"]
+
+
+def test_on_windows_a_missing_godot_setting_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    _, code = _assemble(monkeypatch)
+    assert code == 0
