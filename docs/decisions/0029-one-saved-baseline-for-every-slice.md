@@ -7,7 +7,9 @@ created: 2026-12-05
 # One saved coverage map for every `--shard` slice
 
 ## Status
-Accepted, and built with `--save-baseline` and `--load-baseline`.
+Accepted, and built with `--save-baseline` and `--load-baseline`. Since 2026-12-26 the header also
+holds `.cs` files
+([ADR-0022](0022-resume-journal-checks-scripts-and-settings.md#c-files-count-too)).
 
 ## Context
 

@@ -79,6 +79,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
   editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
   file, and left it out of a directory run.
+- `--resume` and `--load-baseline` now refuse their file when a C# script in the project has changed
+  since it was written. Before, you could edit a C# test, resume, and get the old verdicts back.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
