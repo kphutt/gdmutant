@@ -2390,7 +2390,8 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         default=str(SELF_CHECK_SAMPLE),
         metavar="N|all",
         help="how many mutants coverage analysis decided are also run against the whole suite, to "
-        f"confirm it was right about them (default: {SELF_CHECK_SAMPLE} of each kind). 'all' "
+        f"confirm it was right about them (default: {SELF_CHECK_SAMPLE} of each kind, and never "
+        "fewer than 1). 'all' "
         "checks every one, which is the two-sided equivalence check and costs a whole-suite run "
         "per mutant. Ignored with --coverage-analysis off",
     )
