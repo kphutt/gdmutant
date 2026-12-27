@@ -39,6 +39,9 @@ All notable changes to gdmutant are recorded here. The format follows
   `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
   for any pattern that starts with `*/`. If every file in the folder you name matches, as with
   `gdmutant run vendor`, the run now stops with an error, as it already did with a full path.
+- `--json a.gd b.gd` no longer writes the report over `a.gd`. The name right after `--json`, `--html`
+  or `--save-baseline` is the file it writes, and gdmutant now refuses a script there. It also
+  refuses a folder before the run, where a whole run used to end without its report.
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.

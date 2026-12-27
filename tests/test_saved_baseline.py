@@ -1015,10 +1015,27 @@ def test_save_baseline_exits_two_on_an_unwritable_file(
 ) -> None:
     root = tmp_path / "p"
     _script_project(root)
-    target = tmp_path / "no-such-dir" / "b.json"
+    not_a_dir = tmp_path / "afile"
+    not_a_dir.write_text("x", encoding="utf-8")
+    target = not_a_dir / "b.json"  # its parent is a file, so only the write itself fails
     assert _cli_save(root, target) == 2
     err = capsys.readouterr().err
     assert f"\nerror: cannot write the saved baseline to {target}: " in err
+
+
+def test_save_baseline_never_writes_over_a_script(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    source, _ = _script_project(root)
+    before = source.read_bytes()
+    assert _cli_save(root, source) == 2
+    # Refused before the baseline runs, so the error is all there is to read.
+    assert capsys.readouterr().err == (
+        f"error: --save-baseline would write over the script {source}. "
+        "The name right after --save-baseline is the file it writes\n"
+    )
+    assert source.read_bytes() == before
 
 
 def test_save_baseline_exits_two_on_a_bad_source_or_project(

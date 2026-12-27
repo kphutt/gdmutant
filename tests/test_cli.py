@@ -1236,6 +1236,36 @@ def test_report_path_problem_flags_a_missing_directory_naming_the_flag(tmp_path:
     assert problem is not None and "does not exist" in problem and "--html" in problem  # right flag
 
 
+@pytest.mark.parametrize("name", ["report.gd", "REPORT.GD"])
+def test_report_path_problem_refuses_a_script(tmp_path: Path, name: str) -> None:
+    target = tmp_path / name
+    assert _report_path_problem(str(target), "--html", stdout_ok=False) == (
+        f"--html would write over the script {target}. "
+        "The name right after --html is the file it writes"
+    )
+
+
+def test_report_path_problem_refuses_a_folder(tmp_path: Path) -> None:
+    assert _report_path_problem(str(tmp_path), "--json", stdout_ok=True) == (
+        f"--json needs a file name, and this is a folder: {tmp_path}"
+    )
+
+
+@pytest.mark.parametrize("flag", ["--json", "--html"])
+def test_a_report_flag_before_the_scripts_leaves_the_first_script_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    # argparse takes the first script as the report's name here, and used to write over it.
+    first, second = tmp_path / "a.gd", tmp_path / "b.gd"
+    for script in (first, second):
+        script.write_text("func f():\n\treturn 1\n", encoding="utf-8")
+    before = first.read_bytes()
+    argv = ["run", flag, str(first), str(second), "--project", str(tmp_path)]
+    assert main([*argv, "--runner", "command", "--command", "not-started"]) == 2
+    assert f"{flag} would write over the script {first}" in capsys.readouterr().err
+    assert first.read_bytes() == before
+
+
 def test_report_path_problem_flags_an_unwritable_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
