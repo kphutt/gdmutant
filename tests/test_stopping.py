@@ -168,6 +168,18 @@ def test_a_closed_terminal_does_not_change_the_exit_code(
 
 
 @pytest.mark.parametrize("name", ["stdout", "stderr"])
+def test_a_stream_closed_before_the_start_does_not_change_the_exit_code(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    def stopped(argv: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_main", stopped)
+    monkeypatch.setattr(sys, name, None)  # as Python does for `gdmutant run >&-`
+    assert cli.main([]) == 128 + signal.SIGINT
+
+
+@pytest.mark.parametrize("name", ["stdout", "stderr"])
 def test_python_can_still_exit_after_the_terminal_closed(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:

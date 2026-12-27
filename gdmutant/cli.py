@@ -2625,7 +2625,8 @@ def _drop_lost_output() -> None:
     """Send what a closed terminal can no longer take to nowhere. Python writes it once more as it
     exits, and when that fails it ends with 120 whatever `main` returned. See the note on SIGPIPE,
     https://docs.python.org/3/library/signal.html#note-on-sigpipe"""
-    for stream in (sys.stdout, sys.stderr):
+    # Python has None for a stream that was closed before gdmutant started.
+    for stream in filter(None, (sys.stdout, sys.stderr)):
         try:
             stream.flush()
         except (OSError, ValueError):
