@@ -153,6 +153,9 @@ gdmutant newer than 0.1.13.
 - The start of the run and the summary name up to ten of the left-out tests. A `--json` or `--html`
   report lists them all.
 - A mutant ends as `error`, not caught, when a test that passed before is now skipped or missing.
+  It does too when the only new failure is in a test with no clear result from those two runs.
+- gdUnit4 names each row of a test's `test_parameters` by its values. gdmutant lists a row by its
+  number instead, such as `test_rows:0`, because those values can change from run to run.
 - A failure outside any one test, such as in `after_all()`, isn't in your list of tests. A mutant
   also ends as `error` when a test file reports a different number of failures like that.
 - While some tests are left out, a mutant that hangs or uses too much memory also ends as `error`.

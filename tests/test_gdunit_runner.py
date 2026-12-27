@@ -155,6 +155,28 @@ def test_run_does_not_return_a_stale_report(
         GdUnit4Runner().run(str(tmp_path))
 
 
+@pytest.mark.parametrize(
+    ("reported", "kept"),
+    [
+        ("test_rows:0 (&lt;RefCounted#-922&gt;, false)", "test_rows:0"),  # GdUnit4 5 and 6
+        ("test_rows:12 [1, 'a:3 b']", "test_rows:12"),  # GdUnit4 4.5
+        ("test_plain", "test_plain"),
+        ("test_rows:0", "test_rows:0"),
+        ("a name:0 (1)", "a name:0 (1)"),
+    ],
+)
+def test_gdunit4_names_a_row_by_its_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reported: str, kept: str
+) -> None:
+    xml = (
+        '<testsuites><testsuite name="s" package="test" tests="1">'
+        f'<testcase name="{reported}"/></testsuite></testsuites>'
+    )
+    patch_run(monkeypatch, runner_mod, _writes(_report(tmp_path), xml))
+    result = GdUnit4Runner().run(str(tmp_path))
+    assert [triple[2] for triple, _ in result.cases] == [kept]
+
+
 def test_run_raises_when_no_report_is_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
