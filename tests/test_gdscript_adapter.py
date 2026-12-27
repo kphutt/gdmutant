@@ -867,6 +867,12 @@ def test_a_property_with_no_initializer_is_left_alone() -> None:
     assert any(s.token == ">" for s in find_sites(src))
 
 
+def test_a_property_with_no_initializer_does_not_end_the_search() -> None:
+    # The dead `4` comes after a property that has no initial value, and is still skipped.
+    src = "var a:\n\tget:\n\t\treturn 5\nvar b = 4:\n\tget:\n\t\treturn 6\n"
+    assert [site.token for site in find_sites(src)] == ["5", "6"]
+
+
 def test_property_accessor_bodies_are_still_mutated() -> None:
     # Only the initializer is skipped. The `set`/`get` bodies are ordinary code and must keep every
     # site they have, or the skip would hide real gaps in the accessors themselves.
