@@ -57,6 +57,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - A run that a time limit or a closed terminal stops now puts your source file back first, and stops
   the tests it started. Before, SIGTERM or SIGHUP could leave a mutant in the file you pointed
   gdmutant at.
+- With GUT, `--coverage-analysis per-file` no longer reports an error for some mutants. They were on
+  lines reached only by a test script with no tests to run, such as one that skips itself. If the
+  self-check picked one, the whole run stopped. Every test runs for such a mutant now.
 - A file that mixes line endings now gets back each one it had. Before, a run left every line ending
   in CRLF, and tested the mutants that way too.
 - On Windows, `--command` now reads quotes inside a word, as in `--path="C:/My Game"`. Before, the
