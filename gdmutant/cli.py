@@ -28,6 +28,7 @@ from gdmutant.adapters.gdscript import (
     ADAPTER,
     ADAPTER_WITH_GODOT_FILE_LOGGING,
     generate_mutants,
+    inert_ignore_comments,
     is_valid_gdscript,
     unknown_ignore_operators,
 )
@@ -938,14 +939,27 @@ def _default_project_dir(raw_paths: list[str], files: list[str]) -> str:
     return str(resolved(files[0]).parent)
 
 
-def _warn_unknown_ignore_operators(source: str) -> None:
+def _warn_unknown_ignore_operators(source_path: str, source: str) -> None:
     """Warn (stderr) for each malformed ``# gdmutant: ignore[...]`` scope — an unknown operator name
-    (a likely typo) or empty brackets — that silently suppresses nothing. Never fails the run."""
+    (a likely typo) or empty brackets — that silently suppresses nothing, and for each comment that
+    was meant as one but is spelled another way or sits on a line of its own.
+    Each names the file, since a run can cover many. Never fails the run.
+    """
+    file = Path(source_path).as_posix()
+    for line in inert_ignore_comments(source):
+        print(
+            f"warning: the gdmutant comment on line {line} of {file} suppresses nothing. "
+            "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+            "line of code it is for.",
+            file=sys.stderr,
+        )
     for line, name in unknown_ignore_operators(source):
         if name:
-            detail = f"'# gdmutant: ignore[{name}]' on line {line} names an unknown operator"
+            detail = (
+                f"'# gdmutant: ignore[{name}]' on line {line} of {file} names an unknown operator"
+            )
         else:
-            detail = f"'# gdmutant: ignore[]' on line {line} has empty brackets"
+            detail = f"'# gdmutant: ignore[]' on line {line} of {file} has empty brackets"
         print(
             f"warning: {detail}: it suppresses nothing "
             "(name a real operator, or drop the brackets to ignore the whole line).",
@@ -1185,7 +1199,7 @@ def list_mutants(
     source = _load_gdscript(source_path)
     if source is None:
         return 2
-    _warn_unknown_ignore_operators(source)
+    _warn_unknown_ignore_operators(source_path, source)
     if adapter is None:
         mutants = generate_mutants(str(Path(source_path)), source)
     else:
@@ -1419,7 +1433,7 @@ def run_mutation(
     source = _load_gdscript(source_path)
     if source is None:
         return 2
-    _warn_unknown_ignore_operators(source)
+    _warn_unknown_ignore_operators(source_path, source)
     # Validating project_dir is part of `_setup_problem`: the runner shells out with
     # `cwd=project_dir`, so a missing dir raises FileNotFoundError too — indistinguishable by type
     # from a missing `godot`. Catching it up front keeps _missing_executable's FileNotFoundError
@@ -1655,7 +1669,7 @@ def _no_changes_report(
         source = _load_gdscript(source_path)
         if source is None:
             return 2
-        _warn_unknown_ignore_operators(source)
+        _warn_unknown_ignore_operators(source_path, source)
         empty[str(Path(source_path))] = (MutationRun(()), source)
     problem = _setup_problem(project_dir, json_path, html_path, step_summary)
     if problem is not None:
@@ -1739,7 +1753,7 @@ def run_mutation_paths(
         source = _load_gdscript(source_path)
         if source is None:
             return 2
-        _warn_unknown_ignore_operators(source)
+        _warn_unknown_ignore_operators(source_path, source)
         sources[str(Path(source_path))] = source
     problem = _setup_problem(project_dir, json_path, html_path, step_summary)
     if problem is not None:
@@ -2455,24 +2469,30 @@ def _force_utf8(stream: object) -> None:
 
 _MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])/(.*)$")
 
+#: One word of a Windows ``--command``: a word in single quotes, or a run of plain characters and
+#: double-quoted stretches (``--path="C:/My Game"``). A single quote inside a word is just a
+#: character, as in ``D:\\Games\\O'Brien``.
+_WINDOWS_WORD_RE = re.compile(r"""(?:'([^']*)'|(?!')((?:"[^"]*"|[^ \t\r\n"])+))(?=[ \t\r\n]|$)""")
+
+#: What separates words, as in ``shlex``. A folder name may hold any other kind of space.
+_WORD_BREAKS = " \t\r\n"
+
 
 def _split_command(command: str) -> list[str]:
     """Split a ``--command`` string into an argv list, honouring the host OS's path syntax.
 
     Default ``shlex.split`` runs in POSIX mode, where a backslash is an *escape* — so on Windows an
     unquoted native path like ``C:\\Godot\\godot.exe`` loses its separators (``C:Godotgodot.exe``)
-    and the runner is "not found" (a known path parsing bug). On Windows we lex in non-POSIX
-    mode instead, which keeps backslashes literal — matching what a user naturally types and how
-    `CreateProcess` reads an argv. Unbalanced quotes still raise ``ValueError`` in either mode, so
-    the caller's clean exit-2 for that case is unaffected.
+    and the runner is "not found" (a known path parsing bug). On Windows a backslash is kept as it
+    is, and double quotes work anywhere in a word. That means ``\\"`` is not an escape: a word that
+    needs a literal double quote goes in single quotes, as in ``'--json={"a":1}'``.
+    ``shlex``'s non-POSIX mode does only the first half: it split ``--path="C:/My Game"`` at the
+    space and left the quotes in. Unbalanced quotes raise ``ValueError`` on every host, so the
+    caller's clean exit-2 for that case is the same.
 
-    Two Windows fix-ups follow, because the host runs the command via `CreateProcess` (never a
-    shell), so only Windows-resolvable tokens work:
-    - Non-POSIX mode leaves a token's surrounding quotes in place (POSIX mode strips them), so a
-      quoted path with spaces (``"C:\\Program Files\\Godot\\godot.exe"``) would keep literal quotes
-      and fail to resolve — strip one matched outer pair.
-    - An MSYS/Git-Bash drive path (``/c/Godot/godot.exe``, common when invoking from Git Bash) is
-      not resolvable by `CreateProcess`; rewrite it to Windows form (``C:\\Godot\\godot.exe``).
+    An MSYS/Git-Bash drive path (``/c/Godot/godot.exe``, common when invoking from Git Bash) is
+    then rewritten to Windows form (``C:\\Godot\\godot.exe``), because the host runs the command via
+    `CreateProcess` (never a shell), which cannot resolve it.
 
     A dedicated Windows lexer (``mslex``/``oslex``) is deliberately *not* used: it solves only the
     lexing half, not the MSYS path rewrite, so it wouldn't remove this helper — and it would add a
@@ -2480,12 +2500,21 @@ def _split_command(command: str) -> list[str]:
     """
     if os.name != "nt":
         return shlex.split(command)
-    return [_normalize_windows_token(token) for token in shlex.split(command, posix=False)]
+    words: list[str] = []
+    rest = command.strip(_WORD_BREAKS)
+    while rest:
+        match = _WINDOWS_WORD_RE.match(rest)
+        if match is None:
+            raise ValueError("No closing quotation, or text right after a closing single quote")
+        single_quoted, plain = match.groups()
+        words.append(
+            _windows_drive_path(plain.replace('"', "") if single_quoted is None else single_quoted)
+        )
+        rest = rest[match.end() :].lstrip(_WORD_BREAKS)
+    return words
 
 
-def _normalize_windows_token(token: str) -> str:
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "'\"":
-        token = token[1:-1]
+def _windows_drive_path(token: str) -> str:
     drive = _MSYS_DRIVE_RE.match(token)
     if drive:
         token = f"{drive.group(1).upper()}:\\" + drive.group(2).replace("/", "\\")
@@ -2911,7 +2940,7 @@ def _main(argv: Sequence[str] | None) -> int:
         if args.runner == "command":
             # Split OS-aware (see `_split_command`), then require a non-empty result: this rejects a
             # missing --command AND a whitespace-only one (which would otherwise become `[]` -> a
-            # confusing subprocess IndexError deep in the run). Unbalanced quotes make shlex raise
+            # confusing subprocess IndexError deep in the run). A command that can't be split raises
             # ValueError — surface it as a clean exit-2, not a raw traceback, like every other
             # bad-input case here.
             try:
