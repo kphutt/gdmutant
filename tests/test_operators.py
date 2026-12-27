@@ -311,9 +311,33 @@ def test_numeric_bump_drops_a_float_mutant_the_double_cannot_represent() -> None
     # An ordinary float is untouched: every bump here is exactly representable.
     assert NUMERIC.replacements("0.5") == ("0.6", "0.4")
     # An int literal is never float-tested at all -- GDScript stores it as an int, so it is exact
-    # at any width a real program uses, and 64-bit overflow is a separate question this bump does
-    # not try to answer.
+    # up to the 64-bit limit (see the next test).
     assert NUMERIC.replacements("9007199254740993") == ("9007199254740994", "9007199254740992")
+
+
+@pytest.mark.parametrize(
+    ("literal", "expected"),
+    [
+        # Godot stores an integer above 2**63 - 1 as 2**63 - 1, so a bump past it changes nothing.
+        ("9223372036854775807", ("9223372036854775806",)),
+        ("0x7fffffffffffffff", ("0x7ffffffffffffffe",)),
+        ("0b" + "1" * 63, ("0b" + "1" * 62 + "0",)),
+        # The sign is applied after the digits are read, so the limit is the same below zero.
+        ("-9223372036854775807", ("-9223372036854775806",)),
+        ("-0x7fffffffffffffff", ("-0x7ffffffffffffffe",)),
+        # One short of the limit, both bumps are real.
+        ("9223372036854775806", ("9223372036854775807", "9223372036854775805")),
+        ("-9223372036854775806", ("-9223372036854775805", "-9223372036854775807")),
+        # One past it, the only real bump would need two steps.
+        ("9223372036854775808", ()),
+        ("-9223372036854775808", ()),
+        ("0xFFFFFFFFFFFFFFFF", ()),
+    ],
+)
+def test_numeric_bump_drops_an_integer_past_the_64_bit_limit(
+    literal: str, expected: tuple[str, ...]
+) -> None:
+    assert NUMERIC.replacements(literal) == expected
 
 
 def test_numeric_bump_survives_an_absurdly_long_literal_instead_of_aborting_the_run() -> None:
@@ -321,4 +345,4 @@ def test_numeric_bump_survives_an_absurdly_long_literal_instead_of_aborting_the_
     # GDScript carries such a literal, but one pathological constant must not take down a whole
     # mutation run -- the file is simply left with no mutant at that site.
     assert NUMERIC.replacements("1" * 4400) == ()
-    assert NUMERIC.replacements("1" * 40) != ()  # a merely-long literal still bumps normally
+    assert NUMERIC.replacements("0" * 40 + "1") != ()  # a merely-long literal still bumps normally

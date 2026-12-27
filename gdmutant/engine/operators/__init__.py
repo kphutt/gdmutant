@@ -187,6 +187,24 @@ class _RadixForm:
         return ("-" if value < 0 else "") + self.prefix + _group_digits(digits, self.grouping)
 
 
+#: The largest integer GDScript stores. A literal above it is stored as this value.
+_INT_MAX = 2**63 - 1
+
+
+def _int_bumps(form: _DecimalForm | _RadixForm, value: int) -> tuple[str, ...]:
+    """`value` plus and minus 1, without a bump that GDScript stores as the same integer.
+
+    ``9223372036854775807`` and ``9223372036854775808`` are the same value to GDScript, so no test
+    can tell the two programs apart. A sign is not part of the limit: Godot reads the digits first
+    and negates them after."""
+
+    def stored(number: int) -> int:
+        return max(-_INT_MAX, min(number, _INT_MAX))
+
+    bumps = (value + 1, value - 1)
+    return tuple(form.render(bump) for bump in bumps if stored(bump) != stored(value))
+
+
 def _decimal_bumps(match: re.Match[str]) -> tuple[str, ...]:
     """The ±1 bumps of a matched decimal literal, or empty if it holds no digits to bump."""
     integer, fraction = match["integer"] or "", match["fraction"] or ""
@@ -212,9 +230,9 @@ def _decimal_bumps(match: re.Match[str]) -> tuple[str, ...]:
         point=match["point"] or "",
         exponent=match["exponent"] or "",
     )
-    bumps = (form.render(units + 1), form.render(units - 1))
     if not (form.point or form.exponent):
-        return bumps  # an int literal: GDScript stores it as an int, so every bump is exact
+        return _int_bumps(form, units)
+    bumps = (form.render(units + 1), form.render(units - 1))
     # A literal with a point or an exponent is an IEEE-754 double, and a bump in a decimal place
     # the double cannot represent produces a byte-identical PROGRAM. `0.0174532925199432957`
     # (degrees-to-radians, a constant real Godot code carries) and both its bumps are the same
@@ -244,7 +262,7 @@ def _radix_bumps(match: re.Match[str]) -> tuple[str, ...]:
         uppercase=digits != digits.lower(),
         grouping=_grouping(match["digits"]),
     )
-    return (form.render(value + 1), form.render(value - 1))
+    return _int_bumps(form, value)
 
 
 @dataclass(frozen=True)
@@ -277,8 +295,9 @@ class NumericBumpOperator:
     place lands on the same double and the "mutant" is a byte-identical program — unkillable, and
     therefore a survivor reported forever against a line where no bug can exist. Such bumps are
     dropped, so a very high-precision constant (``0.0174532925199432957``, degrees-to-radians)
-    yields one mutant or none rather than a false gap. Integer literals never take this test:
-    GDScript stores them as ints, so their bumps are exact.
+    yields one mutant or none rather than a false gap. Integer literals take a test of
+    their own: GDScript stores one above ``9223372036854775807`` as that value, so a bump past it
+    is dropped too (`_int_bumps`).
 
     Every replacement is itself a literal this operator recognizes, so a bump can always be bumped
     back to the **value** it started from. The **spelling** comes back only while the digits still
