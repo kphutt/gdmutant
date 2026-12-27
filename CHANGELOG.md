@@ -42,9 +42,15 @@ All notable changes to gdmutant are recorded here. The format follows
   `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
   for any pattern that starts with `*/`. If every file in the folder you name matches, as with
   `gdmutant run vendor`, the run now stops with an error, as it already did with a full path.
+- `--json a.gd b.gd` no longer writes the report over `a.gd`. The name right after `--json`, `--html`
+  or `--save-baseline` is the file it writes, and gdmutant now refuses a script there. It also
+  refuses a folder before the run, where a whole run used to end without its report.
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
+- `# gdmutant: ignored in tests` no longer hides every mutant on its line. Only the exact word
+  `ignore` does, and a `[` after it has to be closed. gdmutant now warns about an ignore comment that
+  has a common misspelling or sits on a line of its own. Warnings about these comments name the file.
 - gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
   survivor, though no test had checked anything. Tests that need a window can skip themselves this
   way, because gdmutant runs Godot without one.
@@ -53,6 +59,9 @@ All notable changes to gdmutant are recorded here. The format follows
   gdmutant at.
 - A file that mixes line endings now gets back each one it had. Before, a run left every line ending
   in CRLF, and tested the mutants that way too.
+- On Windows, `--command` now reads quotes inside a word, as in `--path="C:/My Game"`. Before, the
+  word was split at the space, and the run ended with "the unmutated test suite failed". A word that
+  needs a double quote of its own now goes in single quotes, as in `'--json={"a":1}'`.
 - On Windows, gdmutant now warns when it runs a different Godot from your shell. That happens when a
   `godot.cmd` comes before a `godot.exe` on your PATH. The warning names both files. Before, a run
   could use another Godot version without saying so.

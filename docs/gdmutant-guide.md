@@ -79,8 +79,8 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--command <cmd>` | *(none)* | The test command, for `--runner command`. |
 | `--godot <path>` | `godot` | The Godot executable. |
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
-| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
-| `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
+| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. Put a bare `--json` after the script names. |
+| `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. Put a bare `--html` after the script names. |
 | `--report step-summary` | off | Also write survivors, and any invalid or errored mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). The reasons for errored mutants need a gdmutant newer than 0.1.13. |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
@@ -933,6 +933,9 @@ console:
      several: `ignore[comparison, numeric]`.
    - Trailing text is the reason (surfaced as `statusReason`): `# gdmutant: ignore[comparison]
      equivalent at the boundary`.
+   - Put the comment at the end of the line of code. On a line of its own, or misspelled, it
+     suppresses nothing. gdmutant warns about a comment on its own line and about common
+     misspellings, such as `Ignore`, a missing colon or a missing `]`.
 
    Only suppress *proven* equivalents (or benign, brittle-to-kill mutants, with a reason). See
    [`docs/decisions/0004`](decisions/0004-equivalent-mutant-ignore-annotation.md) and

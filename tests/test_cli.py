@@ -1185,14 +1185,11 @@ def test_run_mutation_unparseable_gdscript_returns_two(
 def test_run_mutation_unwritable_json_path_returns_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The mutation run succeeds, but the --json target can't be written (its parent is a file, not a
-    # dir): exit 2 with a message instead of an uncaught OSError. This is the late-write backstop —
-    # the parent *exists and is writable as a file*, so the preflight (which checks existence +
-    # writability of the parent) lets it through, and the write itself fails.
+    # The mutation run succeeds, but the --json target can't be written (no filesystem takes a name
+    # that long): exit 2 with a message instead of an uncaught OSError. This is the late-write
+    # backstop: the preflight looks at the folder, which is fine, and the write itself fails.
     path = _gd(tmp_path)
-    not_a_dir = tmp_path / "afile"
-    not_a_dir.write_text("x", encoding="utf-8")
-    bad_json = not_a_dir / "report.json"  # parent is a regular file -> write fails
+    bad_json = tmp_path / f"{'r' * 300}.json"
     rc = run_mutation(
         str(path), str(tmp_path), MarkerRunner(str(path), ">="), json_path=str(bad_json)
     )
@@ -1203,12 +1200,10 @@ def test_run_mutation_unwritable_json_path_returns_two(
 def test_run_mutation_unwritable_html_path_returns_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Same late-write backstop for --html: parent is a regular file (passes the preflight), so the
+    # Same late-write backstop for --html: the name is too long (passes the preflight), so the
     # write itself fails -> exit 2 with a clear message, not an uncaught OSError.
     path = _gd(tmp_path)
-    not_a_dir = tmp_path / "afile"
-    not_a_dir.write_text("x", encoding="utf-8")
-    bad_html = not_a_dir / "report.html"  # parent is a regular file -> write fails
+    bad_html = tmp_path / f"{'r' * 300}.html"
     rc = run_mutation(
         str(path), str(tmp_path), MarkerRunner(str(path), ">="), html_path=str(bad_html)
     )
@@ -1234,6 +1229,51 @@ def test_report_path_problem_flags_a_missing_directory_naming_the_flag(tmp_path:
         str(tmp_path / "nope" / "report.html"), "--html", stdout_ok=False
     )
     assert problem is not None and "does not exist" in problem and "--html" in problem  # right flag
+
+
+@pytest.mark.parametrize("name", ["report.gd", "REPORT.GD"])
+def test_report_path_problem_refuses_a_script(tmp_path: Path, name: str) -> None:
+    target = tmp_path / name
+    assert _report_path_problem(str(target), "--html", stdout_ok=False) == (
+        f"--html would write over the script {target}. "
+        "The name right after --html is the file it writes"
+    )
+
+
+def test_report_path_problem_refuses_a_folder(tmp_path: Path) -> None:
+    assert _report_path_problem(str(tmp_path), "--json", stdout_ok=True) == (
+        f"--json needs a file name, and this is a folder: {tmp_path}"
+    )
+
+
+def test_report_path_problem_refuses_an_empty_name() -> None:
+    # `--json "$OUT"` with OUT unset. `Path("")` is the current folder, so nothing else refuses it.
+    assert _report_path_problem("", "--json", stdout_ok=True) == (
+        "--json needs a file name, and this one is empty"
+    )
+
+
+def test_report_path_problem_refuses_a_file_as_the_folder(tmp_path: Path) -> None:
+    file = tmp_path / "afile"
+    file.write_text("x", encoding="utf-8")
+    assert _report_path_problem(str(file / "report.json"), "--json", stdout_ok=True) == (
+        f"--json needs a folder to write in, and this is a file: {file}"
+    )
+
+
+@pytest.mark.parametrize("flag", ["--json", "--html"])
+def test_a_report_flag_before_the_scripts_leaves_the_first_script_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    # argparse takes the first script as the report's name here, and used to write over it.
+    first, second = tmp_path / "a.gd", tmp_path / "b.gd"
+    for script in (first, second):
+        script.write_text("func f():\n\treturn 1\n", encoding="utf-8")
+    before = first.read_bytes()
+    argv = ["run", flag, str(first), str(second), "--project", str(tmp_path)]
+    assert main([*argv, "--runner", "command", "--command", "not-started"]) == 2
+    assert f"{flag} would write over the script {first}" in capsys.readouterr().err
+    assert first.read_bytes() == before
 
 
 def test_report_path_problem_flags_an_unwritable_directory(
@@ -2247,14 +2287,51 @@ def test_split_command_windows_rewrites_msys_drive_path(monkeypatch: pytest.Monk
     ]
 
 
-def test_split_command_windows_unbalanced_quote_still_raises(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("command", "words"),
+    [
+        ('godot --path="C:/My Game" -s run.gd', ["godot", "--path=C:/My Game", "-s", "run.gd"]),
+        (r'godot --path="C:\My Game"\sub', ["godot", r"--path=C:\My Game\sub"]),
+        ("'C:/My Game/godot.exe' --headless", ["C:/My Game/godot.exe", "--headless"]),
+        (r"D:\Games\O'Brien\godot.exe -s a.gd", [r"D:\Games\O'Brien\godot.exe", "-s", "a.gd"]),
+        ('"/c/My Games/godot.exe"', [r"C:\My Games\godot.exe"]),
+        ('  godot   ""  ', ["godot", ""]),
+        ("godot\t-s\r\na.gd\n", ["godot", "-s", "a.gd"]),
+        ("godot\n'' -s", ["godot", "", "-s"]),
+        ("C:\\My\u3000Game\\godot.exe -s", ["C:\\My\u3000Game\\godot.exe", "-s"]),
+        ("godot --path=C:\\My\u00a0", ["godot", "--path=C:\\My\u00a0"]),
+        ("godot \u3000x", ["godot", "\u3000x"]),
+        ("X:/godot.exe -s X", ["X:/godot.exe", "-s", "X"]),
+        ("""godot '--json={"a":1}'""", ["godot", '--json={"a":1}']),
+        (r'"C:\My Game\" -s', ["C:\\My Game\\", "-s"]),
+    ],
+)
+def test_split_command_windows_reads_quotes_anywhere_in_a_word(
+    monkeypatch: pytest.MonkeyPatch, command: str, words: list[str]
 ) -> None:
-    # Switching to posix=False on Windows must not lose the unbalanced-quote guard the CLI relies on
-    # to return a clean exit-2 (rather than a raw traceback).
     monkeypatch.setattr(cli.os, "name", "nt")
-    with pytest.raises(ValueError, match="No closing quotation"):
-        cli._split_command('godot "unterminated')
+    assert cli._split_command(command) == words
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'godot "unterminated',
+        "godot 'unterminated",
+        'godot --path="C:/My Game',
+        "'C:/My Game'/godot.exe",
+    ],
+)
+def test_split_command_windows_unbalanced_quote_still_raises(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    # The Windows split must keep the unbalanced-quote guard the CLI relies on to return a clean
+    # exit-2 (rather than a raw traceback).
+    monkeypatch.setattr(cli.os, "name", "nt")
+    with pytest.raises(
+        ValueError, match="^No closing quotation, or text right after a closing single quote$"
+    ):
+        cli._split_command(command)
 
 
 def test_main_command_without_runner_command_is_flagged_not_dropped(
@@ -3366,6 +3443,31 @@ def test_main_since_no_changes_warns_about_a_malformed_ignore_pragma(
     path = _repo_with_committed(tmp_path, "f.gd", source)
     assert main(["run", path, "--since", "HEAD", "--json", "-"]) == 0
     assert "names an unknown operator" in capsys.readouterr().err
+
+
+def test_an_ignore_comment_that_hides_nothing_is_warned_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good, bad = tmp_path / "good.gd", tmp_path / "bad.gd"
+    good.write_text("func f(a, b) -> bool:\n\treturn a > b\n", encoding="utf-8")
+    bad.write_text(
+        "func f(a, b) -> bool:\n\t# gdmutant: ignore\n\treturn a > b  # gdmutant: ignore[]\n"
+        "func g(a, b) -> bool:\n\treturn a > b  # gdmutant: ignore[typo]\n",
+        encoding="utf-8",
+    )
+    assert main(["run", str(good), str(bad), "--dry-run"]) == 0
+    end = (
+        "it suppresses nothing "
+        "(name a real operator, or drop the brackets to ignore the whole line)."
+    )
+    assert [x for x in capsys.readouterr().err.splitlines() if x.startswith("warning: ")] == [
+        f"warning: the gdmutant comment on line 2 of {bad.as_posix()} suppresses nothing. "
+        "Write '# gdmutant: ignore' or '# gdmutant: ignore[operator]' at the end of the "
+        "line of code it is for.",
+        f"warning: '# gdmutant: ignore[]' on line 3 of {bad.as_posix()} has empty brackets: {end}",
+        f"warning: '# gdmutant: ignore[typo]' on line 5 of {bad.as_posix()} names an unknown "
+        f"operator: {end}",
+    ]
 
 
 #: A source whose ignore pragma names an operator that does not exist — the warning is about the
