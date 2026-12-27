@@ -1015,10 +1015,36 @@ def test_save_baseline_exits_two_on_an_unwritable_file(
 ) -> None:
     root = tmp_path / "p"
     _script_project(root)
-    target = tmp_path / "no-such-dir" / "b.json"
+    target = tmp_path / f"{'b' * 300}.json"  # too long a name, so only the write itself fails
     assert _cli_save(root, target) == 2
     err = capsys.readouterr().err
     assert f"\nerror: cannot write the saved baseline to {target}: " in err
+
+
+def test_save_baseline_refuses_stdout_before_the_baseline_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    _script_project(root)
+    assert _cli_save(root, Path("-")) == 2
+    assert capsys.readouterr().err == (
+        "error: --save-baseline needs a file path: stdout ('-') isn't supported\n"
+    )
+
+
+def test_save_baseline_never_writes_over_a_script(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    source, _ = _script_project(root)
+    before = source.read_bytes()
+    assert _cli_save(root, source) == 2
+    # Refused before the baseline runs, so the error is all there is to read.
+    assert capsys.readouterr().err == (
+        f"error: --save-baseline would write over the script {source}. "
+        "The name right after --save-baseline is the file it writes\n"
+    )
+    assert source.read_bytes() == before
 
 
 def test_save_baseline_exits_two_on_a_bad_source_or_project(
@@ -1330,9 +1356,10 @@ _LOAD_HELP = (
     "analysis's marker run, so n --shard slices pay for it once. The unmutated baseline still "
     "runs and must pass. FILE is refused (exit 2) if that baseline ran a different number of "
     "tests, or FILE was written by another gdmutant version, for different sources, with a "
-    "script or shader in the project changed since (tests included; scenes, resources and "
-    "project.godot are not checked), or under different --runner, --tests, --godot, --command, "
-    "--coverage-analysis, --exclude-tests or --since settings, or with another Godot version"
+    "script or shader in the project changed since (tests included; scenes, resources, "
+    "project.godot and other files are not checked), or under different --runner, --tests, "
+    "--godot, --command, --coverage-analysis, --exclude-tests or --since settings, or with "
+    "another Godot version"
 )
 
 

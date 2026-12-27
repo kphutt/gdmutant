@@ -79,8 +79,8 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--command <cmd>` | *(none)* | The test command, for `--runner command`. |
 | `--godot <path>` | `godot` | The Godot executable. |
 | `--tests <res://...>` | `res://test` | The test directory (gdUnit4's `-a` / GUT's `-gdir`). |
-| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. |
-| `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. |
+| `--json [-\|path]` | off | Write the mutation-testing-elements JSON report. `-` streams to stdout, and a bare `--json` defaults to a timestamped filename. Put a bare `--json` after the script names. |
+| `--html [path]` | off | Write a self-contained HTML report. A bare `--html` defaults to a timestamped filename. Put a bare `--html` after the script names. |
 | `--report step-summary` | off | Also write survivors, and any invalid or errored mutants with their reasons, to the GitHub Actions job summary (or stdout, if that variable is unset). The reasons for errored mutants need a gdmutant newer than 0.1.13. |
 | `--since <ref>` | mutate everything | Only mutate lines changed since a git ref: the per-PR mode. |
 | `--shard k/n` | whole run | Run only the k-th of n slices of the mutants (for example `2/4`), so n machines can split one run. See [Splitting a run across machines](#splitting-a-run-across-machines). |
@@ -262,7 +262,7 @@ gdmutant run corpus/ --project corpus --runner gdunit4 --coverage-analysis per-f
   re-runs at least one. With `--coverage-analysis off` the file saves a slice nothing.
 - The file is refused, with exit `2` and a list of what differs, when it was written by another
   gdmutant version, for different sources, after a script or shader in the project changed (tests
-  included; scenes, resources and `project.godot` are not checked, as for `--resume`), or under a
+  included; scenes, resources, `project.godot` and other files are not checked, as for `--resume`), or under a
   different `--runner`, `--tests`, `--godot`, `--command`, `--coverage-analysis`, `--exclude-tests`
   or `--since`, or with another version of the Godot `--godot` names, when gdmutant runs Godot
   itself. `--shard`, `--timeout`, `--coverage-self-check` and `--jobs` may differ: each slice
@@ -411,10 +411,11 @@ report for the whole run.
 - The file is refused, with exit 2, if it was written for different sources, or if anything that
   can change a verdict differs:
   - a source file being mutated
-  - any other script or shader in the project, tests included. Folders whose names start with `.`,
+  - any other script or shader in the project, tests and C# included. Folders whose names start with `.`,
     such as `.godot`, are not checked. Scenes, resources and `project.godot` are not checked
-    either, since suites and Godot itself rewrite them, so start a new journal after you change
-    one.
+    either, since suites and Godot itself rewrite them. C# files that a build or GdUnit4 writes are
+    not checked: those in a folder with a `project.assets.json`, or in `gdunit4_testadapter_v5`. Nor is any other kind of file, such as a
+    Python script your `--command` runs. Start a new journal after you change one of these.
   - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--shard`,
     `--exclude-tests` or `--allow-failing-tests`
   - which tests failed or passed in the unmutated suite, with `--allow-failing-tests`

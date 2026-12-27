@@ -7,7 +7,7 @@ created: 2026-11-26
 # A resume journal is refused when a script, a verdict setting or the version changed
 
 ## Status
-Accepted, and built. Shipped in 0.1.8 with `--resume`, which @normanthesquid contributed in
+Accepted, and built. Changed on 2026-12-26: [C# files count too](#c-files-count-too). Shipped in 0.1.8 with `--resume`, which @normanthesquid contributed in
 [#379](https://github.com/kphutt/gdmutant/pull/379).
 
 ## Context
@@ -35,7 +35,8 @@ compared, with a message that names only the two versions.
 
 - The source files being mutated: which files, and a hash of each (`sources` in the header).
 - Every other script and shader in the project, tests included, by hash (`scripts`). That means
-  files ending in `.gd`, `.gdshader` or `.gdshaderinc` (`_PROJECT_SCRIPTS` in `gdmutant/cli.py`).
+  files ending in `.gd`, `.gdshader` or `.gdshaderinc` (`_PROJECT_SCRIPTS` in `gdmutant/cli.py`),
+  and [`.cs` since 2026-12-26](#c-files-count-too).
   Folders whose names start with `.`, such as `.godot`, are skipped.
 - The settings that can change a verdict (`settings`): the runner, `--tests`, `--godot`,
   `--command`, `--timeout`, the coverage analysis settings, `--exclude-tests` and `--since`. Also
@@ -108,3 +109,21 @@ made in review:
   that ignores what suites and Godot rewrite, which this ADR does not have.
 - If a new input starts to affect verdicts. It has to join the header, or the journal will reuse
   verdicts it should not.
+
+## C# files count too
+
+Added 2026-12-26. `_PROJECT_SCRIPTS` now holds `.cs` as well. A project can keep its tests in C#
+and mutate its GDScript. Before this, a run resumed after such a test changed kept every old
+verdict. A `.cs` file that a person wrote is a script by this ADR's own reason: neither a suite nor
+Godot rewrites it.
+
+C# tools write `.cs` files too, on the first run of the tests, so those are left out. They sit in
+the folder where a build puts its `project.assets.json`, or in GdUnit4's `gdunit4_testadapter_v5`
+folder (any version). The name `obj` alone is not enough: a Godot project builds under `.godot`, so
+its own `obj` or `bin` folder can hold scripts that a person wrote. Without this, a run could not be
+resumed after its first build.
+
+The saved baseline ([ADR-0029](0029-one-saved-baseline-for-every-slice.md)) uses the same list, so
+it now refuses that change too.
+
+Cost: a journal or baseline is also refused when a C# file changed that no test uses.

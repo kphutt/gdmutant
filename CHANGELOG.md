@@ -42,6 +42,9 @@ All notable changes to gdmutant are recorded here. The format follows
   `gdmutant run .`. Before, that folder was still mutated and counted in your score. The same goes
   for any pattern that starts with `*/`. If every file in the folder you name matches, as with
   `gdmutant run vendor`, the run now stops with an error, as it already did with a full path.
+- `--json a.gd b.gd` no longer writes the report over `a.gd`. The name right after `--json`, `--html`
+  or `--save-baseline` is the file it writes, and gdmutant now refuses a script there. It also
+  refuses a folder before the run, where a whole run used to end without its report.
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
@@ -79,6 +82,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
   editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
   file, and left it out of a directory run.
+- `--resume` and `--load-baseline` now refuse their file when a C# script in the project has changed
+  since it was written. Before, you could edit a C# test, resume, and get the old verdicts back.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
