@@ -1817,6 +1817,23 @@ def test_load_config_warns_and_skips_unknown_keys(
     assert "unknown key 'nope'" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_load_config_reads_a_file_with_a_byte_order_mark(tmp_path: Path, newline: str) -> None:
+    cfg = tmp_path / ".gdmutant.toml"
+    cfg.write_bytes(f'godot = "g"{newline}tests = "é"{newline}'.encode("utf-8-sig"))
+    assert _load_config(cfg) == {"godot": "g", "tests": "é"}
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "cp1252"])
+def test_load_config_refuses_a_file_that_is_not_utf8(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], encoding: str
+) -> None:
+    cfg = tmp_path / ".gdmutant.toml"
+    cfg.write_bytes('# geprüft\ngodot = "g"\n'.encode(encoding))
+    assert _load_config(cfg) is None
+    assert f"error: cannot read {cfg}: 'utf-8' codec can't decode" in capsys.readouterr().err
+
+
 def test_load_config_rejects_malformed_toml(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
