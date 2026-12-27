@@ -61,6 +61,8 @@ All notable changes to gdmutant are recorded here. The format follows
   that folder, so tests that write files there could break each other. A name set in `override.cfg`,
   in the file that `config/project_settings_override` names, or below a project description with a
   line that starts with `[`, had the same effect.
+- The GitHub job summary no longer says your tests caught every mutant when no test judged one.
+  That happened when a run had no mutants, or when no test reached any of them.
 - When you leave out `--project` and name a script in a folder inside your project, gdmutant now
   tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
