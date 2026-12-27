@@ -910,7 +910,12 @@ def suite_seconds(raw: str | None) -> float:
     return value if math.isfinite(value) and value > 0.0 else 0.0
 
 
-def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = None) -> SuiteResult:
+def parse_junit_xml(
+    xml: str,
+    *,
+    file_of: Callable[[str, str], str] | None = None,
+    test_of: Callable[[str], str] | None = None,
+) -> SuiteResult:
     """Parse JUnit XML (as GdUnit4 emits) into a `SuiteResult`, summing every ``<testsuite>``.
 
     The XML is the test runner's own output with a fixed structure (no DTD/entities), so stdlib
@@ -922,6 +927,9 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
     runner that later passes those strings back on a command line, so this parser stays
     language-neutral and simply asks. Left out (the default), every `ReportedSuite.file` is empty
     and nothing downstream can select a per-file duration — the whole suite's time is used instead.
+
+    `test_of` turns a ``<testcase>``'s name into the part that stays the same from run to run, for
+    a runner whose names also hold values. Left out, the name is kept as it is.
     """
     root = ElementTree.fromstring(xml)
     # Sum direct <testsuite> elements only: a root <testsuite> itself, or the children of a
@@ -961,7 +969,8 @@ def parse_junit_xml(xml: str, *, file_of: Callable[[str, str], str] | None = Non
                 asserted = asserted or case.get("assertions", "0") != "0"
             else:
                 outcome = PASSING
-            cases.append(((one.file, name, case.get("name", "")), outcome))
+            test = case.get("name", "")
+            cases.append(((one.file, name, test if test_of is None else test_of(test)), outcome))
     return SuiteResult(
         tests=tests,
         failures=failures,

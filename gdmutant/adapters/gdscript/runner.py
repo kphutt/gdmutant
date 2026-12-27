@@ -78,6 +78,10 @@ _REASON_CHARS = 400
 #: else from the end of the output.
 _DETAIL_CHARS = 1000
 
+#: A parameterized test's row in GdUnit4's report: the test's name, the row's number, then its
+#: values. The values may differ on every run, since an object prints with its id.
+_GDUNIT_ROW = re.compile(r"(\w+:\d+) ")
+
 #: What every GDScript file ends in.
 _GDSCRIPT_SUFFIX = ".gd"
 
@@ -113,6 +117,13 @@ def _gut_reported_file(name: str, _package: str) -> str:
     ``package`` attribute, so it is ignored rather than consulted and found empty.
     """
     return f"res://{_reported_file(name)}"
+
+
+def _gdunit4_reported_test(name: str) -> str:
+    """GdUnit4's name for a test without a row's values (`engine.runner.parse_junit_xml`), so
+    ``test_rows:0 (<RefCounted#-92>, false)`` is ``test_rows:0`` on every run."""
+    row = _GDUNIT_ROW.match(name)
+    return row[1] if row else name
 
 
 def _gdunit4_reported_file(name: str, package: str) -> str:
@@ -655,7 +666,9 @@ func _on_event(event: GdUnitEvent) -> void:
         false-survivor possible in the first place.
         """
         try:
-            result = parse_junit_xml(report_text, file_of=_gdunit4_reported_file)
+            result = parse_junit_xml(
+                report_text, file_of=_gdunit4_reported_file, test_of=_gdunit4_reported_test
+            )
         except ValueError:
             result = None  # a report with no <testsuite> at all — a run that described nothing
         if result is None or result.tests == 0:
