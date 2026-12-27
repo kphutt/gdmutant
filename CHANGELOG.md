@@ -42,6 +42,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - `--since` now finds the changed lines whatever your git diff settings are. Before,
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
+- `# gdmutant: ignored in tests` no longer hides every mutant on its line. Only the exact word
+  `ignore` does. gdmutant now warns about an ignore comment that hides nothing, because it is spelled
+  another way or sits on a line of its own.
 - gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
   survivor, though no test had checked anything. Tests that need a window can skip themselves this
   way, because gdmutant runs Godot without one.

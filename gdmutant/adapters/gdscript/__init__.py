@@ -86,8 +86,12 @@ STATEMENT_DELETION_ID = "statement-deletion"
 _IGNORE_MARKER = "# gdmutant: ignore"
 
 # ``# gdmutant: ignore`` [optional ``[op1, op2]``] [optional reason]. Bare (no brackets) suppresses
-# every operator on the line; ``[ops]`` suppresses only those; trailing text is the reason.
-_IGNORE_RE = re.compile(r"#\s*gdmutant:\s*ignore\s*(?:\[([^\]]*)\])?\s*(.*)$")
+# every operator on the line; ``[ops]`` suppresses only those; trailing text is the reason. The word
+# has to end there, or ``ignored in tests`` would suppress the line for the reason "d in tests".
+_IGNORE_RE = re.compile(r"#\s*gdmutant:\s*ignore(?![\w-])\s*(?:\[([^\]]*)\])?\s*(.*)$")
+
+# A comment that looks meant as an annotation, however it is spelled (see `inert_ignore_comments`).
+_IGNORE_ATTEMPT_RE = re.compile(r"#\s*gdmutant[:\s]\s*ignore", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -146,6 +150,19 @@ def unknown_ignore_operators(
             continue
         warnings.extend((line, name) for name in sorted(directive.operators) if name not in valid)
     return warnings
+
+
+def inert_ignore_comments(source: str) -> list[int]:
+    """1-based lines whose ``gdmutant ignore`` comment suppresses nothing, so the CLI can say so:
+    one that is spelled another way (``Ignore``, no colon, ``ignore-next-line``), or one on a line
+    of its own. The annotation covers its own line only, and a comment line has no mutants."""
+    directives = _ignore_directives(source)
+    return [
+        i
+        for i, line in enumerate(source.split("\n"), start=1)
+        if _IGNORE_ATTEMPT_RE.search(line)
+        and (i not in directives or line.lstrip().startswith("#"))
+    ]
 
 
 def _string_format_percents(tree: Tree[Token]) -> set[tuple[int | None, int | None]]:

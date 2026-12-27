@@ -28,6 +28,7 @@ from gdmutant.adapters.gdscript import (
     ADAPTER,
     ADAPTER_WITH_GODOT_FILE_LOGGING,
     generate_mutants,
+    inert_ignore_comments,
     is_valid_gdscript,
     unknown_ignore_operators,
 )
@@ -924,7 +925,15 @@ def _default_project_dir(raw_paths: list[str], files: list[str]) -> str:
 
 def _warn_unknown_ignore_operators(source: str) -> None:
     """Warn (stderr) for each malformed ``# gdmutant: ignore[...]`` scope — an unknown operator name
-    (a likely typo) or empty brackets — that silently suppresses nothing. Never fails the run."""
+    (a likely typo) or empty brackets — that silently suppresses nothing, and for each comment that
+    was meant as one but is spelled another way or sits on a line of its own. Never fails the run.
+    """
+    for line in inert_ignore_comments(source):
+        print(
+            f"warning: the gdmutant comment on line {line} suppresses nothing. "
+            "Write '# gdmutant: ignore' at the end of the line of code it is for.",
+            file=sys.stderr,
+        )
     for line, name in unknown_ignore_operators(source):
         if name:
             detail = f"'# gdmutant: ignore[{name}]' on line {line} names an unknown operator"

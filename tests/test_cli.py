@@ -3326,6 +3326,18 @@ def test_main_since_no_changes_warns_about_a_malformed_ignore_pragma(
     assert "names an unknown operator" in capsys.readouterr().err
 
 
+def test_an_ignore_comment_that_hides_nothing_is_warned_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = "func f(a, b) -> bool:\n\t# gdmutant: ignore\n\treturn a > b\n"
+    path = _repo_with_committed(tmp_path, "f.gd", source)
+    assert main(["run", path, "--since", "HEAD", "--json", "-"]) == 0
+    assert (
+        "warning: the gdmutant comment on line 2 suppresses nothing. "
+        "Write '# gdmutant: ignore' at the end of the line of code it is for.\n"
+    ) in capsys.readouterr().err
+
+
 #: A source whose ignore pragma names an operator that does not exist — the warning is about the
 #: file itself, so every path that reads the file owes it to the user regardless of what else is
 #: wrong with the invocation.
