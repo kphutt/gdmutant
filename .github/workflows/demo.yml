@@ -92,11 +92,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, group: litter, runner: gdunit4 }
-          - { os: ubuntu-24.04, group: litter, runner: gut }
-          - { os: windows-2025, group: litter, runner: gut }
-          - { os: ubuntu-24.04, group: since, runner: gdunit4 }
-          - { os: windows-2025, group: since, runner: gut }
+          - { os: macos-15, group: signals, runner: gut }
+          - { os: macos-15, group: failing, runner: gut }
+          - { os: macos-15, group: folders, runner: gut }
+          - { os: macos-15, group: signals, runner: gdunit4 }
+          - { os: macos-15, group: saved per-file, runner: gut }
+          - { os: windows-2025, group: since, runner: gdunit4 }
+          - { os: windows-2025, group: rows, runner: gdunit4 }
+          - { os: windows-2025, group: rows, runner: gut }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,14 +140,14 @@ jobs:
           case "$GROUP" in
             failing) "$python" measure/failing.py "$RUNNER" ;;
             names) "$python" measure/failing.py "$RUNNER" names ;;
+            signals) "$python" measure/stops.py signals "$RUNNER" ;;
             folders) "$python" measure/verdicts.py folders "$RUNNER" ;;
             saved*) "$python" measure/stops.py saved "$RUNNER" "${GROUP#saved }" ;;
             *) "$python" measure/more.py "$GROUP" "$RUNNER" ;;
           esac
 
   action:
-    if: false # done
-    name: action with since ${{ matrix.os }}
+    name: GUT action with since ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -153,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
     steps:
       # Shallow, as checkout does by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,9 +169,9 @@ jobs:
 
       - name: Commit a project in a folder with a space, then a change to it
         run: |
-          python scripts/install_gdunit4.py
+          python scripts/install_gut.py
           mkdir "my game"
-          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/test "my game/"
+          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/gut_test "my game/"
           python - <<'PY'
           import pathlib, subprocess
           target = pathlib.Path("my game/turn_order.gd")
@@ -195,6 +198,8 @@ jobs:
         with:
           godot-version: 4.7.2
           project-path: my game
+          runner: gut
+          tests: res://gut_test
           since: HEAD~1
           args: --json one.json
           ref: ${{ github.sha }}
@@ -207,6 +212,8 @@ jobs:
         with:
           godot-version: 4.7.2
           project-path: my game
+          runner: gut
+          tests: res://gut_test
           since: HEAD
           ref: ${{ github.sha }}
 
@@ -218,6 +225,8 @@ jobs:
         with:
           godot-version: 4.7.2
           project-path: my game
+          runner: gut
+          tests: res://gut_test
           since: origin/main
           ref: ${{ github.sha }}
 
@@ -230,7 +239,7 @@ jobs:
           echo "$SEEN"
           godot="$HOME/godot/Godot_v4.7.2-stable_win64.exe"
           if [ -e "$godot" ]; then godot="$(cygpath -w "$godot")"; else godot=godot; fi
-          gdmutant run "my game" --project "my game" --runner gdunit4 --godot "$godot" --json full.json --progress none || true
+          gdmutant run "my game" --project "my game" --runner gut --tests res://gut_test --godot "$godot" --json full.json --progress none || true
           python - <<'PY'
           import json, os, pathlib
           def load(path):
@@ -247,7 +256,6 @@ jobs:
           PY
 
   other-action:
-    if: false # done
     name: action, ${{ matrix.what }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -258,11 +266,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, what: .NET Godot, dotnet: "true", args: "" }
-          - os: windows-2025
-            what: Windows with Godot named
-            dotnet: "false"
-            args: --godot C:/Users/runneradmin/godot/Godot_v4.7.2-stable_win64.exe
+          - { os: windows-2025, what: Windows GUT, dotnet: "false", args: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
