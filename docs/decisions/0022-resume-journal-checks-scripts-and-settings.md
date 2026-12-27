@@ -117,9 +117,11 @@ and mutate its GDScript. Before this, a run resumed after such a test changed ke
 verdict. A `.cs` file that a person wrote is a script by this ADR's own reason: neither a suite nor
 Godot rewrites it.
 
-C# tools write `.cs` files too, on the first run of the tests, so those are left out. They sit in an
-`obj` or `bin` folder beside a `.csproj`, or in GdUnit4's `gdunit4_testadapter_v5` folder (any
-version). Without this, a run could not be resumed after its first build.
+C# tools write `.cs` files too, on the first run of the tests, so those are left out. They sit in
+the folder where a build puts its `project.assets.json`, or in GdUnit4's `gdunit4_testadapter_v5`
+folder (any version). The name `obj` alone is not enough: a Godot project builds under `.godot`, so
+its own `obj` or `bin` folder can hold scripts that a person wrote. Without this, a run could not be
+resumed after its first build.
 
 The saved baseline ([ADR-0029](0029-one-saved-baseline-for-every-slice.md)) uses the same list, so
 it now refuses that change too.

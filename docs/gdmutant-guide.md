@@ -414,7 +414,7 @@ report for the whole run.
   - any other script or shader in the project, tests and C# included. Folders whose names start with `.`,
     such as `.godot`, are not checked. Scenes, resources and `project.godot` are not checked
     either, since suites and Godot itself rewrite them. C# files that a build or GdUnit4 writes are
-    not checked: an `obj` or `bin` folder beside a `.csproj`, or `gdunit4_testadapter_v5`. Nor is any other kind of file, such as a
+    not checked: those in a folder with a `project.assets.json`, or in `gdunit4_testadapter_v5`. Nor is any other kind of file, such as a
     Python script your `--command` runs. Start a new journal after you change one of these.
   - the runner, `--command`, `--godot`, `--tests`, `--timeout`, `--since`, `--shard`,
     `--exclude-tests` or `--allow-failing-tests`

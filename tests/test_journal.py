@@ -1050,13 +1050,15 @@ def test_the_project_files_leave_out_the_cs_files_that_tools_write(tmp_path: Pat
     kept = {
         "tests/BTest.cs",
         "tests/obj/a.gd",  # only `.cs` files are left out
-        "tests/src/bin/Tool.cs",  # no project file beside this `bin`
+        "bin/Tool.cs",  # a Godot project's own scripts: its builds go under `.godot`
         "obj/Crate.cs",
     }
     written = {
-        "tests/T.csproj",
+        "Game.csproj",
+        "tests/obj/project.assets.json",
         "tests/obj/Debug/net8.0/T.AssemblyInfo.cs",
-        "tests/bin/Copied.cs",
+        "artifacts/obj/T/project.assets.json",
+        "artifacts/obj/T/debug/T.AssemblyInfo.cs",
         "gdunit4_testadapter_v5/GdUnit4TestRunnerScene.cs",
     }
     for name in kept | written:
@@ -1070,13 +1072,13 @@ def test_a_run_resumes_after_its_tests_built_cs_files(tmp_path: Path) -> None:
     path = tmp_path / "f.gd"
     path.write_text(_SOURCE, encoding="utf-8")
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "T.csproj").write_text("", encoding="utf-8")
 
     class BuildingRunner(MarkerRunner):
         def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
             built = Path(project_dir) / "tests" / "obj" / "T.GlobalUsings.g.cs"
             built.parent.mkdir(exist_ok=True)
             built.write_text("", encoding="utf-8")
+            (built.parent / "project.assets.json").write_text("{}", encoding="utf-8")
             return super().run(project_dir, timeout)
 
     journal = str(tmp_path / "run.journal")

@@ -1209,6 +1209,9 @@ def _self_check_size(value: str) -> int | None:
 #: write some `.cs` files of their own: `_project_scripts` leaves those out.
 _PROJECT_SCRIPTS = frozenset({".gd", ".cs", ".gdshader", ".gdshaderinc"})
 
+#: What a .NET build puts in the folder it writes its `.cs` files to, wherever that folder is.
+_BUILD_MARKER = "project.assets.json"
+
 
 def _godot_version(godot: str, project_dir: str) -> str:
     """What ``godot --version`` prints, so a journal from another Godot at the same path is refused.
@@ -1236,12 +1239,11 @@ def _project_scripts(project_dir: str) -> list[str]:
     generated: set[str] = set()  # folders those tools write, and every folder inside one
     for directory, folders, names in os.walk(project_dir):
         folders[:] = sorted(folder for folder in folders if not folder.startswith("."))
-        built = any(name.endswith(".csproj") for name in names)
         generated.update(
             os.path.join(directory, folder)
             for folder in folders
             if directory in generated
-            or (built and folder in {"obj", "bin"})
+            or os.path.isfile(os.path.join(directory, folder, _BUILD_MARKER))
             or folder.startswith("gdunit4_testadapter_v")
         )
         found += [
