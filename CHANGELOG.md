@@ -76,6 +76,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
   editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
   file, and left it out of a directory run.
+- A `.gdmutant.toml` that starts with a byte-order mark is now read, where a run stopped with
+  "Invalid statement". One that is not UTF-8 now gets an error that names the file and exit code 2.
+  Before, it ended with a traceback and exit code 1.
 - With GUT, `--coverage-analysis per-file` now runs your project's own pre-run hook, the
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
