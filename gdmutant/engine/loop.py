@@ -2109,11 +2109,10 @@ def _classify(
                 reaching = coverage_map.select(spot)
                 if failing is not None and spot is not None and spot not in coverage_map.files:
                     reaching = frozenset()
-                if reaching is None:
-                    continue
-                chosen = reaching.union(failing or ())
-                if not chosen <= idle:
-                    selected[path][index] = tuple(sorted(chosen))
+                if reaching is not None:
+                    chosen = reaching.union(failing or ())
+                    if not chosen <= idle:
+                        selected[path][index] = tuple(sorted(chosen))
     return _Classified(
         spots={path: tuple(placements[rel[path]]) for path in files},
         missed=missed,
