@@ -792,6 +792,8 @@ var inferred_hp := 1:
 		return _hp + 2
 var untyped_hp:
 	set(value):
+		if value < 0:
+			return
 		_hp = value
 	get:
 		return _hp + 3
@@ -838,6 +840,7 @@ def test_typed_lambda_return_deletion_is_guarded_and_emitted_deletions_compile(
     emitted = {m.original for m in deletions}
     assert "return 7" in emitted and "return 0" in emitted
     assert "_hp = value" in emitted and "return _hp + 3" in emitted
+    assert "return" in emitted, "the setter's bare return was not emitted"
     assert "return _hp + 1" not in emitted and "return _hp + 2" not in emitted
 
     def load_errors(name: str, mutated: str) -> str:
