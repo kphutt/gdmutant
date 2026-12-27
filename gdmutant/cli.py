@@ -1039,17 +1039,29 @@ def _resolve_jobs(raw: str) -> tuple[int | None, bool]:
 def _report_path_problem(path: str | None, flag: str, *, stdout_ok: bool) -> str | None:
     """A human message (naming `flag`) if a report `path` can't be written, else None — checked
     *before* the run so a long pass (minutes of booting Godot per mutant) never ends on an avoidable
-    write error. ``None`` (no report) is always fine; only a real file path is validated,
-    and only its parent directory (the file itself needn't exist yet). ``-`` means stdout, valid
-    only where `stdout_ok` (``--json``); for a file-only flag (``--html``) it's rejected rather than
-    written as a file literally named ``-``."""
+    write error. ``None`` (no report) is always fine; only a real file path is validated, and the
+    file itself needn't exist yet. ``-`` means stdout, valid only where `stdout_ok` (``--json``);
+    for a file-only flag (``--html``) it's rejected rather than written as a file literally named
+    ``-``. A ``.gd`` path is always refused: ``--json a.gd b.gd`` takes ``a.gd`` as the report's
+    name, and writing there would replace the reader's own script."""
     if path is None:
         return None
     if path == "-":
         return None if stdout_ok else f"{flag} needs a file path: stdout ('-') isn't supported"
+    if not path:
+        return f"{flag} needs a file name, and this one is empty"
+    if Path(path).suffix.lower() == ".gd":
+        return (
+            f"{flag} would write over the script {path}. "
+            f"The name right after {flag} is the file it writes"
+        )
+    if os.path.isdir(path):
+        return f"{flag} needs a file name, and this is a folder: {path}"
     parent = Path(path).parent
     if not parent.exists():
         return f"{flag} directory does not exist: {parent}"
+    if not parent.is_dir():
+        return f"{flag} needs a folder to write in, and this is a file: {parent}"
     if not os.access(parent, os.W_OK):
         return f"{flag} directory is not writable: {parent}"
     return None
@@ -1329,7 +1341,9 @@ def save_baseline(
         if source is None:
             return 2
         sources[str(Path(source_path))] = source
-    problem = _setup_problem(project_dir, None, None, False)
+    problem = _setup_problem(project_dir, None, None, False) or _report_path_problem(
+        path, "--save-baseline", stdout_ok=False
+    )
     if problem is not None:
         print(f"error: {problem}", file=sys.stderr)
         return 2
