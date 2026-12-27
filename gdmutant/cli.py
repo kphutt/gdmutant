@@ -2896,7 +2896,7 @@ def _main(argv: Sequence[str] | None) -> int:
         if args.runner == "command":
             # Split OS-aware (see `_split_command`), then require a non-empty result: this rejects a
             # missing --command AND a whitespace-only one (which would otherwise become `[]` -> a
-            # confusing subprocess IndexError deep in the run). Unbalanced quotes make shlex raise
+            # confusing subprocess IndexError deep in the run). A command that can't be split raises
             # ValueError — surface it as a clean exit-2, not a raw traceback, like every other
             # bad-input case here.
             try:
