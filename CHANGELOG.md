@@ -27,6 +27,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
   Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
   mutants, so its score can change.
+- Statements inside a property's `set` and `get` blocks are now deleted too, like those in a
+  function. Before, gdmutant made no such mutants for them and did not say so. Code that uses them
+  gets more mutants, so its score can change.
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
 - The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
