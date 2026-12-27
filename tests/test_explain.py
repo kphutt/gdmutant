@@ -173,7 +173,10 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         (["func a():", "\tpass", "const C := [", "\t1"], None),
         (["func a():", "\tpass", "static var s := [", "\t1"], None),
         (["func a():", "\tpass", "@export var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "static var hp := 1:", "\tset(v):", "\t\thp = v"], None),
         (["func a():", "\tpass", "@export_range(0, 9) var hp:", "\tget:", "\t\treturn 1"], None),
+        (["class I:", "\tfunc b():", "\t\tpass", "\tvar hp:", "\t\tget:", "\t\t\tpass"], None),
         # In a function, however the lines between them are laid out.
         (["func a():", "\tif x:", "\t\treturn 1"], "a"),
         (["func a():", "\tvar f := func(x):", "\t\treturn x > 1"], "a"),
@@ -181,6 +184,9 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         (["func a(", "\t\tx,", "\t\ty", "):", "\treturn x"], "a"),
         (["func a(", "\t\tx = 1"], "a"),
         (["func a():", "\tx = 1", "", "# a note", "\treturn x"], "a"),
+        (["func a():", "\tif x:", "", "\t\treturn x"], "a"),
+        (["class I:", "\tfunc b():", "\t\tif x:", " # a note", "\t\t\treturn x"], "b"),
+        (["static  func  a():", "\treturn 1"], "a"),
         (["func a():", "    return 1"], "a"),
         # A method of an inner class, not the function above the class.
         (["func a():", "\tpass", "class I:", "\tfunc b():", "\t\treturn 1"], "b"),
@@ -210,6 +216,13 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         (["func a():\r", "\treturn x > 1 \\\r", "and x < 5\r"], "a"),
         (["func a():", "\tvar q = [", "1, {", "2: (", "3"], "a"),
         (["func a():", "\tvar q = [(1), {}]", "var top := 1"], None),
+        (["func a():", "\tvar q = '''", "it's", "var s = 1", "'''", "\treturn x"], "a"),
+        # A string ends at its own closing quote, not at an escaped one or a later string's.
+        (["func a():", '\tvar q = "[\\""', "var top := 1"], None),
+        (["func a():", "\tvar q = '[\\''", "var top := 1"], None),
+        (["func a():", "\tvar q = '''a'[\\''''", "var top := 1"], None),
+        (["func a():", '\tvar q = """x"""', 'var top := """y"""'], None),
+        (["func a():", "\tvar q = '''x'''", "var top := '''y'''"], None),
         # A quote or a bracket in a comment opens nothing, and one in a string closes nothing.
         (["func a():", "\tpass # don't (", "var top := 1"], None),
         (["func a():", '\tvar q = [")",', "1"], "a"),

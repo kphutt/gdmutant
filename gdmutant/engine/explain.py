@@ -132,13 +132,11 @@ _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
 #: Annotations in front of a declaration on its own line, as in `@rpc("any_peer") func`.
 #: Their arguments may hold one call or pair of brackets of their own.
-_ANNOTATIONS = r"\s*(?:@\w+\b\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?)*"
+_ANNOTATIONS = r"\s*(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?)*"
 #: A named function's opening line, and the name.
 _FUNC_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?func\s+(\w+)")
-#: The opening line of a declaration that can hold more lines: a class, an enum, or a variable or
-#: constant whose value or accessors go on below it. An annotation counts too, whatever its
-#: arguments hold, because it belongs to a declaration.
-_DECLARATION_RE = re.compile(r"\s*(?:@|(?:static\s+)?(?:class|enum|var|const)\b)")
+#: A blank line or a comment. GDScript gives its indentation no meaning.
+_NOT_CODE_RE = re.compile(r"\s*(?:#|$)")
 #: What decides where a statement ends: a string (any of them may go on over several lines), a
 #: comment, a bracket, a line break after a ``\\``, and any other line break.
 _LAYOUT_RE = re.compile(
@@ -559,7 +557,7 @@ def _enclosing_func(lines: list[str], line_no: int) -> str | None:
     """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any.
 
     A ``func`` above the line encloses it only when it is indented less than the line's statement,
-    and less than every declaration in between that the line belongs to. So a field of an inner
+    and less than every statement in between that the line is nested in. So a field of an inner
     class, or a property's getter, is not put in the function that happens to sit above it."""
     if not 0 < line_no <= len(lines):
         return None
@@ -570,13 +568,12 @@ def _enclosing_func(lines: list[str], line_no: int) -> str | None:
         return match.group(1)
     limit = _indent(own)
     for statement in reversed(above):
-        if _indent(statement) >= limit:
+        if _indent(statement) >= limit or _NOT_CODE_RE.match(statement):
             continue
         match = _FUNC_RE.match(statement)
         if match:
             return match.group(1)
-        if _DECLARATION_RE.match(statement):
-            limit = _indent(statement)
+        limit = _indent(statement)
     return None
 
 
