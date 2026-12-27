@@ -2051,7 +2051,9 @@ def _coverage_pass(
             reached |= reverse.spots
             if select:
                 coverage_map = build_map(hits, reverse)
-    return _classify(files, rel, reached, marked.placements, coverage_map, failing)
+    ran = frozenset(suite.file for suite in result.suites if suite.tests)
+    idle = frozenset(suite.file for suite in result.suites) - ran
+    return _classify(files, rel, reached, marked.placements, coverage_map, failing, idle)
 
 
 def _whole_suite(
@@ -2077,6 +2079,7 @@ def _classify(
     placements: Mapping[str, tuple[int | None, ...]],
     coverage_map: CoverageMap | None,
     failing: tuple[str, ...] | None,
+    idle: frozenset[str],
 ) -> _Classified:
     """Turn the marker run's map into a `_Classified`.
 
@@ -2086,6 +2089,10 @@ def _classify(
 
     With `failing` files, each of them counts as reaching every spot, so no mutant is missed. One no
     pass reached is selected with the failing files alone, or runs the whole suite without a map.
+
+    `idle` files are test files that ran no test, such as a script that skips itself. A run of those
+    alone looks like one whose tests failed to load, so a mutant only they reach runs the whole
+    suite.
     """
     missed = {
         path: uncovered(placements[rel[path]], reached) if failing is None else frozenset()
@@ -2103,7 +2110,9 @@ def _classify(
                 if failing is not None and spot is not None and spot not in coverage_map.files:
                     reaching = frozenset()
                 if reaching is not None:
-                    selected[path][index] = tuple(sorted(reaching.union(failing or ())))
+                    chosen = reaching.union(failing or ())
+                    if not chosen <= idle:
+                        selected[path][index] = tuple(sorted(chosen))
     return _Classified(
         spots={path: tuple(placements[rel[path]]) for path in files},
         missed=missed,

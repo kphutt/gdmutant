@@ -497,6 +497,8 @@ path, so `slow_test` also leaves out `slow_test_extra.gd`.
   ones. A line reached while no test file was running (code that runs when a script loads, a timer
   that fires after the suite's summary), and a line the two passes credit differently, both run the
   whole suite. The summary counts the second kind as order-dependent lines.
+- A line reached only by test files with no tests to run, such as a GUT script that skips itself, runs
+  the whole suite too.
 - If tests fail in the forward pass, the files they are in run for every mutant, on top of the files that
   reach it. A mutant no test reached runs just those files, and is not reported as `no coverage`. The
   reverse pass must fail the same files. If it does not, every mutant runs the whole suite. If the

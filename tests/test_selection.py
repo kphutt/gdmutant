@@ -544,6 +544,41 @@ def test_a_load_time_spot_runs_every_test_file(tmp_path: Path) -> None:
     assert result.order_dependent == 0
 
 
+def _reported(*suites: ReportedSuite) -> SuiteResult:
+    return SuiteResult(4, 0, 0, suites=suites)
+
+
+def test_a_spot_only_a_test_file_with_no_tests_reaches_runs_every_test_file(
+    tmp_path: Path,
+) -> None:
+    """GUT loads a test script before asking it whether to skip, so its member variables can reach
+    a line though none of its tests run. A run of that script alone has no tests to report."""
+    passed = _reported(ReportedSuite("a", 4, file=A), ReportedSuite("b", 0, file=B))
+    lab = Lab(marker_results=(passed, passed))
+    _run(lab, tmp_path, self_check=0)
+    assert set(lab.selections) == {(A,), None}
+
+
+def test_a_test_file_counts_every_suite_the_report_gives_it(tmp_path: Path) -> None:
+    """An inner class is a suite of its own in GUT's report, and the script around it may hold no
+    test. Here the third window stands in for that second one of the same file."""
+    passed = _reported(
+        ReportedSuite("a", 2, file=A),
+        ReportedSuite("b", 0, file=B),
+        ReportedSuite("b.Inner", 2, file=B),
+    )
+    lab = Lab(forward={A: {0}, B: {1}, "": set()}, marker_results=(passed, passed))
+    _run(lab, tmp_path, self_check=0)
+    assert (B,) in lab.selections
+
+
+def test_a_test_file_with_no_tests_still_runs_beside_one_that_has_some(tmp_path: Path) -> None:
+    passed = _reported(ReportedSuite("a", 4, file=A), ReportedSuite("b", 0, file=B))
+    lab = Lab(forward={A: {0, 1}, B: {1}}, marker_results=(passed, passed))
+    _run(lab, tmp_path, self_check=0)
+    assert (A, B) in lab.selections
+
+
 def test_a_spot_the_passes_disagree_about_runs_every_test_file(tmp_path: Path) -> None:
     lab = Lab(forward={A: {0}, B: {0, 1}}, reverse={B: {0, 1}, A: set()})
     result = _run(lab, tmp_path, self_check=0)

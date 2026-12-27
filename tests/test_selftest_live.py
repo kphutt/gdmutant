@@ -1860,14 +1860,25 @@ def test_each_mutant_runs_one_of_the_three_test_files(tmp_path: Path, runner: st
 @_ahead
 def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, runner: str) -> None:
     """The static-mutant rule one JavaScript tester uses, live: an autoload's ``_init`` runs before
-    any test file opens a window, so nothing may be credited with it and every test has to run."""
+    any test file opens a window, so nothing may be credited with it and every test has to run.
+
+    With GUT it also holds a script that skips itself. GUT makes its instance first, so `_seen` is
+    reached in the window of a file that runs no test, and every test has to run for that too."""
     _skip_without(runner)
     tests = _split_tests(runner)
     test_dir = "res://" + next(iter(tests)).split("/")[0]
+    boot = _BOOT
+    if runner == "gut":
+        boot += "\n\nfunc _seen() -> int:\n\treturn 7\n"
+        tests["split_gut/test_idle.gd"] = (
+            "extends GutTest\n\nvar seen: int = Boot._seen()\n\n\n"
+            'func should_skip_script():\n\treturn "not today"\n\n\n'
+            "func test_seen() -> void:\n\tassert_eq(seen, 7)\n"
+        )
     project = _coverage_project(
         tmp_path,
         f"boot-{runner}",
-        {"boot.gd": _BOOT, "split.gd": _SPLIT, **tests},
+        {"boot.gd": boot, "split.gd": _SPLIT, **tests},
         autoloads='Boot="*res://boot.gd"',
     )
     result = _per_file_run(project, runner, test_dir, self_check=0, target="boot.gd")
@@ -1878,6 +1889,9 @@ def test_a_line_reached_only_at_load_time_runs_every_test_file(tmp_path: Path, r
     assert by_line[11] == {None}
     # `_unused` is called by nothing at all, which is a different answer from "runs everything".
     assert {o.verdict for o in result.outcomes if o.mutant.span.line == 15} == {Verdict.NO_COVERAGE}
+    if runner == "gut":
+        seen = {(o.selected, o.verdict) for o in result.outcomes if o.mutant.span.line == 19}
+        assert seen == {(None, Verdict.SURVIVED)}
 
 
 #: `prime` is called by the project's own GUT pre-run hook alone, and the test sees what it did:
