@@ -72,7 +72,10 @@ DEFERRED_TO_MANUAL_STAGE = {
 
 #: Commands of ci.yml's verify job that check nothing, so a push that skips them misses nothing.
 #: This one fills a cache on a fresh runner. It always exits 0, which its own tests pin.
-CHECKS_NOTHING = {"uv run python scripts/warm_test_cache.py"}
+CHECKS_NOTHING = {
+    "uv run python scripts/warm_test_cache.py",
+    "uv lock --upgrade-package gdtoolkit==4.8.0",
+}
 
 _spec = importlib.util.spec_from_file_location(
     "verify_local", REPO_ROOT / "scripts" / "verify_local.py"

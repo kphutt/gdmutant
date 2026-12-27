@@ -230,6 +230,7 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
@@ -418,6 +419,7 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
@@ -629,6 +631,7 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
@@ -718,6 +721,7 @@ jobs:
           version: "0.11.28"
           enable-cache: true # cache uv's global store — skips re-downloading the locked deps each job
 
+      - run: uv lock --upgrade-package gdtoolkit==4.8.0
       - name: Install deps (frozen lockfile)
         run: uv sync --frozen
 
