@@ -127,8 +127,8 @@ _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 #: An `enum` declaration opening. Anchored at the start of the line, so a string or a comment
 #: mentioning "enum" cannot match. The language the explainer knows is `assert`, `enum`,
 #: `_enclosing_func`'s declarations, the quote and comment syntax `_scan_line` reads, and the
-#: keywords `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything else it says is
-#: derived from the mutant alone.
+#: keywords `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything
+#: else it says is derived from the mutant alone.
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
 #: Annotations in front of a declaration on its own line, as in `@rpc("any_peer") func`.
 _ANNOTATIONS = r"\s*(?:@\w+\s*(?:\([^)]*\))?\s*)*"
