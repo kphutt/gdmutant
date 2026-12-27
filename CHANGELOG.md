@@ -61,8 +61,6 @@ All notable changes to gdmutant are recorded here. The format follows
   that folder, so tests that write files there could break each other. A name set in `override.cfg`,
   in the file that `config/project_settings_override` names, or below a project description with a
   line that starts with `[`, had the same effect.
-- The HTML report now marks the right characters on a line that has an emoji before the change.
-  Before, the marks after the emoji sat too far left.
 - When you leave out `--project` and name a script in a folder inside your project, gdmutant now
   tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
@@ -74,6 +72,8 @@ All notable changes to gdmutant are recorded here. The format follows
   `pre_run_script` in `res://.gutconfig.json`, while gdmutant records which lines your tests reach.
   Before, that recording left the hook out, so a line only the hook reaches could read as `no
   coverage`. A hook that fails to load or errors stops the run, and the error names it.
+- The HTML report now marks the right characters on a line that has an emoji before the change.
+  Before, the marks after the emoji sat too far left.
 - The GitHub Action now works when `project-path` has a space in it and `paths` is empty. Before, it
   stopped with `cannot read` and part of the path.
 
