@@ -225,8 +225,17 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         (["func a():", '\tvar q = "[\\""', "var top := 1"], None),
         (["func a():", "\tvar q = '[\\''", "var top := 1"], None),
         (["func a():", "\tvar q = '''a'[\\''''", "var top := 1"], None),
+        (["func a():", '\tvar q = """', '\\"""', "var s = 1", '"""', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '''", "\\'''", "var s = 1", "'''", "\treturn x"], "a"),
         (["func a():", '\tvar q = """x"""', 'var top := """y"""'], None),
         (["func a():", "\tvar q = '''x'''", "var top := '''y'''"], None),
+        # Any escape in a string is part of it, and so is a line break after a backslash.
+        (["func a():", '\tvar q = "\\n["', "var top := 1"], None),
+        (["func a():", "\tvar q = '\\n['", "var top := 1"], None),
+        (["func a():", '\tvar q = """\\n["""', "var top := 1"], None),
+        (["func a():", "\tvar q = '''\\n['''", "var top := 1"], None),
+        (["func a():", '\tvar q = "one \\', '["', "var top := 1"], None),
+        (["func a():", "\tvar q = 'one \\", "['", "var top := 1"], None),
         # A quote or a bracket in a comment opens nothing, and one in a string closes nothing.
         (["func a():", "\tpass # don't (", "var top := 1"], None),
         (["func a():", '\tvar q = [")",', "1"], "a"),
