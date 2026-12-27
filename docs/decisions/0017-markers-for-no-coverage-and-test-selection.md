@@ -717,3 +717,15 @@ reached its line. That holds when selection stops too. Every other mutant then r
 Data: `tests/test_selection.py` has a case for each way selection stops after a clean forward pass.
 They failed before the fix. Cost accepted: a mutant that used to be skipped by mistake now runs. Revisit:
 when a third marker run is added.
+
+## Amendment: test files that run no test are never run alone
+
+2026-12-26. GUT creates a test script before it asks the script whether to skip. So a script's member
+variables can reach a line although none of its tests run. A run of that file alone reports 0 tests,
+which looks the same as a file that failed to load. Its mutants got an error, not a verdict.
+
+Decision: a mutant whose chosen test files all ran no test in the forward pass runs the whole suite.
+A file with no tests still runs beside one that has some.
+
+Data: GUT 9.7.1's own source, and a self-test with a script that skips itself. Cost accepted: those
+mutants run every test. Revisit: when a runner can tell a skipped file from one that failed to load.

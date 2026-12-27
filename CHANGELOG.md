@@ -129,6 +129,9 @@ project no longer crashes a parallel run, a coverage run or `--save-baseline`.
 
 - `--coverage-analysis per-file` no longer reports `no coverage` for a line that a test reaches only
   when the test files run in reverse order. Every test runs for such a mutant now.
+- With GUT, `--coverage-analysis per-file` no longer reports an error for some mutants. They were on
+  lines reached only by a test script with no tests to run, such as one that skips itself. If the self-check picked
+  one, the whole run stopped. Every test runs for such a mutant now.
 - On Python 3.12, a script or project folder in a symlink loop no longer ends a command with a
   `RuntimeError` traceback. Naming one as the code to mutate gives a plain error instead. With
   `--jobs 1`, a run whose report file is in a symlink loop stops before it deletes anything, with an
