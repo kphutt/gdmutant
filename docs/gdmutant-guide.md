@@ -94,7 +94,7 @@ gdmutant run <file.gd> --project <godot-project-dir> --runner gdunit4 --json -
 | `--resume <file>` | off | Record each verdict in a journal file as it lands. Run the same command again after a run stops part way, and it picks up where that one stopped. See [Resuming a stopped run](#resuming-a-stopped-run). |
 | `--timeout <seconds>` | derived from the baseline | Time limit for each mutant's test run. It also limits the unmutated suite and the coverage marker run, which get 600 seconds when it is unset. See [How long a mutant gets](#how-long-a-mutant-gets). |
 | `--coverage-analysis {off,all,per-file}` | `off` | `all` finds the mutants no test reaches before any mutant runs, and reports them as `no coverage` without running them, apart from the self-check sample. `per-file` does that and runs every other mutant against only the test files that reach it, which is the setting that saves real time. See [Coverage analysis](#coverage-analysis). |
-| `--coverage-self-check N\|all` | `3` | How many of coverage analysis's own decisions are re-run against the whole suite to confirm them. `all` checks every mutant both ways. |
+| `--coverage-self-check N\|all` | `3` | How many of coverage analysis's own decisions are re-run against the whole suite to confirm them. `0` counts as `1`. `all` checks every mutant both ways. |
 | `--require-clean` / `--no-require-clean` | warn only | Refuse to run on an uncommitted source file. |
 | `--trust-config` | off | Act on `.gdmutant.toml`'s `command`/`godot`/`project` keys (a `project` naming the file's own folder needs no trust). |
 | `--progress {auto,plain,none}` | `auto` | How much the run narrates itself while it works. |
@@ -153,6 +153,9 @@ gdmutant newer than 0.1.13.
 - The start of the run and the summary name up to ten of the left-out tests. A `--json` or `--html`
   report lists them all.
 - A mutant ends as `error`, not caught, when a test that passed before is now skipped or missing.
+  It does too when the only new failure is in a test with no clear result from those two runs.
+- gdUnit4 names each row of a test's `test_parameters` by its values. gdmutant lists a row by its
+  number instead, such as `test_rows:0`, because those values can change from run to run.
 - A failure outside any one test, such as in `after_all()`, isn't in your list of tests. A mutant
   also ends as `error` when a test file reports a different number of failures like that.
 - While some tests are left out, a mutant that hangs or uses too much memory also ends as `error`.
