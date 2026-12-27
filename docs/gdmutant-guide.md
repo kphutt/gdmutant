@@ -932,8 +932,9 @@ console:
      several: `ignore[comparison, numeric]`.
    - Trailing text is the reason (surfaced as `statusReason`): `# gdmutant: ignore[comparison]
      equivalent at the boundary`.
-   - Put the comment at the end of the line of code. On a line of its own, or spelled another way,
-     it suppresses nothing, and gdmutant warns.
+   - Put the comment at the end of the line of code. On a line of its own, or misspelled, it
+     suppresses nothing. gdmutant warns about a comment on its own line and about common
+     misspellings, such as `Ignore`, a missing colon or a missing `]`.
 
    Only suppress *proven* equivalents (or benign, brittle-to-kill mutants, with a reason). See
    [`docs/decisions/0004`](decisions/0004-equivalent-mutant-ignore-annotation.md) and

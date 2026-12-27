@@ -148,6 +148,11 @@ def test_empty_ignore_brackets_are_reported_but_a_bare_marker_is_not() -> None:
         "# gdmutant: Ignore",
         "# gdmutant ignore",
         "#GDMUTANT:ignore",
+        "# gdmutant : ignore",
+        "# gdmutant-ignore",
+        "# gdmutant:: ignore",
+        "# gdmutant: ignore[comparison equal case",
+        "# gdmutant: ignore [comparison",
     ],
 )
 def test_a_misspelled_ignore_comment_hides_nothing_and_is_reported(comment: str) -> None:
@@ -170,7 +175,10 @@ def test_an_ignore_comment_on_its_own_line_is_reported() -> None:
         "# gdmutant: ignore[comparison]",
         "# gdmutant: ignore (same result)",
         "# gdmutant: ignore: same result",
+        "# gdmutant: ignore same result, see [1",
         "# run gdmutant on this file, and ignore the first survivor",
+        "# gdmutant ignores this file in CI",
+        "# gdmutant ignored",
     ],
 )
 def test_a_working_ignore_comment_and_plain_prose_are_not_reported(comment: str) -> None:
