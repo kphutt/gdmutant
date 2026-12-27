@@ -550,6 +550,11 @@ def _page() -> str:
     )
 
 
+def test_the_style_sheet_starts_with_the_box_sizing_rule() -> None:
+    # Anything before it becomes part of its selector, and then the rule matches nothing.
+    assert "<style>\n*{box-sizing:border-box}\n" in _page()
+
+
 def test_the_page_fetches_nothing_it_needs_to_render() -> None:
     # The whole point: no CDN, no fonts, no images, no XHR. A report that goes blank without a
     # network cannot be a CI artifact, an email attachment, or an offline read. `src=` (img/script/
