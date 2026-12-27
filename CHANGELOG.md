@@ -84,7 +84,8 @@ All notable changes to gdmutant are recorded here. The format follows
   tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`. The report GUT writes for gdmutant is now
-  `reports/gut_results`, with no `.xml`, so update any `.gitignore` line or CI step that names it.
+  `reports/gut_results`, with no `.xml`, so update any `.gitignore` line or CI step that names the
+  old file or matches `*.xml`.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
   editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
   file, and left it out of a directory run.
