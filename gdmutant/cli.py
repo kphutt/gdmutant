@@ -1910,9 +1910,9 @@ def _load_config(path: Path | None = None) -> dict[str, object] | None:
     if not path.is_file():
         return {}
     try:
-        with path.open("rb") as handle:
-            raw = tomllib.load(handle)
-    except (OSError, tomllib.TOMLDecodeError) as error:
+        # Some Windows editors start a file with a byte-order mark, which `utf-8-sig` skips.
+        raw = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         print(f"error: cannot read {path}: {error}", file=sys.stderr)
         return None
     settings: dict[str, object] = {}
