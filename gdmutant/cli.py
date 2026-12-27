@@ -1205,7 +1205,8 @@ def _self_check_size(value: str) -> int | None:
 
 
 #: The kinds of project file a test run can read: a change to one can change a verdict.
-#: Scripts, which neither a suite nor Godot rewrites, unlike scenes and resources.
+#: Scripts, which neither a suite nor Godot rewrites, unlike scenes and resources. C# tools do
+#: write some `.cs` files of their own: `_project_scripts` leaves those out.
 _PROJECT_SCRIPTS = frozenset({".gd", ".cs", ".gdshader", ".gdshaderinc"})
 
 
@@ -1229,14 +1230,25 @@ def _godot_version(godot: str, project_dir: str) -> str:
 
 def _project_scripts(project_dir: str) -> list[str]:
     """Every script under `project_dir` a resumed journal must find unchanged, leaving out hidden
-    folders such as Godot's own `.godot` cache."""
+    folders such as Godot's own `.godot` cache. A `.cs` file that a C# build or GdUnit4's C# runner
+    wrote is left out too, since the first run of the tests creates it."""
     found = []
+    generated: set[str] = set()  # folders those tools write, and every folder inside one
     for directory, folders, names in os.walk(project_dir):
         folders[:] = sorted(folder for folder in folders if not folder.startswith("."))
+        built = any(name.endswith(".csproj") for name in names)
+        generated.update(
+            os.path.join(directory, folder)
+            for folder in folders
+            if directory in generated
+            or (built and folder in {"obj", "bin"})
+            or folder.startswith("gdunit4_testadapter_v")
+        )
         found += [
             os.path.join(directory, name)
             for name in sorted(names)
             if Path(name).suffix in _PROJECT_SCRIPTS
+            and not (name.endswith(".cs") and directory in generated)
         ]
     return found
 

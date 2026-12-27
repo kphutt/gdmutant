@@ -1046,6 +1046,46 @@ def test_the_project_files_a_journal_checks_are_its_scripts(tmp_path: Path) -> N
     assert found == {"a.gd", "fx/x.gdshader", "fx/lib.gdshaderinc", "tests/BTest.cs"}
 
 
+def test_the_project_files_leave_out_the_cs_files_that_tools_write(tmp_path: Path) -> None:
+    kept = {
+        "tests/BTest.cs",
+        "tests/obj/a.gd",  # only `.cs` files are left out
+        "tests/src/bin/Tool.cs",  # no project file beside this `bin`
+        "obj/Crate.cs",
+    }
+    written = {
+        "tests/T.csproj",
+        "tests/obj/Debug/net8.0/T.AssemblyInfo.cs",
+        "tests/bin/Copied.cs",
+        "gdunit4_testadapter_v5/GdUnit4TestRunnerScene.cs",
+    }
+    for name in kept | written:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("", encoding="utf-8")
+    found = {Path(p).relative_to(tmp_path).as_posix() for p in cli._project_scripts(str(tmp_path))}
+    assert found == kept
+
+
+def test_a_run_resumes_after_its_tests_built_cs_files(tmp_path: Path) -> None:
+    path = tmp_path / "f.gd"
+    path.write_text(_SOURCE, encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "T.csproj").write_text("", encoding="utf-8")
+
+    class BuildingRunner(MarkerRunner):
+        def run(self, project_dir: str, timeout: float | None = None) -> SuiteResult:
+            built = Path(project_dir) / "tests" / "obj" / "T.GlobalUsings.g.cs"
+            built.parent.mkdir(exist_ok=True)
+            built.write_text("", encoding="utf-8")
+            return super().run(project_dir, timeout)
+
+    journal = str(tmp_path / "run.journal")
+    runner = BuildingRunner(str(path), ">=")
+    assert run_mutation(str(path), str(tmp_path), runner, resume=journal) == 0
+    assert (tmp_path / "tests" / "obj" / "T.GlobalUsings.g.cs").exists()
+    assert run_mutation(str(path), str(tmp_path), runner, resume=journal) == 0
+
+
 @pytest.mark.parametrize("name", ["test_f.gd", "FTest.cs"])
 def test_run_mutation_refuses_a_journal_once_a_test_changed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str

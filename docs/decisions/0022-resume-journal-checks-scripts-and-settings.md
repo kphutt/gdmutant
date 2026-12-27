@@ -35,7 +35,8 @@ compared, with a message that names only the two versions.
 
 - The source files being mutated: which files, and a hash of each (`sources` in the header).
 - Every other script and shader in the project, tests included, by hash (`scripts`). That means
-  files ending in `.gd`, `.gdshader` or `.gdshaderinc` (`_PROJECT_SCRIPTS` in `gdmutant/cli.py`).
+  files ending in `.gd`, `.gdshader` or `.gdshaderinc` (`_PROJECT_SCRIPTS` in `gdmutant/cli.py`),
+  and [`.cs` since 2026-12-26](#c-files-count-too).
   Folders whose names start with `.`, such as `.godot`, are skipped.
 - The settings that can change a verdict (`settings`): the runner, `--tests`, `--godot`,
   `--command`, `--timeout`, the coverage analysis settings, `--exclude-tests` and `--since`. Also
@@ -113,7 +114,13 @@ made in review:
 
 Added 2026-12-26. `_PROJECT_SCRIPTS` now holds `.cs` as well. A project can keep its tests in C#
 and mutate its GDScript. Before this, a run resumed after such a test changed kept every old
-verdict. A `.cs` file is a script by this ADR's own reason: neither a suite nor Godot rewrites it.
+verdict. A `.cs` file that a person wrote is a script by this ADR's own reason: neither a suite nor
+Godot rewrites it.
+
+C# tools write `.cs` files too, on the first run of the tests, so those are left out. They sit in an
+`obj` or `bin` folder beside a `.csproj`, or in GdUnit4's `gdunit4_testadapter_v5` folder (any
+version). Without this, a run could not be resumed after its first build.
+
 The saved baseline ([ADR-0029](0029-one-saved-baseline-for-every-slice.md)) uses the same list, so
 it now refuses that change too.
 
