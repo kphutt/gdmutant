@@ -1023,11 +1023,13 @@ def _report_path_problem(path: str | None, flag: str, *, stdout_ok: bool) -> str
             f"{flag} would write over the script {path}. "
             f"The name right after {flag} is the file it writes"
         )
-    if Path(path).is_dir():
+    if os.path.isdir(path):
         return f"{flag} needs a file name, and this is a folder: {path}"
     parent = Path(path).parent
     if not parent.exists():
         return f"{flag} directory does not exist: {parent}"
+    if not parent.is_dir():
+        return f"{flag} needs a folder to write in, and this is a file: {parent}"
     if not os.access(parent, os.W_OK):
         return f"{flag} directory is not writable: {parent}"
     return None

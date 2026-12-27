@@ -1185,14 +1185,11 @@ def test_run_mutation_unparseable_gdscript_returns_two(
 def test_run_mutation_unwritable_json_path_returns_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The mutation run succeeds, but the --json target can't be written (its parent is a file, not a
-    # dir): exit 2 with a message instead of an uncaught OSError. This is the late-write backstop —
-    # the parent *exists and is writable as a file*, so the preflight (which checks existence +
-    # writability of the parent) lets it through, and the write itself fails.
+    # The mutation run succeeds, but the --json target can't be written (no filesystem takes a name
+    # that long): exit 2 with a message instead of an uncaught OSError. This is the late-write
+    # backstop: the preflight looks at the folder, which is fine, and the write itself fails.
     path = _gd(tmp_path)
-    not_a_dir = tmp_path / "afile"
-    not_a_dir.write_text("x", encoding="utf-8")
-    bad_json = not_a_dir / "report.json"  # parent is a regular file -> write fails
+    bad_json = tmp_path / f"{'r' * 300}.json"
     rc = run_mutation(
         str(path), str(tmp_path), MarkerRunner(str(path), ">="), json_path=str(bad_json)
     )
@@ -1203,12 +1200,10 @@ def test_run_mutation_unwritable_json_path_returns_two(
 def test_run_mutation_unwritable_html_path_returns_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Same late-write backstop for --html: parent is a regular file (passes the preflight), so the
+    # Same late-write backstop for --html: the name is too long (passes the preflight), so the
     # write itself fails -> exit 2 with a clear message, not an uncaught OSError.
     path = _gd(tmp_path)
-    not_a_dir = tmp_path / "afile"
-    not_a_dir.write_text("x", encoding="utf-8")
-    bad_html = not_a_dir / "report.html"  # parent is a regular file -> write fails
+    bad_html = tmp_path / f"{'r' * 300}.html"
     rc = run_mutation(
         str(path), str(tmp_path), MarkerRunner(str(path), ">="), html_path=str(bad_html)
     )
@@ -1248,6 +1243,14 @@ def test_report_path_problem_refuses_a_script(tmp_path: Path, name: str) -> None
 def test_report_path_problem_refuses_a_folder(tmp_path: Path) -> None:
     assert _report_path_problem(str(tmp_path), "--json", stdout_ok=True) == (
         f"--json needs a file name, and this is a folder: {tmp_path}"
+    )
+
+
+def test_report_path_problem_refuses_a_file_as_the_folder(tmp_path: Path) -> None:
+    file = tmp_path / "afile"
+    file.write_text("x", encoding="utf-8")
+    assert _report_path_problem(str(file / "report.json"), "--json", stdout_ok=True) == (
+        f"--json needs a folder to write in, and this is a file: {file}"
     )
 
 

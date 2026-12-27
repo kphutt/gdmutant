@@ -1015,9 +1015,7 @@ def test_save_baseline_exits_two_on_an_unwritable_file(
 ) -> None:
     root = tmp_path / "p"
     _script_project(root)
-    not_a_dir = tmp_path / "afile"
-    not_a_dir.write_text("x", encoding="utf-8")
-    target = not_a_dir / "b.json"  # its parent is a file, so only the write itself fails
+    target = tmp_path / f"{'b' * 300}.json"  # too long a name, so only the write itself fails
     assert _cli_save(root, target) == 2
     err = capsys.readouterr().err
     assert f"\nerror: cannot write the saved baseline to {target}: " in err
