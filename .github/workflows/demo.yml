@@ -18,6 +18,7 @@ concurrency:
 jobs:
   record:
     name: Record the README demo
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -79,3 +80,118 @@ jobs:
           name: demo-gif
           path: demo.gif
           if-no-files-found: error
+
+  cases:
+    name: ${{ matrix.group }} ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [failing, saved, signals, folders, operators, idle]
+        runner: [gdunit4, gut]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.28"
+
+      - uses: chickensoft-games/setup-godot@669df51f7f4c210f0b1d58fde5dd0a1b0f031c63 # v2.5.0
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          cache: true
+
+      - name: Set up
+        run: |
+          python scripts/install_gdunit4.py
+          python scripts/install_gut.py
+          uv sync --frozen --no-dev
+
+      - name: Run the cases
+        env:
+          GROUP: ${{ matrix.group }}
+          RUNNER: ${{ matrix.runner }}
+        run: |
+          case "$GROUP" in
+            failing) .venv/bin/python measure/failing.py "$RUNNER" ;;
+            saved|signals) .venv/bin/python measure/stops.py "$GROUP" "$RUNNER" ;;
+            *) .venv/bin/python measure/verdicts.py "$GROUP" "$RUNNER" ;;
+          esac
+
+  action:
+    name: action with a space in the path
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up two projects with a space in the path
+        run: |
+          python scripts/install_gdunit4.py
+          python scripts/install_gut.py
+          mkdir "my game" "other game"
+          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/test "my game/"
+          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/gut_test "other game/"
+
+      # EXPECTED for all three: 18 mutants, 11 killed, 7 survived, as the live self-test pins.
+      - name: Empty paths, GdUnit4
+        id: empty
+        uses: ./
+        with:
+          godot-version: 4.7.2
+          project-path: my game
+          ref: ${{ github.sha }}
+
+      - name: A quoted path, GUT
+        id: quoted
+        if: always()
+        uses: ./
+        with:
+          godot-version: 4.7.2
+          project-path: ./other game/
+          paths: '"other game/turn_order.gd"'
+          runner: gut
+          tests: res://gut_test
+          args: --json second.json
+          ref: ${{ github.sha }}
+
+      - name: Empty paths, GUT, two workers
+        id: workers
+        if: always()
+        uses: ./
+        with:
+          godot-version: 4.7.2
+          project-path: other game
+          runner: gut
+          tests: res://gut_test
+          args: --jobs 2 --coverage-analysis per-file --json third.json
+          ref: ${{ github.sha }}
+
+      - name: Count the verdicts
+        if: always()
+        env:
+          FIRST: ${{ steps.empty.outputs.report-json }}
+        run: |
+          python - <<'PY'
+          import collections, json, os
+          for path in (os.environ["FIRST"], "second.json", "third.json"):
+              files = json.load(open(path, encoding="utf-8"))["files"]
+              seen = collections.Counter(m["status"] for f in files.values() for m in f["mutants"])
+              print(path, sorted(files), dict(seen))
+              assert seen["Killed"] == 11 and sum(seen.values()) == 18, seen
+          PY
+          git status --short
