@@ -1039,17 +1039,29 @@ def _resolve_jobs(raw: str) -> tuple[int | None, bool]:
 def _report_path_problem(path: str | None, flag: str, *, stdout_ok: bool) -> str | None:
     """A human message (naming `flag`) if a report `path` can't be written, else None — checked
     *before* the run so a long pass (minutes of booting Godot per mutant) never ends on an avoidable
-    write error. ``None`` (no report) is always fine; only a real file path is validated,
-    and only its parent directory (the file itself needn't exist yet). ``-`` means stdout, valid
-    only where `stdout_ok` (``--json``); for a file-only flag (``--html``) it's rejected rather than
-    written as a file literally named ``-``."""
+    write error. ``None`` (no report) is always fine; only a real file path is validated, and the
+    file itself needn't exist yet. ``-`` means stdout, valid only where `stdout_ok` (``--json``);
+    for a file-only flag (``--html``) it's rejected rather than written as a file literally named
+    ``-``. A ``.gd`` path is always refused: ``--json a.gd b.gd`` takes ``a.gd`` as the report's
+    name, and writing there would replace the reader's own script."""
     if path is None:
         return None
     if path == "-":
         return None if stdout_ok else f"{flag} needs a file path: stdout ('-') isn't supported"
+    if not path:
+        return f"{flag} needs a file name, and this one is empty"
+    if Path(path).suffix.lower() == ".gd":
+        return (
+            f"{flag} would write over the script {path}. "
+            f"The name right after {flag} is the file it writes"
+        )
+    if os.path.isdir(path):
+        return f"{flag} needs a file name, and this is a folder: {path}"
     parent = Path(path).parent
     if not parent.exists():
         return f"{flag} directory does not exist: {parent}"
+    if not parent.is_dir():
+        return f"{flag} needs a folder to write in, and this is a file: {parent}"
     if not os.access(parent, os.W_OK):
         return f"{flag} directory is not writable: {parent}"
     return None
@@ -1219,8 +1231,12 @@ def _self_check_size(value: str) -> int | None:
 
 
 #: The kinds of project file a test run can read: a change to one can change a verdict.
-#: Scripts, which neither a suite nor Godot rewrites, unlike scenes and resources.
-_PROJECT_SCRIPTS = frozenset({".gd", ".gdshader", ".gdshaderinc"})
+#: Scripts, which neither a suite nor Godot rewrites, unlike scenes and resources. C# tools do
+#: write some `.cs` files of their own: `_project_scripts` leaves those out.
+_PROJECT_SCRIPTS = frozenset({".gd", ".cs", ".gdshader", ".gdshaderinc"})
+
+#: What a .NET build puts in the folder it writes its `.cs` files to, wherever that folder is.
+_BUILD_MARKER = "project.assets.json"
 
 
 def _godot_version(godot: str, project_dir: str) -> str:
@@ -1243,14 +1259,24 @@ def _godot_version(godot: str, project_dir: str) -> str:
 
 def _project_scripts(project_dir: str) -> list[str]:
     """Every script under `project_dir` a resumed journal must find unchanged, leaving out hidden
-    folders such as Godot's own `.godot` cache."""
+    folders such as Godot's own `.godot` cache. A `.cs` file that a C# build or GdUnit4's C# runner
+    wrote is left out too, since the first run of the tests creates it."""
     found = []
+    generated: set[str] = set()  # folders those tools write, and every folder inside one
     for directory, folders, names in os.walk(project_dir):
         folders[:] = sorted(folder for folder in folders if not folder.startswith("."))
+        generated.update(
+            os.path.join(directory, folder)
+            for folder in folders
+            if directory in generated
+            or os.path.isfile(os.path.join(directory, folder, _BUILD_MARKER))
+            or folder.startswith("gdunit4_testadapter_v")
+        )
         found += [
             os.path.join(directory, name)
             for name in sorted(names)
             if Path(name).suffix in _PROJECT_SCRIPTS
+            and not (name.endswith(".cs") and directory in generated)
         ]
     return found
 
@@ -1329,7 +1355,9 @@ def save_baseline(
         if source is None:
             return 2
         sources[str(Path(source_path))] = source
-    problem = _setup_problem(project_dir, None, None, False)
+    problem = _setup_problem(project_dir, None, None, False) or _report_path_problem(
+        path, "--save-baseline", stdout_ok=False
+    )
     if problem is not None:
         print(f"error: {problem}", file=sys.stderr)
         return 2
@@ -2303,9 +2331,9 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "baseline still runs and must pass. FILE is refused (exit 2) if that baseline ran a "
         "different number of tests, or FILE was written by another gdmutant version, for "
         "different sources, with a script or shader in the project changed since (tests "
-        "included; scenes, resources and project.godot are not checked), or under different "
-        "--runner, --tests, --godot, --command, --coverage-analysis, --exclude-tests or --since "
-        "settings, or with another Godot version",
+        "included; scenes, resources, project.godot and other files are not checked), or under "
+        "different --runner, --tests, --godot, --command, --coverage-analysis, --exclude-tests or "
+        "--since settings, or with another Godot version",
     )
     run_parser.add_argument(
         "--jobs",
@@ -2373,8 +2401,9 @@ def build_parser(config: dict[str, object] | None = None) -> argparse.ArgumentPa
         "verdict for. Run the same command again after a run stops part way, and it picks up "
         "where that one stopped (the unmutated baseline still runs first). FILE is refused if "
         "it was written for different sources, a script or shader in the project has changed "
-        "since FILE was written (scenes, resources and project.godot are not checked), or a "
-        "setting that can change a verdict differs; --jobs may differ. Delete FILE to start over",
+        "since FILE was written (scenes, resources, project.godot and other files are not "
+        "checked), or a setting that can change a verdict differs; --jobs may differ. Delete FILE "
+        "to start over",
     )
     run_parser.add_argument(
         "--dry-run",
