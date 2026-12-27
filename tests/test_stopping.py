@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 import threading
@@ -152,12 +153,36 @@ def test_a_closed_terminal_does_not_change_the_exit_code(
         def write(self, text: str) -> int:
             raise gone
 
+        def flush(self) -> None:
+            raise gone
+
+        def fileno(self) -> int:
+            raise gone
+
     def stopped(argv: object) -> int:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "_main", stopped)
     monkeypatch.setattr(cli.sys, "stderr", ClosedTerminal())
     assert cli.main([]) == 128 + signal.SIGINT
+
+
+@pytest.mark.parametrize("name", ["stdout", "stderr"])
+def test_python_can_still_exit_after_the_terminal_closed(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    # Python flushes both streams as it exits, and ends with 120 when that fails.
+    def stopped(argv: object) -> int:
+        print("a line nobody reads", file=getattr(sys, name))
+        raise KeyboardInterrupt
+
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w", encoding="utf-8") as closed:
+        monkeypatch.setattr(cli, "_main", stopped)
+        monkeypatch.setattr(sys, name, closed)
+        assert cli.main([]) == 128 + signal.SIGINT
+        closed.flush()
 
 
 @pytest.mark.parametrize("number", USUAL)
