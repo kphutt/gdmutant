@@ -1296,6 +1296,48 @@ def test_run_mutation_missing_addon_returns_two_with_actionable_hint(
     assert "GdUnit4 addon was not found" in err and "--runner command" in err
 
 
+@pytest.mark.parametrize("runner_name", ["gdunit4", "gut"])
+@pytest.mark.parametrize("folders", ["scripts", "src/units"])
+def test_a_run_from_a_folder_inside_the_project_says_to_pass_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], runner_name: str, folders: str
+) -> None:
+    # `gdmutant run scripts/player.gd` with no --project starts Godot in `scripts`. The addon is
+    # installed where it belongs, so "install the addon" would send the user the wrong way.
+    (tmp_path / "project.godot").write_text("", encoding="utf-8")
+    inside = tmp_path / folders
+    inside.mkdir(parents=True)
+    runner = NoReportRunner() if runner_name == "gdunit4" else GutNoReportRunner()
+    assert run_mutation(str(_gd(inside)), str(inside), runner) == 2
+    assert capsys.readouterr().err.endswith(
+        f"error: {inside} is not a Godot project, so your tests did not run.\n"
+        f'  The project is above it. Pass --project "{tmp_path.resolve()}".\n'
+    )
+
+
+def test_a_project_inside_another_project_still_gets_the_addon_hint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inner = tmp_path / "demo"
+    inner.mkdir()
+    for folder in (tmp_path, inner):
+        (folder / "project.godot").write_text("", encoding="utf-8")
+    assert run_mutation(str(_gd(inner)), str(inner), NoReportRunner()) == 2
+    err = capsys.readouterr().err
+    assert "GdUnit4 addon was not found" in err and "--project" not in err
+
+
+def test_the_hint_names_the_nearest_project_above(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    demo = tmp_path / "demo"
+    inside = demo / "scripts"
+    inside.mkdir(parents=True)
+    for folder in (tmp_path, demo):
+        (folder / "project.godot").write_text("", encoding="utf-8")
+    assert run_mutation(str(_gd(inside)), str(inside), NoReportRunner()) == 2
+    assert f'Pass --project "{demo.resolve()}".' in capsys.readouterr().err
+
+
 def test_run_mutation_no_report_with_addon_present_is_generic_baseline_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3324,7 +3366,7 @@ def test_main_since_no_changes_emits_the_job_summary_when_asked(
     assert data["files"][Path(path).as_posix()]["mutants"] == []
     written = summary.read_text(encoding="utf-8")
     assert "gdmutant: mutation report" in written
-    assert "No surviving mutants" in written
+    assert written.endswith("\n\nThis run had no mutants to test.\n")
 
 
 def test_main_since_no_changes_without_the_flag_writes_no_job_summary(

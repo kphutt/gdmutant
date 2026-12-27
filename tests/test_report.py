@@ -773,8 +773,34 @@ def test_job_summary_lists_an_invalid_mutant_with_its_reason_above_the_closing_l
     assert "- `sub/f.gd:4:1` · statement_deletion · `var x = 1 -> pass`\n" in md
     assert "\n  `Parse Error: unused`\n" in md
     assert "1 invalid" in md
-    assert md.index("### Invalid (1)") < md.index("No surviving mutants.")
-    assert md.endswith("they caught.\n")
+    closing = "\n\nNo test judged any mutant, so this run says nothing about your tests.\n"
+    assert md.index("### Invalid (1)") < md.index(closing)
+    assert md.endswith(closing)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.INVALID, Verdict.IGNORED])
+def test_job_summary_claims_nothing_was_caught_when_no_test_judged_a_mutant(
+    verdict: Verdict,
+) -> None:
+    unjudged = replace(_invalid(1, None), verdict=verdict)
+    md = job_summary_markdown(MutationRun((unjudged,)))
+    assert "No test judged any mutant" in md and "they caught" not in md
+
+
+def test_job_summary_says_no_test_reaches_the_code_when_that_is_why_none_was_caught() -> None:
+    invalid = _invalid(1, None)
+    unreached = replace(invalid, verdict=Verdict.NO_COVERAGE)
+    md = job_summary_markdown(MutationRun((invalid, unreached)))
+    closing = "\n\nYour tests caught no mutant: no test reaches the lines listed above.\n"
+    assert md.endswith(closing)
+    assert md.index("### No coverage (1)") < md.index(closing)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.KILLED, Verdict.TIMEOUT])
+def test_job_summary_says_all_caught_once_a_test_judged_one(verdict: Verdict) -> None:
+    unjudged = _invalid(1, None)
+    md = job_summary_markdown(MutationRun((unjudged, replace(unjudged, verdict=verdict))))
+    assert md.endswith("Every mutant your tests could catch, they caught.\n")
 
 
 def test_job_summary_lists_invalid_mutants_above_the_survivors() -> None:
@@ -830,7 +856,7 @@ def test_job_summary_sets_the_more_invalid_line_off_the_list_with_blank_lines(
     assert lines[at + 2] == (
         "### Surviving mutants (1)"
         if survivors
-        else "No surviving mutants. Every mutant your tests could catch, they caught."
+        else "No test judged any mutant, so this run says nothing about your tests."
     )
 
 
