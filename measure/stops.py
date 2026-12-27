@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
-import pty
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from pathlib import Path
 
 from failing import CLIMB, CLIMB_TESTS, GOOD, MIXED, SCORE
 from lib import (
+    STOPPED,
+    WINDOWS,
     WORK,
     Verdicts,
     argv,
@@ -83,14 +86,14 @@ def saved(runner: str, modes: tuple[str, ...] = ("off", "per-file")) -> None:
             parts |= got
         same("slices against reference", parts, ref, loose=True)
 
-        case(f"4d stop and resume, coverage {mode}", "SIGTERM part way, then the rest; as in 7a")
+        case(f"4d stop and resume, coverage {mode}", "stopped part way, then the rest; as in 7a")
         for jobs in ("1", "2"):
             journal = WORK / f"stop-{mode}-{jobs}.journal"
             journal.unlink(missing_ok=True)
             more = [*load, "--jobs", jobs, "--resume", str(journal)]
             before = {f: (where / f).read_bytes() for f in both}
             code = stopped(where, runner, both, more, Lines(journal, 7))
-            check(f"jobs {jobs}: exit 143", code == 143, code)
+            check(f"jobs {jobs}: exit {STOPPED}", code == STOPPED, code)
             check("sources put back", before == {f: (where / f).read_bytes() for f in both})
             kept = journal.read_text(encoding="utf-8").splitlines()
             note(f"      {len(kept)} journal lines, the last: {kept[-1][:200]}")
@@ -120,6 +123,8 @@ class Lines:
 
 def stopped(where, runner, targets, more, ready, sig=signal.SIGTERM, times=1) -> int:
     """Start a run, send `sig` once `ready()` holds, and give its exit code."""
+    if WINDOWS:
+        return keyed(where, runner, targets, more, ready, "break", times)
     log = WORK / "stopped.log"
     with log.open("wb") as out:
         process = subprocess.Popen(
@@ -140,6 +145,45 @@ def stopped(where, runner, targets, more, ready, sig=signal.SIGTERM, times=1) ->
             code = process.wait()
     if early is not None:
         note(f"      it had already ended with {early}")
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-4:]:
+        note("      > " + line[:300])
+    return code
+
+
+def keyed(where, runner, targets, more, ready, key, times=1) -> int:
+    """Windows: start a run in a console of its own, press Ctrl-C or Ctrl-Break in that console
+    once `ready()` holds, and give the run's exit code."""
+    log, go, ended = (WORK / f"keyed.{end}" for end in ("log", "go", "ended"))
+    go.unlink(missing_ok=True)
+    ended.unlink(missing_ok=True)
+    plan = {
+        "argv": argv(where, runner, targets, *more),
+        "cwd": str(where),
+        "log": str(log),
+        "go": str(go),
+        "ended": str(ended),
+        "key": key,
+        "times": times,
+    }
+    (WORK / "keyed.json").write_text(json.dumps(plan), encoding="utf-8")
+    script = str(Path(__file__).with_name("console.py"))
+    helper = subprocess.Popen(
+        [sys.executable, script, str(WORK / "keyed.json")],
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+    )
+    deadline = time.monotonic() + 300
+    while not ready() and helper.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pressed = time.monotonic()
+    go.write_text("go", encoding="utf-8")
+    try:
+        helper.wait(timeout=90)
+    except subprocess.TimeoutExpired:
+        check("stops within 90s", False)
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(helper.pid)], capture_output=True)
+    took = time.monotonic() - pressed
+    code = int(ended.read_text(encoding="utf-8")) if ended.exists() else -1
+    note(f"      ended with {code}, {took:.1f}s after the key")
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-4:]:
         note("      > " + line[:300])
     return code
@@ -199,6 +243,8 @@ def signals(runner: str) -> None:
     clean_after("coverage run")
 
     case("7e the terminal closes", "the kernel's SIGHUP: source restored, tests stopped")
+    import pty  # not on Windows
+
     pid, master = pty.fork()
     if pid == 0:
         os.chdir(where)
@@ -229,6 +275,8 @@ def signals(runner: str) -> None:
     check("nohup: exit 0 and a report", code == 0 and report.exists(), code)
     clean_after("nohup")
 
+    if shutil.which("timeout") is None:
+        return
     case("7g the timeout command", "exit 124 from `timeout`, source restored")
     command = ["timeout", "15", *argv(where, runner, ["score.gd"])]
     code = subprocess.run(command, cwd=where, capture_output=True).returncode

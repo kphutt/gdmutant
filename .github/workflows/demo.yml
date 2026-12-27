@@ -82,14 +82,31 @@ jobs:
           if-no-files-found: error
 
   cases:
-    name: ${{ matrix.group }} ${{ matrix.runner }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.group }} ${{ matrix.runner }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        group: [names]
-        runner: [gdunit4]
+        include:
+          - { os: windows-2025, group: failing, runner: gdunit4 }
+          - { os: windows-2025, group: failing, runner: gut }
+          - { os: windows-2025, group: saved per-file, runner: gdunit4 }
+          - { os: windows-2025, group: saved per-file, runner: gut }
+          - { os: windows-2025, group: folders, runner: gdunit4 }
+          - { os: windows-2025, group: folders, runner: gut }
+          - { os: windows-2025, group: console, runner: gdunit4 }
+          - { os: windows-2025, group: console, runner: gut }
+          - { os: windows-2025, group: paths, runner: gdunit4 }
+          - { os: windows-2025, group: paths, runner: gut }
+          - { os: ubuntu-24.04, group: combos, runner: gdunit4 }
+          - { os: ubuntu-24.04, group: combos, runner: gut }
+          - { os: ubuntu-24.04, group: rows, runner: gdunit4 }
+          - { os: ubuntu-24.04, group: rows, runner: gut }
+          - { os: macos-15, group: failing, runner: gdunit4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,22 +132,39 @@ jobs:
           python scripts/install_gut.py
           uv sync --frozen --no-dev
 
+      # The `godot` on PATH has no .exe there, so name the program itself.
+      - name: Name Godot on Windows
+        if: runner.os == 'Windows'
+        run: echo "CHECK_GODOT=$(cygpath -w "$HOME/godot/Godot_v4.7.2-stable_win64.exe")" >> "$GITHUB_ENV"
+
       - name: Run the cases
         env:
           GROUP: ${{ matrix.group }}
           RUNNER: ${{ matrix.runner }}
         run: |
+          python=.venv/bin/python
+          if [ -d .venv/Scripts ]; then python=.venv/Scripts/python.exe; fi
           case "$GROUP" in
-            names) .venv/bin/python measure/failing.py "$RUNNER" names ;;
-            *) .venv/bin/python measure/stops.py saved "$RUNNER" "${GROUP#saved }" ;;
+            failing) "$python" measure/failing.py "$RUNNER" ;;
+            names) "$python" measure/failing.py "$RUNNER" names ;;
+            folders) "$python" measure/verdicts.py folders "$RUNNER" ;;
+            saved*) "$python" measure/stops.py saved "$RUNNER" "${GROUP#saved }" ;;
+            *) "$python" measure/more.py "$GROUP" "$RUNNER" ;;
           esac
 
   action:
-    name: action with a space in the path
-    if: false # passed in the first run
-    runs-on: ubuntu-24.04
+    name: action with since ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
     steps:
+      # Shallow, as checkout does by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -139,59 +173,84 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up two projects with a space in the path
+      - name: Commit a project in a folder with a space, then a change to it
         run: |
           python scripts/install_gdunit4.py
-          python scripts/install_gut.py
-          mkdir "my game" "other game"
+          mkdir "my game"
           cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/test "my game/"
-          cp -r corpus/project.godot corpus/turn_order.gd corpus/addons corpus/gut_test "other game/"
+          python - <<'PY'
+          import pathlib, subprocess
+          target = pathlib.Path("my game/turn_order.gd")
+          final = target.read_bytes()
+          lines = final.splitlines(keepends=True)
+          at = [i for i, x in enumerate(lines) if x.startswith(b"\t") and b" > " in x or b" < " in x]
+          assert at, "no line to change"
+          print("changed line:", at[0] + 1, lines[at[0]])
+          before = list(lines)
+          before[at[0]] = before[at[0]].rstrip() + b"  # before\n"
+          git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+          for text in (b"".join(before), final):
+              target.write_bytes(text)
+              subprocess.run([*git, "add", "--", "my game/turn_order.gd"], check=True)
+              subprocess.run([*git, "commit", "-q", "-m", "step"], check=True)
+          pathlib.Path("line.txt").write_text(str(at[0] + 1))
+          PY
 
-      # EXPECTED for all three: 18 mutants, 11 killed, 7 survived, as the live self-test pins.
-      - name: Empty paths, GdUnit4
-        id: empty
+      # EXPECTED: only the changed line's mutants, with the verdicts of a full run.
+      - name: One changed line
+        id: one
+        continue-on-error: true
         uses: ./
         with:
           godot-version: 4.7.2
           project-path: my game
+          since: HEAD~1
+          args: --json one.json
           ref: ${{ github.sha }}
 
-      - name: A quoted path, GUT
-        id: quoted
-        if: always()
+      # EXPECTED: succeeds, and says there was nothing to mutate.
+      - name: Nothing changed
+        id: none
+        continue-on-error: true
         uses: ./
         with:
           godot-version: 4.7.2
-          project-path: ./other game/
-          paths: '"other game/turn_order.gd"'
-          runner: gut
-          tests: res://gut_test
-          args: --json second.json
+          project-path: my game
+          since: HEAD
           ref: ${{ github.sha }}
 
-      - name: Empty paths, GUT, two workers
-        id: workers
-        if: always()
+      # EXPECTED: fails, and the message leads to fetch-depth.
+      - name: A ref the shallow checkout lacks
+        id: missing
+        continue-on-error: true
         uses: ./
         with:
           godot-version: 4.7.2
-          project-path: other game
-          runner: gut
-          tests: res://gut_test
-          args: --jobs 2 --coverage-analysis per-file --json third.json
+          project-path: my game
+          since: origin/main
           ref: ${{ github.sha }}
 
-      - name: Count the verdicts
+      - name: Compare
         if: always()
         env:
-          FIRST: ${{ steps.empty.outputs.report-json }}
+          SEEN: one ${{ steps.one.outcome }}, none ${{ steps.none.outcome }}, missing ${{ steps.missing.outcome }}
+          REPORT: ${{ steps.none.outputs.report-json }}
         run: |
+          echo "$SEEN"
+          godot="$HOME/godot/Godot_v4.7.2-stable_win64.exe"
+          if [ -e "$godot" ]; then godot="$(cygpath -w "$godot")"; else godot=godot; fi
+          gdmutant run "my game" --project "my game" --runner gdunit4 --godot "$godot" --json full.json --progress none || true
           python - <<'PY'
-          import collections, json, os
-          for path in (os.environ["FIRST"], "second.json", "third.json"):
+          import json, os, pathlib
+          def load(path):
+              if not path or not os.path.exists(path):
+                  return None
               files = json.load(open(path, encoding="utf-8"))["files"]
-              seen = collections.Counter(m["status"] for f in files.values() for m in f["mutants"])
-              print(path, sorted(files), dict(seen))
-              assert seen["Killed"] == 11 and sum(seen.values()) == 18, seen
+              return {(n, m["location"]["start"]["line"], m["location"]["start"]["column"], m["replacement"]): m["status"]
+                      for n, f in files.items() for m in f["mutants"]}
+          line = int(pathlib.Path("line.txt").read_text())
+          full, one, none = load("full.json"), load("one.json"), load(os.environ["REPORT"])
+          print("full", full and len(full), "one", one, "none", none)
+          assert one and one == {k: v for k, v in full.items() if k[1] == line}, "the changed line"
+          assert os.environ["SEEN"] == "one success, none success, missing failure"
           PY
-          git status --short

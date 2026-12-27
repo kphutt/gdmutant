@@ -71,11 +71,12 @@ def folders(runner: str) -> None:
     app = "[application]\n\n"
     named = 'config/custom_user_dir_name="{}"\n'
     nested = "Studio One/Shared D"
+    tag = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
     shapes = {
         "SharedA": ("", {"override.cfg": app + ON + named.format("SharedA")}),
         "SharedB": (
             ON + named.format("Plain"),
-            {"override.cfg": app + 'config/custom_user_dir_name.linux="SharedB"\n'},
+            {"override.cfg": app + f'config/custom_user_dir_name.{tag}="SharedB"\n'},
         ),
         "SharedC": (
             'config/project_settings_override="res://extra.cfg"\n',

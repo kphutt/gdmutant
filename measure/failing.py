@@ -144,6 +144,7 @@ def failing(runner: str) -> None:
         ["--coverage-analysis", "all"],
         ["--shard", "1/2"],
         ["--save-baseline", str(WORK / "x.json")],
+        ["--load-baseline", str(WORK / "x.json")],
     ):
         code, out, _, _ = run(red, runner, ["score.gd"], FLAG, *more)
         check(f"{more[0]} refused with exit 2", code == 2 and "cannot be combined" in out, code)

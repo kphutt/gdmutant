@@ -14,9 +14,20 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 WORK = Path(tempfile.gettempdir()) / "unreleased-check"
-GODOT = shutil.which("godot") or "godot"
-DATA = Path.home() / ".local" / "share"
+WINDOWS = sys.platform == "win32"
+#: On Windows the `godot` the setup step puts on PATH has no .exe, so the workflow names it.
+NAMED = os.environ.get("CHECK_GODOT")
+GODOT = NAMED or shutil.which("godot") or "godot"
+if WINDOWS:
+    DATA = Path(os.environ["APPDATA"])
+elif sys.platform == "darwin":
+    DATA = Path.home() / "Library" / "Application Support"
+else:
+    DATA = Path.home() / ".local" / "share"
+#: What a stopped run ends with: Ctrl-Break on Windows, SIGTERM elsewhere.
+STOPPED = 149 if WINDOWS else 143
 FAILED: list[str] = []
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # only here, not in gdmutant
 
 Verdicts = dict[tuple[str, int, int, str, str], tuple[str, str]]
 
@@ -91,6 +102,7 @@ def git(where: Path, *args: str) -> None:
 def argv(where: Path, runner: str, targets: list[str], *more: str) -> list[str]:
     paths = [str(where / t) for t in targets]
     base = [sys.executable, "-m", "gdmutant.cli", "run", *paths, "--project", str(where)]
+    base += ["--godot", NAMED] if NAMED else []
     return [*base, "--runner", runner, "--tests", "res://test", "--progress", "plain", *more]
 
 
@@ -164,6 +176,10 @@ def count(found: Verdicts) -> dict[str, int]:
 
 def godots() -> list[str]:
     """Every Godot process alive now."""
+    if WINDOWS:
+        table = ["tasklist", "/NH", "/FO", "CSV"]
+        out = subprocess.run(table, capture_output=True, text=True, errors="replace").stdout
+        return [x for x in out.splitlines() if x.lower().startswith('"godot')]
     out = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
     # Not gdmutant itself, whose own command line may name Godot too.
     return [x for x in out.splitlines() if "--headless" in x and "gdmutant.cli" not in x]
