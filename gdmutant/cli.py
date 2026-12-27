@@ -2425,24 +2425,26 @@ def _force_utf8(stream: object) -> None:
 
 _MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])/(.*)$")
 
+#: One word of a Windows ``--command``: a word in single quotes, or a run of plain characters and
+#: double-quoted stretches (``--path="C:/My Game"``). A single quote inside a word is just a
+#: character, as in ``D:\\Games\\O'Brien``.
+_WINDOWS_WORD_RE = re.compile(r"""'([^']*)'|(?!')((?:"[^"]*"|[^\s"])+)(?=\s|$)""")
+
 
 def _split_command(command: str) -> list[str]:
     """Split a ``--command`` string into an argv list, honouring the host OS's path syntax.
 
     Default ``shlex.split`` runs in POSIX mode, where a backslash is an *escape* — so on Windows an
     unquoted native path like ``C:\\Godot\\godot.exe`` loses its separators (``C:Godotgodot.exe``)
-    and the runner is "not found" (a known path parsing bug). On Windows we lex in non-POSIX
-    mode instead, which keeps backslashes literal — matching what a user naturally types and how
-    `CreateProcess` reads an argv. Unbalanced quotes still raise ``ValueError`` in either mode, so
-    the caller's clean exit-2 for that case is unaffected.
+    and the runner is "not found" (a known path parsing bug). On Windows a backslash is kept as it
+    is, and double quotes work anywhere in a word, as they do when Windows itself reads the line.
+    ``shlex``'s non-POSIX mode does only the first half: it split ``--path="C:/My Game"`` at the
+    space and left the quotes in. Unbalanced quotes raise ``ValueError`` on every host, so the
+    caller's clean exit-2 for that case is the same.
 
-    Two Windows fix-ups follow, because the host runs the command via `CreateProcess` (never a
-    shell), so only Windows-resolvable tokens work:
-    - Non-POSIX mode leaves a token's surrounding quotes in place (POSIX mode strips them), so a
-      quoted path with spaces (``"C:\\Program Files\\Godot\\godot.exe"``) would keep literal quotes
-      and fail to resolve — strip one matched outer pair.
-    - An MSYS/Git-Bash drive path (``/c/Godot/godot.exe``, common when invoking from Git Bash) is
-      not resolvable by `CreateProcess`; rewrite it to Windows form (``C:\\Godot\\godot.exe``).
+    An MSYS/Git-Bash drive path (``/c/Godot/godot.exe``, common when invoking from Git Bash) is
+    then rewritten to Windows form (``C:\\Godot\\godot.exe``), because the host runs the command via
+    `CreateProcess` (never a shell), which cannot resolve it.
 
     A dedicated Windows lexer (``mslex``/``oslex``) is deliberately *not* used: it solves only the
     lexing half, not the MSYS path rewrite, so it wouldn't remove this helper — and it would add a
@@ -2450,12 +2452,21 @@ def _split_command(command: str) -> list[str]:
     """
     if os.name != "nt":
         return shlex.split(command)
-    return [_normalize_windows_token(token) for token in shlex.split(command, posix=False)]
+    words: list[str] = []
+    rest = command.strip()
+    while rest:
+        match = _WINDOWS_WORD_RE.match(rest)
+        if match is None:
+            raise ValueError("No closing quotation")
+        single_quoted, plain = match.groups()
+        words.append(
+            _windows_drive_path(plain.replace('"', "") if single_quoted is None else single_quoted)
+        )
+        rest = rest[match.end() :].lstrip()
+    return words
 
 
-def _normalize_windows_token(token: str) -> str:
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "'\"":
-        token = token[1:-1]
+def _windows_drive_path(token: str) -> str:
     drive = _MSYS_DRIVE_RE.match(token)
     if drive:
         token = f"{drive.group(1).upper()}:\\" + drive.group(2).replace("/", "\\")
