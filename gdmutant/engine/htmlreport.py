@@ -736,13 +736,15 @@ code,pre,.code,.mono{font-family:var(--mono)}
   line-height:20px;background:var(--accent-soft)}
 .caret-row .ln{border-right:1px solid var(--border)}
 .caret-row .car{position:relative;padding-left:12px;white-space:pre;color:var(--accent)}
+/* The code before the token, drawn but not shown: it sets how far right the two spans sit. */
+.caret-row .lead{visibility:hidden}
 /* No margin offset: the triangle glyph is centred inside its own 1ch advance, so putting its left
    edge on the character cell's left edge already centres it under the token. */
 .caret-row .tri{position:absolute;top:-1px;font-size:13px;line-height:20px}
-/* MUST stay at the code's 13px: `left` is in `ch`, and `ch` resolves against the element's OWN
-   font-size. At 11.5px its `ch` is narrower than the code grid's, so the text crept left by an
-   amount that grew with the column. The smaller text lives in a nested span instead. */
-.caret-row .say{position:absolute;top:0;font-size:13px;color:var(--text-muted);white-space:nowrap}
+/* The margin is the gap after the triangle. MUST stay at the code's 13px, because `ch` resolves
+   against the element's OWN font-size. The smaller text lives in a nested span instead. */
+.caret-row .say{position:absolute;top:0;margin-left:2ch;font-size:13px;
+  color:var(--text-muted);white-space:nowrap}
 .caret-row .say i{font-style:normal;font-size:11.5px;line-height:20px;display:inline-block}
 .caret-row .say em{font-style:normal;color:var(--text-muted);letter-spacing:.06em;font-size:11px}
 .row.active{background:var(--accent-soft)}
@@ -1297,14 +1299,15 @@ function paintSelection(){
     // whose angles disagree shows that here rather than flattening it.
     const lines = sel.angles.map(a =>
       `${esc(a.change)} &middot; <em>${esc(a.tag)}</em>`).join('<br>');
+    const lead = Array.from(file().lines[sel.line - 1]).slice(0, sel.col - 1).join('');
     caretEl = document.createElement('div');
     caretEl.className = 'caret-row';
     caretEl.style.height = (sel.angles.length * 20) + 'px';
     caretEl.innerHTML = `<div class="ln"></div><div class="car">`
-      + `<span class="tri" style="left:calc(12px + ${sel.col - 1}ch)">&#9650;</span>`
-      // Anchored to the token's START, the same origin as the triangle, so the gap between them
-      // is a constant 2ch. Anchoring to `colEnd` made the gap grow with token length.
-      + `<span class="say" style="left:calc(12px + ${sel.col + 1}ch)"><i>${lines}</i></span>`
+      // The hidden text before the token puts both spans at the token's START. Counting columns in
+      // `ch` put them too far left after an emoji, which is drawn wider than one column.
+      + `<span class="lead">${esc(lead)}</span><span class="tri">&#9650;</span>`
+      + `<span class="say"><i>${lines}</i></span>`
       + `</div>`;
     row.after(caretEl);
     if (NARROW.matches) {

@@ -90,9 +90,12 @@ function openTab(file, hash) {
   }
 
   // The source pane hands back a fresh row for whatever line the selection asks about, and no
-  // mark elements. What the page painted there is read back as text, by `marks` and `code`.
+  // mark elements. What the page painted there is read back as text, by `marks` and `code`. The
+  // row keeps the last thing put after it, which is the caret row.
   const src = byId('#src');
-  src.querySelector = sel => (sel.startsWith('.row[data-line=') ? stub() : null);
+  let caret = null;
+  src.querySelector = sel => (sel.startsWith('.row[data-line=')
+    ? Object.assign(stub(), { after: el => { caret = el; } }) : null);
   src.querySelectorAll = () => [];
 
   // The page's own `application/json` block, so what the download button reads back is what the
@@ -223,6 +226,8 @@ function openTab(file, hash) {
     marks: () => [...byId('#src').innerHTML.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(m => m[1]),
     code: () => [...byId('#src').innerHTML.matchAll(/<div class="code">(.*?)<\/div>/g)]
       .map(m => m[1].replace(/<[^>]*>/g, '')),
+    // The hidden text that places the triangle under the selected mark.
+    caretLead: () => caret.innerHTML.match(/<span class="lead">([^<]*)<\/span><span class="tri">/)[1],
     clickMark: ids => hit(target('.mark', { ids })),
     clickRef: fid => hit(target('.refbtn', { ref: fid })),
     clickTheme: () => byId('#theme').onclick(),
@@ -537,6 +542,8 @@ out.noCoverageSort = { initial: ncSort.rows(), initialCounts: ncSort.svCounts() 
 const emoji = openTab(EMOJI, '');
 emoji.clickChip('[data-filter]', 'all');
 out.emoji = { marks: emoji.marks(), code: emoji.code() };
+emoji.press('ArrowRight');
+out.emoji.lead = emoji.caretLead();
 
 // ---- the JSON download -------------------------------------------------------------------------
 
