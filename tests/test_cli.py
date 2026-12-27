@@ -3330,7 +3330,7 @@ def test_main_since_no_changes_emits_the_job_summary_when_asked(
     assert data["files"][Path(path).as_posix()]["mutants"] == []
     written = summary.read_text(encoding="utf-8")
     assert "gdmutant: mutation report" in written
-    assert "No surviving mutants" in written
+    assert written.endswith("\n\nThis run had no mutants to test.\n")
 
 
 def test_main_since_no_changes_without_the_flag_writes_no_job_summary(
