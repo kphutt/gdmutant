@@ -1326,6 +1326,18 @@ def test_a_project_inside_another_project_still_gets_the_addon_hint(
     assert "GdUnit4 addon was not found" in err and "--project" not in err
 
 
+def test_the_hint_names_the_nearest_project_above(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    demo = tmp_path / "demo"
+    inside = demo / "scripts"
+    inside.mkdir(parents=True)
+    for folder in (tmp_path, demo):
+        (folder / "project.godot").write_text("", encoding="utf-8")
+    assert run_mutation(str(_gd(inside)), str(inside), NoReportRunner()) == 2
+    assert f'Pass --project "{demo.resolve()}".' in capsys.readouterr().err
+
+
 def test_run_mutation_no_report_with_addon_present_is_generic_baseline_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
