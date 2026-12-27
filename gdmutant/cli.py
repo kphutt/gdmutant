@@ -452,6 +452,16 @@ _GDUNIT_ADDON_REL = Path("addons") / "gdUnit4"
 _GUT_ADDON_REL = Path("addons") / "gut"
 
 
+def _project_above(folder: str) -> Path | None:
+    """The nearest Godot project that holds `folder`, or None when `folder` is a project itself or
+    is in none. A run without ``--project`` starts Godot in the source file's own folder, which is
+    often a folder *inside* the project (`_default_project_dir`)."""
+    here = resolved(folder)
+    if (here / "project.godot").is_file():
+        return None
+    return next((up for up in here.parents if (up / "project.godot").is_file()), None)
+
+
 def _addon_hint(
     error: BaselineFailed,
     project_dir: str,
@@ -476,6 +486,12 @@ def _addon_hint(
         return None
     if (Path(project_dir) / addon_rel).is_dir():
         return None  # addon is present — some other framework/Godot failure, not a setup problem
+    project = _project_above(project_dir)
+    if project is not None:
+        return (
+            f"error: {project_dir} is not a Godot project, so your tests did not run.\n"
+            f'  The project is above it. Pass --project "{project}".'
+        )
     return (
         f"error: the {framework} addon was not found in the project: {addon_rel}/ is missing "
         f"under {project_dir}.\n"
