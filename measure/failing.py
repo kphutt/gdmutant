@@ -259,17 +259,21 @@ def names(runner: str) -> None:
     plain = {"test_add": "same(Limits.add(1), 6)"}
     red = {"test_no": "same(1, 2)"}
     head = "class Held:\n    var value: int\n\n    func _init(v: int) -> void:\n        value = v\n"
+    # GdUnit4 names an inline row by its source text (that passed in the second run), and a row a
+    # function or member gives by str() of its values (GdUnitTestDiscoverer.gd, line 160). So the
+    # third shape should lose its rows (a caught mutant reads as survived); the second only if
+    # object ids differ between two runs; the fourth should read as error, "missing".
     shapes = {
-        "fixed rows": ("[[10, false], [11, true]]", "same(Limits.over(v), want)"),
-        "object rows": (
+        "function, fixed rows": ("[[10, false], [11, true]]", "same(Limits.over(v), want)"),
+        "function, object rows": (
             "[[Held.new(10), false], [Held.new(11), true]]",
             "same(Limits.over(v.value), want)",
         ),
-        "rows that differ each run": (
+        "function, rows that differ each run": (
             "[[[10, Time.get_ticks_usec()], false], [[11, Time.get_ticks_usec()], true]]",
             "same(Limits.over(v[0]), want)",
         ),
-        "rows read from the mutated file": (
+        "function, rows read from the mutated file": (
             "[[Limits.top, false], [Limits.top + 1, true]]",
             "same(Limits.over(v), want)",
         ),
@@ -280,12 +284,13 @@ def names(runner: str) -> None:
             "with a red test and the option, every verdict as without the red test; a caught "
             "mutant may read as error, never as survived",
         )
-        tests = {sig.format(rows).replace(", seed := 1", ""): body, **plain}
-        files = {"limits.gd": LIMITS, "test/test_a.gd": suite(runner, tests, head)}
+        maker = f"\n\nstatic func rows() -> Array:\n    return {rows}\n"
+        call = sig.format("rows()").replace(", seed := 1", "")
+        tests = {call: body, **plain}
+        files = {"limits.gd": LIMITS, "test/test_a.gd": suite(runner, tests, head + maker)}
         clean = project(f"names-{index}", runner, files)
-        both = project(
-            f"names-red-{index}", runner, {**files, "test/test_b.gd": suite(runner, red)}
-        )
+        bad = suite(runner, {**red, call: "same(1, 2)"}, head + maker)
+        both = project(f"names-red-{index}", runner, {**files, "test/test_b.gd": bad})
         _, _, ref, _ = run(clean, runner, ["limits.gd"], quiet=True)
         table(ref)
         _, _, on, data = run(both, runner, ["limits.gd"], FLAG)
