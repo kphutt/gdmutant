@@ -49,8 +49,10 @@ All notable changes to gdmutant are recorded here. The format follows
   `color.ui=always`, an external diff tool or a file marked as binary hid them, so the run said
   nothing had changed, tested nothing and exited 0.
 - `# gdmutant: ignored in tests` no longer hides every mutant on its line. Only the exact word
-  `ignore` does, and a `[` after it has to be closed. gdmutant now warns about an ignore comment that
-  has a common misspelling or sits on a line of its own. Warnings about these comments name the file.
+  `ignore` does, and a `[` after it has to be closed. A dash or an underscore right after the word,
+  as in `ignore-- reason`, needs a space before it now. gdmutant now warns about an ignore comment
+  that has a common misspelling or sits on a line of its own. Warnings about these comments name the
+  file.
 - gdmutant now stops when your suite skips every test. Before, it ran on and listed every mutant as a
   survivor, though no test had checked anything. Tests that need a window can skip themselves this
   way, because gdmutant runs Godot without one.
@@ -81,7 +83,8 @@ All notable changes to gdmutant are recorded here. The format follows
 - When you leave out `--project` and name a script in a folder inside your project, gdmutant now
   tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
-  Before, every run stopped with `GUT wrote no report`.
+  Before, every run stopped with `GUT wrote no report`. The report GUT writes for gdmutant is now
+  `reports/gut_results`, with no `.xml`, so update any `.gitignore` line or CI step that names it.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
   editors write that mark. Before, gdmutant stopped with "not valid GDScript" when you named the
   file, and left it out of a directory run.
