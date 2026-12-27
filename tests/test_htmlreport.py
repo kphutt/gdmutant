@@ -511,6 +511,16 @@ def test_the_enclosing_function_is_named() -> None:
     assert view.files[0].findings[0].func == "ties_favor_earlier"
 
 
+def test_a_line_outside_every_function_names_none() -> None:
+    view = report_view(
+        _report(
+            "func a():\n\tpass\nclass Inner:\n\tvar speed = 3\n",
+            [_mutant(4, 14, 15, "numeric", "4", "Survived")],
+        )
+    )
+    assert view.files[0].findings[0].func == ""
+
+
 def test_a_mutant_off_the_end_of_the_source_does_not_crash_the_view() -> None:
     view = report_view(_report("return 0\n", [_mutant(99, 1, 2, "numeric", "1", "Survived")]))
     assert view.files[0].findings[0].line == 99

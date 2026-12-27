@@ -51,7 +51,12 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from gdmutant.engine.explain import DOC_BASE_URL, _display_col, context_section
+from gdmutant.engine.explain import (
+    DOC_BASE_URL,
+    _display_col,
+    _enclosing_func,
+    context_section,
+)
 from gdmutant.engine.paths import resolved
 from gdmutant.engine.survivor_reference import SURVIVOR_REFERENCE
 
@@ -289,20 +294,6 @@ def _adjust_col(line: str, column: int) -> int:
     return _display_col(line[: column - 1]) + 1
 
 
-def _enclosing_func(lines: list[str], line_no: int) -> str:
-    """The name of the ``func`` enclosing 1-based `line_no`, or ``""``.
-
-    Kept as its own scan rather than reusing `explain._enclosing_func`: that one reads the *raw*
-    source lines, while the view holds tab-expanded copies, and it returns ``None`` where the view
-    wants a plain empty string.
-    """
-    for i in range(min(line_no, len(lines)) - 1, -1, -1):
-        match = re.match(r"\s*(?:static\s+)?func\s+(\w+)", lines[i])
-        if match:
-            return match.group(1)
-    return ""
-
-
 def _narrative(mutant: dict[str, Any]) -> tuple[str, str, str]:
     """A survivor's ``(gap, risk, start)`` copy, read back out of the report's own fields.
 
@@ -365,7 +356,7 @@ def _findings(
                 col=col,
                 colEnd=col_end,
                 op=operator,
-                func=_enclosing_func(lines, line_no),
+                func=_enclosing_func(lines, line_no) or "",
                 # The *raw* lines and the report's own (raw) start column, so the shared rule
                 # sees exactly what the console saw — the tab-expanded copies the page draws would
                 # shift every column past a tab.

@@ -163,6 +163,98 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
     assert _enclosing_func(["func f(x = g()):", "\ty"], 1) == "f"
 
 
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # After a function, but not in it.
+        (["func a():", "\tpass", "var top := 1"], None),
+        (["func a():", "\tpass", "class Inner:", "\tvar speed := 3"], None),
+        (["func a():", "\tpass", "enum E {", "\tONE = 1"], None),
+        (["func a():", "\tpass", "const C := [", "\t1"], None),
+        (["func a():", "\tpass", "static var s := [", "\t1"], None),
+        (["func a():", "\tpass", "@export var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "static var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@export_range(0, 9) var hp:", "\tget:", "\t\treturn 1"], None),
+        (["class I:", "\tfunc b():", "\t\tpass", "\tvar hp:", "\t\tget:", "\t\t\tpass"], None),
+        # In a function, however the lines between them are laid out.
+        (["func a():", "\tif x:", "\t\treturn 1"], "a"),
+        (["func a():", "\tvar f := func(x):", "\t\treturn x > 1"], "a"),
+        (["func a():", "\tvar xs := [", "\t\t1"], "a"),
+        (["func a(", "\t\tx,", "\t\ty", "):", "\treturn x"], "a"),
+        (["func a(", "\t\tx = 1"], "a"),
+        (["func a():", "\tx = 1", "", "# a note", "\treturn x"], "a"),
+        (["func a():", "\tif x:", "", "\t\treturn x"], "a"),
+        (["class I:", "\tfunc b():", "\t\tif x:", " # a note", "\t\t\treturn x"], "b"),
+        (["static  func  a():", "\treturn 1"], "a"),
+        (["func a():", "    return 1"], "a"),
+        # A method of an inner class, not the function above the class.
+        (["func a():", "\tpass", "class I:", "\tfunc b():", "\t\treturn 1"], "b"),
+        (["class I:", "\tfunc b():", "\t\tpass", "func a():", "\treturn 1"], "a"),
+        (["class I:", "\tfunc b():", "\t\tpass", "\tvar speed := 3"], None),
+        # Annotations on the function's own line.
+        (["func a():", "\tpass", '@rpc("any_peer") func b():', "\treturn 1"], "b"),
+        (["func a():", "\tpass", "@tool @x static func b(): return 1"], "b"),
+        (["func a():", "\tpass", "@x(f(1)) func b():", "\treturn 1"], "b"),
+        (["func a():", "\tpass", "@x(", "\t1", ") func b():", "\treturn 1"], "b"),
+        # Annotations whose arguments hold brackets or line breaks.
+        (["func a():", "\tpass", "@x(0, f(9)) var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@x(f(g(9))) var hp := 1:", "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", '@x("A (1)") var hp := 1:', "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", '@x("A)") var hp := 1:', "\tset(v):", "\t\thp = v"], None),
+        (["func a():", "\tpass", "@x(", "\t0,", "\t10"], None),
+        # A line that goes on with the statement above, whatever its own indentation.
+        (["func a():", '\tvar q = """', "hello %d", '""" % (x + 1)'], "a"),
+        (["func a():", '\tvar q = """', "var speed = 1", '"""', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '''", "var speed = 1", "'''", "\treturn x"], "a"),
+        (["func a():", '\tvar q = """', '\\""" "', "var s = 1", '"""', "\treturn x"], "a"),
+        (["func a():", '\tvar q = "', "var speed = 1", '"', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '", "var speed = 1", "'", "\treturn x"], "a"),
+        (["func a():", '\tvar q = "\\"', "var speed = 1", '"', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '\\'", "var speed = 1", "'", "\treturn x"], "a"),
+        (["func a():", "\treturn x > 1 \\", "and x < 5"], "a"),
+        (["func a():\r", "\treturn x > 1 \\\r", "and x < 5\r"], "a"),
+        (["func a():", "\tvar q = [", "1, {", "2: (", "3"], "a"),
+        (["func a():", "\tvar q = {", "1: 2"], "a"),
+        (["func a():", "\tvar q = (", "1"], "a"),
+        (["func a():", "\tvar q = {1: [", "2],", "3: 4"], "a"),
+        (["func a():", '\tvar q = """one \\', 'two ("""', "var top := 1"], None),
+        (["func a():", "\tvar q = [(1), {}]", "var top := 1"], None),
+        (["func a():", "\tvar q = '''", "it's", "var s = 1", "'''", "\treturn x"], "a"),
+        # A string ends at its own closing quote, not at an escaped one or a later string's.
+        (["func a():", '\tvar q = "[\\""', "var top := 1"], None),
+        (["func a():", "\tvar q = '[\\''", "var top := 1"], None),
+        (["func a():", "\tvar q = '''a'[\\''''", "var top := 1"], None),
+        (["func a():", '\tvar q = """', '\\"""', "var s = 1", '"""', "\treturn x"], "a"),
+        (["func a():", "\tvar q = '''", "\\'''", "var s = 1", "'''", "\treturn x"], "a"),
+        (["func a():", '\tvar q = """x"""', 'var top := """y"""'], None),
+        (["func a():", "\tvar q = '''x'''", "var top := '''y'''"], None),
+        # Any escape in a string is part of it, and so is a line break after a backslash.
+        (["func a():", '\tvar q = "\\n["', "var top := 1"], None),
+        (["func a():", "\tvar q = '\\n['", "var top := 1"], None),
+        (["func a():", '\tvar q = """\\n"["""', "var top := 1"], None),
+        (["func a():", "\tvar q = '''\\n'['''", "var top := 1"], None),
+        (["func a():", '\tvar q = "one \\', '["', "var top := 1"], None),
+        (["func a():", "\tvar q = 'one \\", "['", "var top := 1"], None),
+        # A quote or a bracket in a comment opens nothing, and one in a string closes nothing.
+        (["func a():", "\tpass # don't (", "var top := 1"], None),
+        (["func a():", '\tvar q = [")",', "1"], "a"),
+    ],
+)
+def test_enclosing_func_follows_the_indentation(lines: list[str], expected: str | None) -> None:
+    assert _enclosing_func(lines, len(lines)) == expected
+
+
+def test_enclosing_func_counts_every_line_of_a_statement() -> None:
+    lines = ["func a():", "\tvar q = [", "\t\t1,", "\t]", "\treturn 1", "func b():", "\tpass"]
+    assert [_enclosing_func(lines, n) for n in range(1, 8)] == ["a"] * 5 + ["b"] * 2
+
+
+@pytest.mark.parametrize("line_no", [-1, 0, 3])
+def test_enclosing_func_of_a_line_the_file_does_not_have(line_no: int) -> None:
+    assert _enclosing_func(["func a():", "\treturn 1"], line_no) is None
+
+
 def test_block_handles_empty_text() -> None:
     # A slot with empty text still renders its label line and nothing else (the ``or [""]`` guard).
     assert _block("gap", "") == ["  " + "gap".ljust(7)]

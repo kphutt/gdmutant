@@ -126,10 +126,25 @@ ENUM_SECTION = "enum-member"
 _ASSERT_CALL_RE = re.compile(r"(?<![\w.])assert\s*\(")
 #: An `enum` declaration opening. Anchored at the start of the line, so a string or a comment
 #: mentioning "enum" cannot match. The language the explainer knows is `assert`, `enum`,
-#: `_enclosing_func`'s `func`, the quote and comment syntax `_scan_line` reads, and the keywords
-#: `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything else it says is
-#: derived from the mutant alone.
+#: `_enclosing_func`'s declarations, the quote and comment syntax `_scan_line` reads, and the
+#: keywords `_operands` reads (`_EDGE`, `_EDGE_RE`, `_DOUBT` and `_DOUBT_RE`). Everything
+#: else it says is derived from the mutant alone.
 _ENUM_START_RE = re.compile(r"^\s*enum\b")
+#: Annotations in front of a declaration on its own line, as in `@rpc("any_peer") func`.
+#: Their arguments may hold one call or pair of brackets of their own.
+_ANNOTATIONS = r"\s*(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?)*"
+#: A named function's opening line, and the name.
+_FUNC_RE = re.compile(_ANNOTATIONS + r"(?:static\s+)?func\s+(\w+)")
+#: A blank line or a comment. GDScript gives its indentation no meaning.
+_NOT_CODE_RE = re.compile(r"\s*(?:#|$)")
+#: What decides where a statement ends: a string (any of them may go on over several lines), a
+#: comment, a bracket, a line break after a ``\\``, and any other line break.
+_LAYOUT_RE = re.compile(
+    r'''"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\])*"'''
+    r"""|'''(?:\\.|[^\\])*?'''|'(?:\\.|[^'\\])*'"""
+    r"|#[^\n]*|[()\[\]{}]|\\\r?\n|\n",
+    re.DOTALL,
+)
 
 _ASSERT_EXPLAIN = (
     "This mutant sits inside an `assert`, and your tests pass either way. A weakened assertion "
@@ -512,13 +527,53 @@ def _display_col(prefix: str, tabsize: int = 4) -> int:
     return col
 
 
+def _indent(line: str) -> int:
+    """How many characters of indentation `line` starts with."""
+    return len(line) - len(line.lstrip())
+
+
+def _statements(text: str) -> list[tuple[int, str]]:
+    """`text` as statements, each with the 0-based line it starts on.
+
+    A line that begins inside a string or brackets, or after a ``\\``, is part of the statement
+    above it: its indentation means nothing. A blank line or a comment is a statement too."""
+    found: list[tuple[int, str]] = []
+    line = start = depth = 0
+    for token in _LAYOUT_RE.finditer(text):
+        if token.group() in "([{":
+            depth += 1
+        elif token.group() in ")]}":
+            depth -= 1
+        elif token.group() == "\n" and depth == 0:
+            statement = text[start : token.start()]
+            found.append((line, statement))
+            line += statement.count("\n") + 1
+            start = token.end()
+    found.append((line, text[start:]))
+    return found
+
+
 def _enclosing_func(lines: list[str], line_no: int) -> str | None:
-    """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any."""
-    for i in range(min(line_no, len(lines)) - 1, -1, -1):
-        stripped = lines[i].strip()
-        for kw in ("func ", "static func "):
-            if stripped.startswith(kw):
-                return stripped[len(kw) :].split("(", 1)[0].strip() or None
+    """The name of the ``func`` (or ``static func``) enclosing 1-based `line_no`, if any.
+
+    A ``func`` above the line encloses it only when it is indented less than the line's statement,
+    and less than every statement in between that the line is nested in. So a field of an inner
+    class, or a property's getter, is not put in the function that happens to sit above it."""
+    if not 0 < line_no <= len(lines):
+        return None
+    above = [text for first, text in _statements("\n".join(lines)) if first < line_no]
+    own = above.pop()
+    match = _FUNC_RE.match(own)
+    if match:
+        return match.group(1)
+    limit = _indent(own)
+    for statement in reversed(above):
+        if _indent(statement) >= limit or _NOT_CODE_RE.match(statement):
+            continue
+        match = _FUNC_RE.match(statement)
+        if match:
+            return match.group(1)
+        limit = _indent(statement)
     return None
 
 
