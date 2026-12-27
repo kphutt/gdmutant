@@ -1023,6 +1023,17 @@ def test_save_baseline_exits_two_on_an_unwritable_file(
     assert f"\nerror: cannot write the saved baseline to {target}: " in err
 
 
+def test_save_baseline_refuses_stdout_before_the_baseline_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "p"
+    _script_project(root)
+    assert _cli_save(root, Path("-")) == 2
+    assert capsys.readouterr().err == (
+        "error: --save-baseline needs a file path: stdout ('-') isn't supported\n"
+    )
+
+
 def test_save_baseline_never_writes_over_a_script(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
