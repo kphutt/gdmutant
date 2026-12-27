@@ -3658,7 +3658,7 @@ def _run_one(
 
 def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, str | None]:
     """A mutant's verdict from one run, judged per test against a red baseline, in the order of
-    docs/decisions/0032. A known-failing test, or one the baseline never named, changes nothing."""
+    docs/decisions/0032. A known-failing test changes nothing."""
     if result.cases_unreadable:
         return Verdict.ERROR, "the report cannot be read per test"
     outcomes = dict(result.cases)
@@ -3669,6 +3669,12 @@ def _per_test_verdict(result: SuiteResult, known: KnownTests) -> tuple[Verdict, 
             )
     if any(outcomes[triple] == FAILING for triple in known.passing):
         return Verdict.KILLED, None
+    failing = {triple for triple, outcome in outcomes.items() if outcome == FAILING}
+    if unknown := sorted(failing - known.failing):
+        # The mutant may have caused it, so surviving would be a guess.
+        return Verdict.ERROR, (
+            "a failing test neither passed nor failed in the baseline: " + " :: ".join(unknown[0])
+        )
     for key, count in sorted(result.unnamed.items()):
         # Any other number, not only a larger one: a known-failing test that now passes can take
         # away as many as a hook adds (docs/decisions/0032).

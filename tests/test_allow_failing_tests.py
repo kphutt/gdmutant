@@ -701,6 +701,13 @@ T_PASS = "res://test/a/SuiteA.gd :: SuiteA :: t_pass"
             f"a test that passed in the baseline is missing or skipped: {T_PASS}",
         ),
         ("timeout", "timed out, and a known-failing test may be the one that hung"),
+        (
+            xml(("t_pass", "pass"), ("t_known", "fail"), ("z", "fail"), ("new", "fail")),
+            "a failing test neither passed nor failed in the baseline: "
+            "res://test/a/SuiteA.gd :: SuiteA :: new",
+        ),
+        (xml(("t_pass", "pass"), ("t_known", "fail"), ("new", "pass"), ("n", "skip")), None),
+        (xml(("t_pass", "fail"), ("t_known", "fail"), ("new", "fail")), None),
     ],
 )
 def test_each_verdict_gives_its_reason(tmp_path: Path, on_mutant: str, why: str | None) -> None:
@@ -878,6 +885,11 @@ def test_the_parser_records_each_case_and_leaves_them_out_of_equality() -> None:
     )
     assert replace(result, cases=()) == result
     assert SuiteResult(tests=1, failures=0, errors=0, skipped=0).cases == ()
+
+
+def test_the_parser_asks_the_runner_for_each_tests_name() -> None:
+    result = parse_junit_xml(xml(("a", "pass"), ("b", "fail")), test_of=str.upper)
+    assert [triple[2] for triple, _ in result.cases] == ["A", "B"]
 
 
 def test_a_test_with_no_name_at_all_cannot_be_told_apart() -> None:
