@@ -215,6 +215,10 @@ def test_enclosing_func_handles_static_func_and_none() -> None:
         (["func a():", "\treturn x > 1 \\", "and x < 5"], "a"),
         (["func a():\r", "\treturn x > 1 \\\r", "and x < 5\r"], "a"),
         (["func a():", "\tvar q = [", "1, {", "2: (", "3"], "a"),
+        (["func a():", "\tvar q = {", "1: 2"], "a"),
+        (["func a():", "\tvar q = (", "1"], "a"),
+        (["func a():", "\tvar q = {1: [", "2],", "3: 4"], "a"),
+        (["func a():", '\tvar q = """one \\', 'two ("""', "var top := 1"], None),
         (["func a():", "\tvar q = [(1), {}]", "var top := 1"], None),
         (["func a():", "\tvar q = '''", "it's", "var s = 1", "'''", "\treturn x"], "a"),
         # A string ends at its own closing quote, not at an escaped one or a later string's.
