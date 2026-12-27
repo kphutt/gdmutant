@@ -1169,10 +1169,14 @@ function paintSource(){
     });
     groups.sort((x, y) => x.a - y.a);
 
+    // The columns count whole characters, as Python does. A plain `text.slice` counts an emoji as
+    // two, so every mark after one on its line would sit too far left.
+    const chars = Array.from(text);
+    const cut = (from, to) => esc(chars.slice(from, to).join(''));
     let body = '', pos = 0;
     groups.forEach(g => {
       if (g.a < pos) return;                      // pathological overlap: skip, never corrupt text
-      body += esc(text.slice(pos, g.a));
+      body += cut(pos, g.a);
       const cls = g.fs.some(isSv) ? 'sv' : (g.fs.every(x => x.cls === 'kd') ? 'kd' : 'ot');
       const tip = g.fs.map(x => x.op + ': '
         + x.angles.map(a => a.change + ' (' + a.tag + ')').join(', ')).join(' | ');
@@ -1199,10 +1203,10 @@ function paintSource(){
       body += `<button type="button" class="mark ${cls}${g.fs.length > 1 ? ' multi' : ''}"`
            +  ` data-ids="${g.fs.map(x => x.fid).join(',')}" data-n="${g.fs.length}"`
            +  ` aria-pressed="false" title="${esc(tip)}${esc(many)}">`
-           +  (esc(text.slice(g.a, g.b)) || '&nbsp;') + `</button>`;
+           +  (cut(g.a, g.b) || '&nbsp;') + `</button>`;
       pos = g.b;
     });
-    body += esc(text.slice(pos));
+    body += cut(pos);
 
     out += `<div class="row" data-line="${n}">`
         +  `<div class="ln${here.length ? ' hit' : ''}">${n}</div>`

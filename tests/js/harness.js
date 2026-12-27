@@ -7,8 +7,8 @@
 // looked up by selector and cached, so a value written through `$('#pos')` is still there when the
 // assertion reads it back.
 //
-// Usage: node harness.js <page> <multi-file> <unscored> <nocov> <nocov-sort>  ->  one JSON line
-// of observations.
+// Usage: node harness.js <page> <multi-file> <unscored> <nocov> <nocov-sort> <emoji>  ->
+// one JSON line of observations.
 
 const fs = require('fs');
 const vm = require('vm');
@@ -90,7 +90,7 @@ function openTab(file, hash) {
   }
 
   // The source pane hands back a fresh row for whatever line the selection asks about, and no
-  // marks (mark painting is cosmetic; nothing under test reads it back).
+  // mark elements. What the page painted there is read back as text, by `marks` and `code`.
   const src = byId('#src');
   src.querySelector = sel => (sel.startsWith('.row[data-line=') ? stub() : null);
   src.querySelectorAll = () => [];
@@ -219,6 +219,10 @@ function openTab(file, hash) {
     // The `data-file` each drawn row carries. A sort reorders the rows; it must NOT renumber them,
     // because that number is the only thing telling a click which file it opened.
     rowIds: () => [...byId('#filelist').innerHTML.matchAll(/data-file="(\d+)"/g)].map(m => m[1]),
+    // The characters each mark covers, and each row's whole text, in the order they were painted.
+    marks: () => [...byId('#src').innerHTML.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(m => m[1]),
+    code: () => [...byId('#src').innerHTML.matchAll(/<div class="code">(.*?)<\/div>/g)]
+      .map(m => m[1].replace(/<[^>]*>/g, '')),
     clickMark: ids => hit(target('.mark', { ids })),
     clickRef: fid => hit(target('.refbtn', { ref: fid })),
     clickTheme: () => byId('#theme').onclick(),
@@ -267,6 +271,7 @@ const MULTI = process.argv[3];     // a two-file report, for the index rows and 
 const UNSCORED = process.argv[4];  // a report holding an ignored, an invalid and an errored mutant
 const NOCOV = process.argv[5];     // a report holding only killed and no-coverage mutants
 const NOCOV_SORT = process.argv[6];  // two files where survived-only and undetected order disagree
+const EMOJI = process.argv[7];  // marks before and after emoji on one line
 const KEYS = JSON.parse(process.env.HARNESS_KEYS || '[]');
 
 const out = { load: null, forward: [], backward: [], filters: {} };
@@ -526,6 +531,12 @@ out.sort.openedFirstDrawn = sortTab.hash();
 // to agree rather than showing a bare 0 while the score reports something well short of 100%.
 const ncSort = openTab(NOCOV_SORT, '');
 out.noCoverageSort = { initial: ncSort.rows(), initialCounts: ncSort.svCounts() };
+
+// ---- marks on a line with emoji ----------------------------------------------------------------
+
+const emoji = openTab(EMOJI, '');
+emoji.clickChip('[data-filter]', 'all');
+out.emoji = { marks: emoji.marks(), code: emoji.code() };
 
 // ---- the JSON download -------------------------------------------------------------------------
 

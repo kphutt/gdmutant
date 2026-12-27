@@ -58,6 +58,8 @@ All notable changes to gdmutant are recorded here. The format follows
   that folder, so tests that write files there could break each other. A name set in `override.cfg`,
   in the file that `config/project_settings_override` names, or below a project description with a
   line that starts with `[`, had the same effect.
+- The HTML report now marks the right characters on a line that has an emoji before the change.
+  Before, the marks after the emoji sat too far left.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows
