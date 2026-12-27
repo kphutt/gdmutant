@@ -1246,6 +1246,13 @@ def test_report_path_problem_refuses_a_folder(tmp_path: Path) -> None:
     )
 
 
+def test_report_path_problem_refuses_an_empty_name() -> None:
+    # `--json "$OUT"` with OUT unset. `Path("")` is the current folder, so nothing else refuses it.
+    assert _report_path_problem("", "--json", stdout_ok=True) == (
+        "--json needs a file name, and this one is empty"
+    )
+
+
 def test_report_path_problem_refuses_a_file_as_the_folder(tmp_path: Path) -> None:
     file = tmp_path / "afile"
     file.write_text("x", encoding="utf-8")

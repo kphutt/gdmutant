@@ -1018,6 +1018,8 @@ def _report_path_problem(path: str | None, flag: str, *, stdout_ok: bool) -> str
         return None
     if path == "-":
         return None if stdout_ok else f"{flag} needs a file path: stdout ('-') isn't supported"
+    if not path:
+        return f"{flag} needs a file name, and this one is empty"
     if Path(path).suffix.lower() == ".gd":
         return (
             f"{flag} would write over the script {path}. "
