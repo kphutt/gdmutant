@@ -8,8 +8,9 @@ created: 2026-12-11
 
 ## Status
 Accepted, and built with the changes in the
-[2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning). It amends FG-3.3 for
-the two JUnit runners, behind an opt-in. Without the opt-in nothing changes.
+[2026-12-24 amendment](#amendment-2026-12-24-two-unmutated-runs-and-a-warning) and the
+[2026-12-27 amendment](#amendment-2026-12-27-rows-whose-names-change-and-failures-no-list-covers).
+It amends FG-3.3 for the two JUnit runners, behind an opt-in. Without the opt-in nothing changes.
 
 ## Context
 
@@ -187,3 +188,19 @@ against the old ones. So is a journal with mutant verdicts and no such line, or 
   failures at baseline, and the journal's `baseline-tests` line holds the counts.
 - The job summary lists the left-out tests and gives the same warning as the console. Both
   summaries list the errored mutants with their reasons, because this option makes errors common.
+
+## Amendment 2026-12-27: rows whose names change, and failures no list covers
+
+Under the rules above, GdUnit4 rows built by a function could turn a caught mutant into `SURVIVED`.
+GdUnit4 names such a row `test_rows:0 (<values>)`, and an object's printed value holds an id that
+changes on every run. So the row was in neither baseline set, and its failure was ignored.
+
+- The GdUnit4 runner now keeps only the test's name and the row's number, `test_rows:0`. That part is
+  the same on every run in [4.5.0](https://github.com/godot-gdunit-labs/gdUnit4/blob/v4.5.0/addons/gdUnit4/src/core/parse/GdUnitTestParameterSetResolver.gd#L134)
+  and in [6.2.3](https://github.com/godot-gdunit-labs/gdUnit4/blob/v6.2.3/addons/gdUnit4/src/core/discovery/GdUnitTestCase.gd#L122).
+  A mutant that changes a row's values no longer makes that row look missing.
+- A failing test in neither baseline set now makes the mutant `ERROR` when no baseline-passing test
+  failed, right after step 3. It was left out before. The mutant may have caused that failure, so
+  `SURVIVED` would be a guess.
+- Cost accepted: if a test that fails has a new name on every run, no mutant can be `SURVIVED`.
+  Those mutants are `ERROR`, and the reason names the test.
