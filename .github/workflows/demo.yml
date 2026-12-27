@@ -92,11 +92,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, group: held, runner: gdunit4 }
-          - { os: windows-2025, group: held, runner: gut }
-          - { os: windows-2025, group: combos, runner: gdunit4 }
-          - { os: windows-2025, group: combos, runner: gut }
-          - { os: ubuntu-24.04, group: held, runner: gut }
+          - { os: ubuntu-24.04, group: litter, runner: gdunit4 }
+          - { os: ubuntu-24.04, group: litter, runner: gut }
+          - { os: windows-2025, group: litter, runner: gut }
           - { os: ubuntu-24.04, group: since, runner: gdunit4 }
           - { os: windows-2025, group: since, runner: gut }
     steps:
@@ -249,6 +247,7 @@ jobs:
           PY
 
   other-action:
+    if: false # done
     name: action, ${{ matrix.what }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

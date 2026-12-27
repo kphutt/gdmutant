@@ -145,6 +145,30 @@ def held(runner: str) -> None:
             check("nothing left behind", not leftovers(), leftovers())
 
 
+def litter(runner: str) -> None:
+    """Stop two workers at many moments. EXPECTED: no temporary folder is ever left behind."""
+    where = project("litter", runner, {"score.gd": SCORE, "test/test_a.gd": suite(runner, GOOD)})
+    known: set[str] = set(leftovers())
+    left = {1: 0, 5: 0}
+    for index in range(50):
+        times = (1, 5)[index % 2]
+        ready = stops_after(6 + index * 0.13)
+        more = ["--jobs", "2"]
+        if WINDOWS:
+            stops.keyed(where, runner, ["score.gd"], more, ready, "c", times)
+        else:
+            stops.stopped(where, runner, ["score.gd"], more, ready, signal.SIGINT, times, 0.03)
+        new = [x for x in leftovers() if x not in known]
+        known.update(new)
+        for folder in new:
+            left[times] += 1
+            inside = [p.relative_to(folder).as_posix() for p in Path(folder).rglob("*")]
+            note(f"    LEFT after {times} at {index}: {folder}: {len(inside)}: {inside[:12]}")
+            note(f"      Godot now: {godots()}")
+    case("5 fifty stops with two workers", "nothing left behind")
+    check("nothing left", not any(left.values()), left)
+
+
 def since(runner: str) -> None:
     where = project("since", runner, {"score.gd": SCORE, "test/test_a.gd": suite(runner, GOOD)})
     git(where, "init", "-q")
@@ -170,7 +194,7 @@ def since(runner: str) -> None:
     case("4 --since, --shard, a saved map, then merge-reports", "equals the unsharded --since run")
     saved = WORK / "since-map.json"
     saved.unlink(missing_ok=True)
-    run(where, runner, ["score.gd"], *cover, "--save-baseline", str(saved), quiet=True)
+    run(where, runner, ["score.gd"], *back, *cover, "--save-baseline", str(saved), quiet=True)
     parts = []
     for k in ("1/3", "2/3", "3/3"):
         more = [*back, *cover, "--shard", k, "--load-baseline", str(saved)]
@@ -498,6 +522,7 @@ if __name__ == "__main__":
         "combos": combos,
         "rows": rows,
         "held": held,
+        "litter": litter,
         "since": since,
     }
     groups[sys.argv[1]](sys.argv[2])
