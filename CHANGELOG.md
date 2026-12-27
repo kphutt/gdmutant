@@ -59,7 +59,7 @@ All notable changes to gdmutant are recorded here. The format follows
   in the file that `config/project_settings_override` names, or below a project description with a
   line that starts with `[`, had the same effect.
 - The GitHub job summary no longer says your tests caught every mutant when no test judged one.
-  That happened when there was nothing to mutate, or when no test reached any of the mutants.
+  That happened when a run had no mutants, or when no test reached any of them.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows

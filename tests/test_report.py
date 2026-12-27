@@ -778,13 +778,22 @@ def test_job_summary_lists_an_invalid_mutant_with_its_reason_above_the_closing_l
     assert md.endswith(closing)
 
 
-@pytest.mark.parametrize("verdict", [Verdict.INVALID, Verdict.NO_COVERAGE, Verdict.IGNORED])
+@pytest.mark.parametrize("verdict", [Verdict.INVALID, Verdict.IGNORED])
 def test_job_summary_claims_nothing_was_caught_when_no_test_judged_a_mutant(
     verdict: Verdict,
 ) -> None:
     unjudged = replace(_invalid(1, None), verdict=verdict)
     md = job_summary_markdown(MutationRun((unjudged,)))
     assert "No test judged any mutant" in md and "they caught" not in md
+
+
+def test_job_summary_says_no_test_reaches_the_code_when_that_is_why_none_was_caught() -> None:
+    invalid = _invalid(1, None)
+    unreached = replace(invalid, verdict=Verdict.NO_COVERAGE)
+    md = job_summary_markdown(MutationRun((invalid, unreached)))
+    closing = "\n\nYour tests caught no mutant: no test reaches the lines listed above.\n"
+    assert md.endswith(closing)
+    assert md.index("### No coverage (1)") < md.index(closing)
 
 
 @pytest.mark.parametrize("verdict", [Verdict.KILLED, Verdict.TIMEOUT])

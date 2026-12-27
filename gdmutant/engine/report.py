@@ -765,9 +765,11 @@ def job_summary_markdown(
     out += _error_markdown(run)
     if not run.survivors:
         if not run.outcomes:
-            out.append("There was nothing to mutate.")
+            out.append("This run had no mutants to test.")
         elif run.errors:
             out.append("No surviving mutants, but some ended as errors, so no test judged those.")
+        elif not run.detected and run.no_coverage:
+            out.append("Your tests caught no mutant: no test reaches the lines listed above.")
         elif not run.detected:
             out.append("No test judged any mutant, so this run says nothing about your tests.")
         else:
