@@ -27,6 +27,9 @@ All notable changes to gdmutant are recorded here. The format follows
 - Logic written with symbols is now mutated like the words: `&&` against `||`, and a dropped `!`.
   Before, gdmutant made no mutants for them and did not say so. Code that uses them gets more
   mutants, so its score can change.
+- Statements inside a property's `set` and `get` blocks are now deleted too, like those in a
+  function. Before, gdmutant made no such mutants for them and did not say so. Code that uses them
+  gets more mutants, so its score can change.
 - When your tests fail before any mutant is made, the error now names the test files that failed.
   Before, a GdUnit4 or GUT run said only that the suite failed.
 - The summary and the GitHub job summary now list the mutants that ended as `error`, each with its
@@ -61,6 +64,10 @@ All notable changes to gdmutant are recorded here. The format follows
   that folder, so tests that write files there could break each other. A name set in `override.cfg`,
   in the file that `config/project_settings_override` names, or below a project description with a
   line that starts with `[`, had the same effect.
+- The GitHub job summary no longer says your tests caught every mutant when no test judged one.
+  That happened when a run had no mutants, or when no test reached any of them.
+- When you leave out `--project` and name a script in a folder inside your project, gdmutant now
+  tells you which `--project` to pass. Before, it said that the GdUnit4 or GUT addon was missing.
 - With GUT, gdmutant now runs a project whose `res://.gutconfig.json` sets `junit_xml_timestamp`.
   Before, every run stopped with `GUT wrote no report`.
 - A script that starts with a byte-order mark now gets mutated, as Godot runs it too. Some Windows

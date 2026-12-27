@@ -68,3 +68,16 @@ precedent: tree-aware suppression of a known-broken mutant class, in the conserv
 Decision reached via a structured design-review method on the design fork (grounded against the real
 corpus, runners, and Godot). Independent follow-up: harden the corpus harness to `quit()` on a load
 error so a *future* broken script fails fast rather than hanging (a CommandRunner-adoption gotcha).
+
+## Addition: property accessors (2026-12-26)
+
+A property's accessor blocks are function scopes too. The first version left them out, so no
+statement in them was ever deleted, and nothing said so.
+
+A getter has no type of its own. Godot gives it the property's type
+([`gdscript_analyzer.cpp`](https://github.com/godotengine/godot/blob/4.7-stable/modules/gdscript/gdscript_analyzer.cpp#L1419-L1423)),
+and an inferred type (`var hp := 3`) counts like a written one. So the guard above reads a getter as
+typed when its property is. A setter returns nothing, so its returns can always go.
+
+The live check covers both, and also checks that Godot refuses a getter of inferred type
+that has lost its only `return`.

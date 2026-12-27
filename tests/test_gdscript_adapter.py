@@ -258,6 +258,65 @@ def test_statement_deletion_skips_a_typed_lambdas_sole_return() -> None:
     # The enclosing `-> void` function requires no return value, so its own body is unaffected here.
 
 
+def _property(declaration: str) -> str:
+    """A property whose setter and getter each hold a guarded ``return`` and a last statement."""
+    return (
+        f"{declaration}:\n"
+        "\tset(value):\n"
+        "\t\tif value < 0:\n"
+        "\t\t\treturn\n"
+        "\t\t_hp = value\n"
+        "\tget:\n"
+        "\t\tif _off:\n"
+        "\t\t\treturn 0\n"
+        "\t\treturn _hp\n"
+    )
+
+
+def test_statement_deletion_covers_the_bodies_of_a_property_with_no_type() -> None:
+    # The same code in `set_hp()` and `get_hp()` gives these four, so a property must too.
+    for declaration in ("var hp", "var hp = 3", "static var hp = 3"):
+        assert set(_stmt_deletions(_property(declaration))) == {
+            (4, "return"),
+            (5, "_hp = value"),
+            (8, "return 0"),
+            (9, "return _hp"),
+        }, declaration
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "var hp: int",
+        "var hp: int = 3",
+        "var hp := 3",
+        "static var hp: int = 3",
+        "@export var hp: int",
+    ],
+)
+def test_statement_deletion_keeps_the_last_return_of_a_typed_getter(declaration: str) -> None:
+    # Godot gives the getter the property's type, inferred or written, so without its last `return`
+    # the script does not load. The setter returns nothing, so its own `return` can still go.
+    assert set(_stmt_deletions(_property(declaration))) == {
+        (4, "return"),
+        (5, "_hp = value"),
+        (8, "return 0"),
+    }
+
+
+def test_statement_deletion_skips_a_typed_getter_with_no_last_return() -> None:
+    src = "var hp: int:\n\tget:\n\t\tif _off:\n\t\t\treturn 0\n\t\telse:\n\t\t\treturn 1\n"
+    assert not _stmt_deletions(src)
+
+
+def test_statement_deletion_reads_each_propertys_own_type() -> None:
+    # One typed and one untyped property, inside a class, so the wrong neighbour's type would show.
+    src = (
+        "class Unit:\n\tvar a: int:\n\t\tget:\n\t\t\treturn 1\n\tvar b:\n\t\tget:\n\t\t\treturn 2\n"
+    )
+    assert set(_stmt_deletions(src)) == {(7, "return 2")}
+
+
 def test_statement_deletion_skips_a_typed_lambda_return_with_no_backstop() -> None:
     # A typed lambda whose body ends in an if/else (no guaranteed fall-through return) must skip
     # both branch returns, mirroring the typed-function no-backstop case.
@@ -852,6 +911,12 @@ def test_a_property_with_no_initializer_is_left_alone() -> None:
         "\t\t\tpass\n"
     )
     assert any(s.token == ">" for s in find_sites(src))
+
+
+def test_a_property_with_no_initializer_does_not_end_the_search() -> None:
+    # The dead `4` comes after a property that has no initial value, and is still skipped.
+    src = "var a:\n\tget:\n\t\treturn 5\nvar b = 4:\n\tget:\n\t\treturn 6\n"
+    assert [site.token for site in find_sites(src)] == ["5", "6"]
 
 
 def test_property_accessor_bodies_are_still_mutated() -> None:

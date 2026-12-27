@@ -348,8 +348,7 @@ def _inline_properties(node: Tree[Token]) -> Iterator[tuple[Tree[Token], Tree[To
         assert isinstance(statement, Tree)  # pragma: no cover — grammar: always a class_var_stmt
         declaration = statement.children[0]
         assert isinstance(declaration, Tree)  # pragma: no cover — grammar: always a class_var_*
-        if declaration.data in _INITIALIZED_CLASS_VAR_NODES:
-            yield declaration, following  # anything else declares no initial value to skip
+        yield declaration, following
 
 
 def _dead_property_initializers(tree: Tree[Token]) -> set[tuple[int | None, int | None]]:
@@ -378,6 +377,8 @@ def _dead_property_initializers(tree: Tree[Token]) -> set[tuple[int | None, int 
     skip: set[tuple[int | None, int | None]] = set()
     for parent in tree.iter_subtrees():
         for declaration, body in _inline_properties(parent):
+            if declaration.data not in _INITIALIZED_CLASS_VAR_NODES:
+                continue  # no initial value to skip
             name = declaration.children[0]  # every `class_var_*` rule opens with the NAME token
             assert isinstance(name, Token)  # pragma: no cover — grammar: always a NAME
             (initializer,) = [
@@ -511,7 +512,9 @@ def _mark_ignored(mutant: Mutant, directives: dict[int, _IgnoreDirective]) -> Mu
 # (calls, assignments, ``+=``) and ``return``s. Declarations (``func_var_stmt``) are deferred:
 # deleting one either breaks a later reference or is equivalent (unused) — both noise.
 _DELETABLE_STMT_NODES = frozenset({"expr_stmt", "return_stmt"})
-_FUNCTION_SCOPE_NODES = frozenset({"func_def", "lambda"})
+_FUNCTION_SCOPE_NODES = frozenset(
+    {"func_def", "lambda", "property_custom_getter", "property_custom_setter"}
+)
 _SCOPE_HEADER_NODES = frozenset({"func_header", "lambda_header"})
 _STATEMENT_REPLACEMENT = "pass"  # STATEMENT_DELETION_ID is declared at the top of the module
 
@@ -532,6 +535,24 @@ def _scope_requires_a_return_value(scope: Tree[Token]) -> bool:
         isinstance(c, Token) and c.type == "TYPE_HINT" and c.value != "void"
         for c in header.children
     )
+
+
+def _typed_getters(tree: Tree[Token]) -> set[int]:
+    """The ``id`` of every property ``get`` body that has to return a value.
+
+    A getter has no type of its own: Godot gives it the property's, and an inferred type
+    (``var hp := 3``) counts like a written one. So such a getter that can end without a ``return``
+    does not load. A ``set`` body returns nothing, whatever the property's type.
+    """
+    return {
+        id(accessor)
+        for parent in tree.iter_subtrees()
+        for declaration, body in _inline_properties(parent)
+        if declaration.data == "class_var_inf"
+        or any(isinstance(c, Token) and c.type == "TYPE_HINT" for c in declaration.children)
+        for accessor in body.children
+        if isinstance(accessor, Tree) and accessor.data == "property_custom_getter"
+    }
 
 
 def _scope_deletable_statements(scope: Tree[Token]) -> list[Tree[Token]]:
@@ -558,18 +579,20 @@ def _statement_deletions(path: str, source: str) -> list[Mutant]:
     """One ``pass``-replacement mutant per deletable single-line statement (FG-2.1).
 
     A ``return`` is emitted only when deleting it can't break compilation (docs/decisions/0007): the
-    enclosing function is untyped/``void``, **or** the function body's last top-level statement is a
-    *different* ``return`` (a guaranteed final return backstops the deletion, so every path still
-    returns a value). gdtoolkit has no return-path analysis, so this generation-time guard — not
-    NF-5's re-parse — is what keeps deletion mutants loadable in Godot (same pattern as
-    `_string_format_percents`). Multi-line statements are skipped (`spans.py` single-line). Mutants
-    are returned in document order.
+    enclosing function or property getter is untyped/``void``, **or** its body's last top-level
+    statement is a *different* ``return`` (a guaranteed final return backstops the deletion, so
+    every path still returns a value). gdtoolkit has no return-path analysis, so this
+    generation-time guard — not NF-5's re-parse — is what keeps deletion mutants loadable in Godot
+    (same pattern as `_string_format_percents`). Multi-line statements are skipped (`spans.py`
+    single-line). Mutants are returned in document order.
     """
     mutants: list[Mutant] = []
-    for scope in _parse(source).iter_subtrees():
+    tree = _parse(source)
+    typed_getters = _typed_getters(tree)
+    for scope in tree.iter_subtrees():
         if scope.data not in _FUNCTION_SCOPE_NODES:
             continue
-        typed = _scope_requires_a_return_value(scope)
+        typed = id(scope) in typed_getters or _scope_requires_a_return_value(scope)
         body = [
             c for c in scope.children if isinstance(c, Tree) and c.data not in _SCOPE_HEADER_NODES
         ]
