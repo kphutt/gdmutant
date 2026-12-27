@@ -20,7 +20,6 @@ from __future__ import annotations
 import re
 import textwrap
 from collections.abc import Sequence
-from functools import lru_cache
 from pathlib import Path
 
 from gdmutant.engine.mutants import Mutant
@@ -535,7 +534,7 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def _split_statements(text: str) -> tuple[tuple[int, str], ...]:
+def _statements(text: str) -> list[tuple[int, str]]:
     """`text` as statements, each with the 0-based line it starts on.
 
     A line that begins inside a string or brackets, or after a ``\\``, is part of the statement
@@ -552,11 +551,8 @@ def _split_statements(text: str) -> tuple[tuple[int, str], ...]:
             found.append((line, statement))
             line += statement.count("\n") + 1
             start = token.end()
-    return (*found, (line, text[start:]))
-
-
-#: Cached because a report asks about the same file once for every survivor in it.
-_statements = lru_cache(_split_statements)
+    found.append((line, text[start:]))
+    return found
 
 
 def _enclosing_func(lines: list[str], line_no: int) -> str | None:

@@ -219,6 +219,11 @@ def test_enclosing_func_follows_the_indentation(lines: list[str], expected: str 
     assert _enclosing_func(lines, len(lines)) == expected
 
 
+def test_enclosing_func_counts_every_line_of_a_statement() -> None:
+    lines = ["func a():", "\tvar q = [", "\t\t1,", "\t]", "\treturn 1", "func b():", "\tpass"]
+    assert [_enclosing_func(lines, n) for n in range(1, 8)] == ["a"] * 5 + ["b"] * 2
+
+
 @pytest.mark.parametrize("line_no", [-1, 0, 3])
 def test_enclosing_func_of_a_line_the_file_does_not_have(line_no: int) -> None:
     assert _enclosing_func(["func a():", "\treturn 1"], line_no) is None
