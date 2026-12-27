@@ -38,10 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, paths: corpus/turn_order.gd }
-          - { os: macos-15, paths: corpus/turn_order.gd }
-          - { os: windows-2025, paths: 'corpus\turn_order.gd' } # the slash Windows users type
+        os: [ubuntu-24.04, macos-15, windows-2025]
     defaults:
       run:
         shell: bash # Windows would pick PowerShell, which has no heredoc
@@ -73,7 +70,8 @@ jobs:
         with:
           godot-version: 4.7.2
           project-path: corpus
-          paths: ${{ matrix.paths }}
+          # On Windows, the slash Windows users type.
+          paths: ${{ matrix.os == 'windows-2025' && 'corpus\turn_order.gd' || 'corpus/turn_order.gd' }}
           runner: gdunit4
           job-summary: true
           # Install THIS PR's gdmutant (the head commit) through the action's git-install escape
